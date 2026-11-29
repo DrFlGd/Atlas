@@ -32,6 +32,16 @@
               "minLength": 1,
               "maxLength": 80
             },
+            "otherNames": {
+              "minItems": 1,
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
             "hosts": {
               "minItems": 1,
               "maxItems": 5,

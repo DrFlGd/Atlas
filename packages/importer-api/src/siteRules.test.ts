@@ -83,8 +83,8 @@ describe('the guide', () => {
     // a map part with the address of its images in its data, counted in sides of the square,
     // a map part with the site’s list of games and the page of each game,
     // a map part of 3D models, a site with one host for each game,
-    // and the two examples of finding a game by its name.
-    expect(blocks.length).toBe(22);
+    // and the three examples of finding a game by its name (one with the game's other names).
+    expect(blocks.length).toBe(23);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {
@@ -172,6 +172,28 @@ describe('checking a file', () => {
     expect(isSiteRulesFileName('example-wiki.atlas-site.json')).toBe(true);
     expect(isSiteRulesFileName('../x.atlas-site.json')).toBe(false);
     expect(siteRulesHosts(result.rules)).toEqual(['wiki.example.org']);
+  });
+
+  it('takes other names of the game only beside site.game, each once, at most 200 of 100 characters', () => {
+    const withNames = (otherNames: unknown, game = true) =>
+      changed((f) => {
+        const site = f.site as Record<string, unknown>;
+        site.otherNames = otherNames;
+        if (!game) delete site.game;
+      });
+    expect(checkSiteRules(withNames(['Example Game II', 'Example Tactics'])).ok).toBe(true);
+    const most = Array.from({ length: 200 }, (_, i) => `${'x'.repeat(95)} ${i}`.slice(-100));
+    expect(checkSiteRules(withNames(most)).ok).toBe(true);
+    expect(fields(withNames(['Example Game II'], false))).toEqual(['site.otherNames']);
+    expect(problems(withNames(['Example Game II'], false))[0]!.message).toMatch(/site\.game/u);
+    expect(fields(withNames([]))).toEqual(['site.otherNames']);
+    expect(fields(withNames('Example Game II'))).toEqual(['site.otherNames']);
+    expect(fields(withNames(['Example Game II', 'Example Game II']))).toEqual([
+      'site.otherNames[1]',
+    ]);
+    expect(fields(withNames(['']))).toEqual(['site.otherNames[0]']);
+    expect(fields(withNames(['x'.repeat(101)]))).toEqual(['site.otherNames[0]']);
+    expect(fields(withNames([...most, 'One more']))).toEqual(['site.otherNames']);
   });
 
   it('refuses a field it does not know, naming it in plain words', () => {

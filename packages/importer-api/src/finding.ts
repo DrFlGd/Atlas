@@ -43,6 +43,10 @@ export const MAX_GUESSES = 6;
 export const MAX_LIST_PAGES = 40;
 /** The longest name the app looks for, and the longest an entry may carry. */
 export const MAX_FOUND_NAME_CHARS = 200;
+/** Other names of an entry's game ({@link FoundEntry.otherNames}) the app keeps at most. */
+export const MAX_FOUND_OTHER_NAMES = 200;
+/** The longest other words of an entry ({@link FoundEntry.search}): an entry with longer ones is not one. */
+export const MAX_FOUND_SEARCH_CHARS = 1000;
 /** The longest address of an entry, a list or a search. */
 export const MAX_FOUND_ADDRESS_CHARS = 2048;
 /** A finder's id: lowercase letters, digits and dashes. */
@@ -63,6 +67,13 @@ export interface FoundEntry {
   title?: string;
   /** Other words it is found by, such as short names. */
   search?: string;
+  /**
+   * Other names of the game it is found by as by its name, such as the
+   * games of a series a wiki is about: each at most
+   * {@link MAX_FOUND_NAME_CHARS}, at most {@link MAX_FOUND_OTHER_NAMES}.
+   * The entry is still shown by `name`.
+   */
+  otherNames?: string[];
   /** The system the game is for, such as a console, when the site says so. */
   system?: string;
   /**
@@ -150,24 +161,49 @@ export function isFoundAddress(text: unknown): text is string {
   }
 }
 
-/** `value` as a found entry, with only the fields of {@link FoundEntry}; null when it is not one. */
+/**
+ * The other names of an entry ({@link FoundEntry.otherNames}): each text
+ * trimmed, once, those empty or too long left out, at most
+ * {@link MAX_FOUND_OTHER_NAMES}. Null when `value` is not a list.
+ */
+function otherNamesOf(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: string[] = [];
+  for (const one of value as unknown[]) {
+    if (out.length >= MAX_FOUND_OTHER_NAMES) break;
+    if (typeof one !== 'string') continue;
+    const name = one.trim();
+    if (name === '' || name.length > MAX_FOUND_NAME_CHARS || out.includes(name)) continue;
+    out.push(name);
+  }
+  return out;
+}
+
+/**
+ * `value` as a found entry, with only the fields of {@link FoundEntry};
+ * null when it is not one. Of its other names, those that are not names
+ * are left out; `otherNames` that is not a list makes it none.
+ */
 export function foundEntryOf(value: unknown): FoundEntry | null {
   if (!isObject(value)) return null;
-  const { name, address, holds, title, search, system, unchecked } = value;
+  const { name, address, holds, title, search, otherNames, system, unchecked } = value;
   if (typeof name !== 'string' || name.trim() === '' || name.length > MAX_FOUND_NAME_CHARS) {
     return null;
   }
   if (!isFoundAddress(address)) return null;
   if (!FOUND_HOLDS.includes(holds as FoundHolds)) return null;
   if (!optionalText(title, MAX_FOUND_NAME_CHARS)) return null;
-  if (!optionalText(search, 1000)) return null;
+  if (!optionalText(search, MAX_FOUND_SEARCH_CHARS)) return null;
   if (!optionalText(system, 80)) return null;
+  const others = otherNames === undefined ? [] : otherNamesOf(otherNames);
+  if (others === null) return null;
   return {
     name: name.trim(),
     address,
     holds: holds as FoundHolds,
     ...(title === undefined ? {} : { title: title.trim() }),
     ...(search === undefined ? {} : { search }),
+    ...(others.length > 0 ? { otherNames: others } : {}),
     ...(system === undefined ? {} : { system: system.trim() }),
     ...(unchecked === true ? { unchecked: true as const } : {}),
   };
@@ -341,30 +377,30 @@ export function nameKey(name: string): string {
   return (words.length > 0 ? words : plain.split(' ').filter(Boolean)).join(' ');
 }
 
+/** What {@link nameMatch} reads of an entry. */
+export type NamedEntry = Pick<FoundEntry, 'name' | 'title' | 'search' | 'otherNames'>;
+
 /**
  * How well an entry answers a typed name, 0 for not at all: 3 when the
  * names are the same once compared ({@link nameKey}), 2 when the entry's
  * name begins with every word typed in order, 1 when its name, title or
- * other words hold every word typed. The app shows the higher first.
+ * other words hold every word typed. Each of its other names
+ * (`otherNames`) counts as its name does: "Lantern Quest II", the other
+ * name of an entry named "The Lantern Chronicles", scores 3 for "lantern
+ * quest ii" and 2 for "lantern quest". The app shows the higher first.
  */
-export function nameMatch(
-  entry: Pick<FoundEntry, 'name' | 'title' | 'search'>,
-  typed: string,
-): 0 | 1 | 2 | 3 {
+export function nameMatch(entry: NamedEntry, typed: string): 0 | 1 | 2 | 3 {
   const asked = nameKey(typed);
   if (asked === '') return 0;
-  const name = nameKey(entry.name);
-  if (name === asked) return 3;
-  if (name.startsWith(`${asked} `)) return 2;
-  const all = ` ${name} ${nameKey(entry.title ?? '')} ${nameKey(entry.search ?? '')} `;
+  const names = [entry.name, ...(entry.otherNames ?? [])].map(nameKey);
+  if (names.includes(asked)) return 3;
+  if (names.some((name) => name.startsWith(`${asked} `))) return 2;
+  const all = ` ${names.join(' ')} ${nameKey(entry.title ?? '')} ${nameKey(entry.search ?? '')} `;
   return asked.split(' ').every((word) => all.includes(` ${word}`)) ? 1 : 0;
 }
 
 /** The entries that answer a typed name, the best first, the order given kept among equals. */
-export function matchingEntries<T extends Pick<FoundEntry, 'name' | 'title' | 'search'>>(
-  entries: readonly T[],
-  typed: string,
-): T[] {
+export function matchingEntries<T extends NamedEntry>(entries: readonly T[], typed: string): T[] {
   return entries
     .map((entry, index) => ({ entry, index, score: nameMatch(entry, typed) }))
     .filter((one) => one.score > 0)

@@ -14,7 +14,14 @@ import {
   writtenName,
   type FoundLinks,
 } from './findRules';
-import { checkSiteRules, type FindWay, type SiteFile } from './siteRules';
+import { MAX_FOUND_NAME_CHARS, MAX_FOUND_OTHER_NAMES, nameMatch } from './finding';
+import {
+  MAX_SITE_OTHER_NAMES,
+  MAX_SITE_OTHER_NAME_CHARS,
+  checkSiteRules,
+  type FindWay,
+  type SiteFile,
+} from './siteRules';
 
 const HOSTS = ['guides.example.org'];
 
@@ -396,6 +403,40 @@ describe('a file whose site.game names its game', () => {
       },
     ]);
     expect(fixedFoundEntries(file(), (index) => index === 1)).toHaveLength(1);
+  });
+
+  it('is found by the file’s other names of the game too, still named by the game', () => {
+    const named = file();
+    const saga = {
+      ...named,
+      site: { ...named.site, otherNames: ['Lantern Quest II', 'Emberfall'] },
+    };
+    const entries = fixedFoundEntries(saga);
+    expect(entries.map((entry) => [entry.name, entry.otherNames])).toEqual([
+      ['Lantern Quest', ['Lantern Quest II', 'Emberfall']],
+      ['Lantern Quest', ['Lantern Quest II', 'Emberfall']],
+    ]);
+    expect(entries.map((entry) => nameMatch(entry, 'Emberfall'))).toEqual([3, 3]);
+    expect(entries.map((entry) => nameMatch(entry, 'Storm Coast'))).toEqual([0, 0]);
+  });
+
+  it('keeps every entry with the longest list of other names the format takes', () => {
+    const named = file();
+    const otherNames = Array.from({ length: MAX_SITE_OTHER_NAMES }, (_, i) =>
+      `Lantern Quest ${i} ${'x'.repeat(MAX_SITE_OTHER_NAME_CHARS)}`.slice(
+        0,
+        MAX_SITE_OTHER_NAME_CHARS,
+      ),
+    );
+    const checked = checkSiteRules({ ...named, site: { ...named.site, otherNames } });
+    if (!checked.ok || !('site' in checked.rules)) throw new Error(JSON.stringify(checked));
+    const entries = fixedFoundEntries(checked.rules);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]!.otherNames).toEqual(otherNames);
+    expect(entries[0]!.search).toBeUndefined();
+    expect(MAX_SITE_OTHER_NAMES).toBeLessThanOrEqual(MAX_FOUND_OTHER_NAMES);
+    expect(MAX_SITE_OTHER_NAME_CHARS).toBeLessThanOrEqual(MAX_FOUND_NAME_CHARS);
+    expect(nameMatch(entries[0]!, otherNames[199]!)).toBe(3);
   });
 
   it('gives nothing when the file names no game', () => {
