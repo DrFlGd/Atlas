@@ -72,6 +72,7 @@ import { GAME_FILES_KIND_PATTERN, type GameFilesImport } from './gameFiles';
 
 export * from './fetching';
 export * from './finding';
+export * from './findRules';
 export * from './gameFiles';
 export * from './gameLists';
 export * from './layoutNotes';

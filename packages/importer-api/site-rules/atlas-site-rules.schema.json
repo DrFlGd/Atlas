@@ -3471,6 +3471,93 @@
             ]
           }
         },
+        "find": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "ways": {
+              "minItems": 1,
+              "maxItems": 6,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "enum": ["name", "search", "list"]
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "holds": {
+                    "type": "string",
+                    "enum": ["wiki", "guide", "map"]
+                  },
+                  "written": {
+                    "type": "object",
+                    "properties": {
+                      "lower": {
+                        "type": "boolean"
+                      },
+                      "join": {
+                        "type": "string",
+                        "enum": ["", "-", "_", "+", "%20"]
+                      },
+                      "drop": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "leaveOut": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[\\p{Ll}\\p{N}]{1,40}$"
+                        }
+                      }
+                    },
+                    "required": ["join"],
+                    "additionalProperties": false
+                  },
+                  "links": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "include": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "next": {
+                    "type": "string"
+                  },
+                  "pages": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  }
+                },
+                "required": ["from", "address", "holds"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["ways"],
+          "additionalProperties": false
+        },
         "notes": {
           "type": "string",
           "minLength": 1,
@@ -3819,6 +3906,93 @@
             }
           },
           "required": ["reader", "reading"],
+          "additionalProperties": false
+        },
+        "find": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "ways": {
+              "minItems": 1,
+              "maxItems": 6,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "enum": ["name", "search", "list"]
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "holds": {
+                    "type": "string",
+                    "enum": ["wiki", "guide", "map"]
+                  },
+                  "written": {
+                    "type": "object",
+                    "properties": {
+                      "lower": {
+                        "type": "boolean"
+                      },
+                      "join": {
+                        "type": "string",
+                        "enum": ["", "-", "_", "+", "%20"]
+                      },
+                      "drop": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "leaveOut": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[\\p{Ll}\\p{N}]{1,40}$"
+                        }
+                      }
+                    },
+                    "required": ["join"],
+                    "additionalProperties": false
+                  },
+                  "links": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "include": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "next": {
+                    "type": "string"
+                  },
+                  "pages": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  }
+                },
+                "required": ["from", "address", "holds"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["ways"],
           "additionalProperties": false
         },
         "notes": {
