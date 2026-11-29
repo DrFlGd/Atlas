@@ -276,7 +276,7 @@ const attributeName = z
 const rulesPicturesSchema = z.strictObject({
   hosts: once(host, 'host').max(10).optional(),
   source: z.array(attributeName).min(1).max(5).optional(),
-  full: z.enum(['same', 'link', 'srcset', 'attribute']).optional(),
+  full: z.enum(['same', 'link', 'srcset', 'attribute', 'thumb']).optional(),
   fullAttribute: attributeName.optional(),
   skip: z.array(selector).max(20).optional(),
 });
@@ -608,11 +608,13 @@ const articleSchema = z.strictObject({
   missing: selector.optional(),
   credit: selector.optional(),
   chapters: selector.optional(),
+  joinPre: z.boolean().optional(),
 });
 
 /** How the name of the game is read from a page, for a part whose `start` holds `{game}`. */
 const gameNameSchema = z.strictObject({
   name: selector,
+  nameStart: text(120).optional(),
   nameEnd: text(120).optional(),
 });
 

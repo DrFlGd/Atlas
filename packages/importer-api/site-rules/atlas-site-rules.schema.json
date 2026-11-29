@@ -806,7 +806,7 @@
                       },
                       "full": {
                         "type": "string",
-                        "enum": ["same", "link", "srcset", "attribute"]
+                        "enum": ["same", "link", "srcset", "attribute", "thumb"]
                       },
                       "fullAttribute": {
                         "type": "string",
@@ -827,6 +827,11 @@
                     "properties": {
                       "name": {
                         "type": "string"
+                      },
+                      "nameStart": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
                       },
                       "nameEnd": {
                         "type": "string",
@@ -945,6 +950,9 @@
                       },
                       "chapters": {
                         "type": "string"
+                      },
+                      "joinPre": {
+                        "type": "boolean"
                       }
                     },
                     "required": ["content"],
@@ -1351,7 +1359,7 @@
                       },
                       "full": {
                         "type": "string",
-                        "enum": ["same", "link", "srcset", "attribute"]
+                        "enum": ["same", "link", "srcset", "attribute", "thumb"]
                       },
                       "fullAttribute": {
                         "type": "string",
@@ -1372,6 +1380,11 @@
                     "properties": {
                       "name": {
                         "type": "string"
+                      },
+                      "nameStart": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
                       },
                       "nameEnd": {
                         "type": "string",
@@ -1490,6 +1503,9 @@
                       },
                       "chapters": {
                         "type": "string"
+                      },
+                      "joinPre": {
+                        "type": "boolean"
                       }
                     },
                     "required": ["content"],
@@ -1919,7 +1935,7 @@
                       },
                       "full": {
                         "type": "string",
-                        "enum": ["same", "link", "srcset", "attribute"]
+                        "enum": ["same", "link", "srcset", "attribute", "thumb"]
                       },
                       "fullAttribute": {
                         "type": "string",
@@ -2807,7 +2823,7 @@
                       },
                       "full": {
                         "type": "string",
-                        "enum": ["same", "link", "srcset", "attribute"]
+                        "enum": ["same", "link", "srcset", "attribute", "thumb"]
                       },
                       "fullAttribute": {
                         "type": "string",
@@ -2828,6 +2844,11 @@
                     "properties": {
                       "name": {
                         "type": "string"
+                      },
+                      "nameStart": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
                       },
                       "nameEnd": {
                         "type": "string",
@@ -2892,6 +2913,11 @@
                             "properties": {
                               "name": {
                                 "type": "string"
+                              },
+                              "nameStart": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 120
                               },
                               "nameEnd": {
                                 "type": "string",
@@ -3124,7 +3150,7 @@
                       },
                       "full": {
                         "type": "string",
-                        "enum": ["same", "link", "srcset", "attribute"]
+                        "enum": ["same", "link", "srcset", "attribute", "thumb"]
                       },
                       "fullAttribute": {
                         "type": "string",
@@ -3145,6 +3171,11 @@
                     "properties": {
                       "name": {
                         "type": "string"
+                      },
+                      "nameStart": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
                       },
                       "nameEnd": {
                         "type": "string",

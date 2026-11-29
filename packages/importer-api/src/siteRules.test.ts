@@ -1687,6 +1687,11 @@ describe('the additions of the general reader', () => {
 
   it('takes the full-size picture from an attribute, which it then needs', () => {
     ok(file({ pictures: { full: 'attribute', fullAttribute: 'data-large' } }));
+    ok(file({ pictures: { full: 'thumb' } }));
+    ok(file({ article: { content: '#text', joinPre: true } }));
+    expect(fields(file({ article: { content: '#text', joinPre: 'yes' } }))).toEqual([
+      'parts[0].article.joinPre',
+    ]);
     expect(problems(file({ pictures: { full: 'attribute' } }))).toEqual([
       { field: 'parts[0].pictures.fullAttribute', message: 'is needed with "full": "attribute"' },
     ]);
@@ -1710,7 +1715,7 @@ describe('the additions of the general reader', () => {
           pages: { include: ['/{game}/*'], exclude: ['/{game}/news'] },
           contents: { from: 'menu', links: 'nav.menu a', groups: 'nav.menu li.group' },
           order: { from: 'menu' },
-          game: { name: '.game-name', nameEnd: ' Walkthrough' },
+          game: { name: '.game-name', nameStart: 'From ', nameEnd: ' Walkthrough' },
         },
         {
           ...RULES_WIKI,
