@@ -1798,6 +1798,23 @@ describe('the additions of the general reader', () => {
       fields({ ...refusal, refusal: { ...refusal.refusal, domains: ['*.example.org'] } }),
     ).toEqual(['refusal.domains[0]']);
     expect(fields({ ...refusal, site: SMALLEST.site })).toEqual(['site']);
+    // A refusal may leave domains under its own to a site file.
+    const leaving = {
+      ...refusal,
+      refusal: { ...refusal.refusal, except: ['wiki.farm.example.org'] },
+    };
+    const checked = checkSiteRules(leaving);
+    if (!checked.ok || !isRefusal(checked.rules)) throw new Error('expected a refusal');
+    expect(refusalCovers(checked.rules.refusal, 'farm.example.org')).toBe(true);
+    expect(refusalCovers(checked.rules.refusal, 'www.farm.example.org')).toBe(true);
+    expect(refusalCovers(checked.rules.refusal, 'wiki.farm.example.org')).toBe(true);
+    expect(refusalCovers(checked.rules.refusal, 'sheep.wiki.farm.example.org')).toBe(false);
+    expect(
+      fields({ ...refusal, refusal: { ...refusal.refusal, except: ['farm.example.org'] } }),
+    ).toEqual(['refusal.except[0]']);
+    expect(
+      fields({ ...refusal, refusal: { ...refusal.refusal, except: ['wiki.example.net'] } }),
+    ).toEqual(['refusal.except[0]']);
   });
 });
 

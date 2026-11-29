@@ -1213,21 +1213,44 @@ function readerDefaultsFileSchemaWith<L extends z.ZodType>(licence: L) {
   });
 }
 
-/** A refusal: a site that is not read at all, by a domain and every host under it. */
+/** Whether `name` is `domain` or a host under it. */
+const underDomain = (name: string, domain: string) =>
+  name === domain || name.endsWith(`.${domain}`);
+
+/**
+ * A refusal: a site that is not read at all, by a domain and every host
+ * under it, but for the hosts under a domain of `except`, which it leaves
+ * to a site file (the domain itself stays refused).
+ */
 const refusalFileSchema = z.strictObject({
   format: z.literal(SITE_RULES_FORMAT),
   version: z.literal(SITE_RULES_VERSION),
-  refusal: z.strictObject({
-    id: z
-      .string()
-      .regex(
-        SITE_ID_PATTERN,
-        'must be 3 to 40 of a-z, 0-9 and -, starting and ending with a letter or digit',
-      ),
-    name: text(80),
-    domains: once(host, 'domain').min(1).max(10),
-    notice: text(MAX_NOTICE_CHARS),
-  }),
+  refusal: z
+    .strictObject({
+      id: z
+        .string()
+        .regex(
+          SITE_ID_PATTERN,
+          'must be 3 to 40 of a-z, 0-9 and -, starting and ending with a letter or digit',
+        ),
+      name: text(80),
+      domains: once(host, 'domain').min(1).max(10),
+      except: once(host, 'domain').min(1).max(10).optional(),
+      notice: text(MAX_NOTICE_CHARS),
+    })
+    .superRefine((refusal, ctx) => {
+      (refusal.except ?? []).forEach((left, index) => {
+        if (!refusal.domains.some((domain) => left !== domain && underDomain(left, domain))) {
+          ctx.addIssue({
+            code: 'custom',
+            message:
+              'must be a domain under one of refusal.domains, such as lanterns.farm.example.org under farm.example.org',
+            path: ['except', index],
+            input: left,
+          });
+        }
+      });
+    }),
   notes: text(2000).optional(),
 });
 
@@ -1285,12 +1308,16 @@ export const isSiteFile = (rules: SiteRules): rules is SiteFile => 'site' in rul
 
 /**
  * Whether a refusal's domain covers `host` (lower case, with or without
- * `www.`): the domain itself and every host under it. The one place where
- * a whole domain is matched; reading always names exact hosts.
+ * `www.`): the domain itself and every host under it, but for a host under
+ * a domain of its `except` (not that domain itself). The one place where a whole domain is matched;
+ * reading names exact hosts, or one label under a host written `{game}.`.
  */
 export function refusalCovers(refusal: SiteRefusal, host: string): boolean {
   const name = host.toLowerCase().replace(/^www\./u, '');
-  return refusal.domains.some((domain) => name === domain || name.endsWith(`.${domain}`));
+  return (
+    refusal.domains.some((domain) => underDomain(name, domain)) &&
+    !(refusal.except ?? []).some((left) => name.endsWith(`.${left}`))
+  );
 }
 
 /** Whether a part is read by `rules`, the general reader. */
