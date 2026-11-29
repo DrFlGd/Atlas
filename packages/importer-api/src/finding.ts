@@ -65,6 +65,12 @@ export interface FoundEntry {
   search?: string;
   /** The system the game is for, such as a console, when the site says so. */
   system?: string;
+  /**
+   * True when the site listed the game but not this address: the address
+   * was made from the one it listed (a file's `append`), and whether it is
+   * there shows when the person adds it. The app says so.
+   */
+  unchecked?: true;
 }
 
 /** What one page of a list, or of a search's results, holds. */
@@ -147,7 +153,7 @@ export function isFoundAddress(text: unknown): text is string {
 /** `value` as a found entry, with only the fields of {@link FoundEntry}; null when it is not one. */
 export function foundEntryOf(value: unknown): FoundEntry | null {
   if (!isObject(value)) return null;
-  const { name, address, holds, title, search, system } = value;
+  const { name, address, holds, title, search, system, unchecked } = value;
   if (typeof name !== 'string' || name.trim() === '' || name.length > MAX_FOUND_NAME_CHARS) {
     return null;
   }
@@ -163,6 +169,7 @@ export function foundEntryOf(value: unknown): FoundEntry | null {
     ...(title === undefined ? {} : { title: title.trim() }),
     ...(search === undefined ? {} : { search }),
     ...(system === undefined ? {} : { system: system.trim() }),
+    ...(unchecked === true ? { unchecked: true as const } : {}),
   };
 }
 

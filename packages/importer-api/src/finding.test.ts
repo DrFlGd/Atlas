@@ -52,6 +52,9 @@ describe('a found entry', () => {
     expect(foundEntryOf({ ...ENTRY, name: ' ' })).toBeNull();
     expect(foundEntryOf({ ...ENTRY, title: '' })).toBeNull();
     expect(foundEntryOf([ENTRY])).toBeNull();
+    // Only a true `unchecked` is kept.
+    expect(foundEntryOf({ ...ENTRY, unchecked: true })).toEqual({ ...ENTRY, unchecked: true });
+    expect(foundEntryOf({ ...ENTRY, unchecked: 'yes' })).toEqual(ENTRY);
   });
 
   it('lists each address and type once, at most as many as asked', () => {

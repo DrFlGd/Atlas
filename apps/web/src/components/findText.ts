@@ -1,5 +1,5 @@
 import type { FoundHolds } from '@atlas/importer-api';
-import type { FindSite, KeptList } from '../state/findSources';
+import type { FindSite, FoundSource, KeptList } from '../state/findSources';
 import { localDate } from './packFileText';
 
 /**
@@ -80,4 +80,20 @@ export function howFoundText(site: FindSite, kept: KeptList | undefined): string
     );
   }
   return out;
+}
+
+/**
+ * What is said under a source found, or null: that it is in the Library
+ * already, that its address was made from the name, or that the site
+ * listed the game and its address was made from the game's own page.
+ */
+export function sourceNote(
+  source: Pick<FoundSource, 'inLibrary' | 'way' | 'entry'>,
+): string | null {
+  if (source.inLibrary) return 'Already in the Library.';
+  if (source.way === 'guess') return 'Its address was made from the name and was not checked.';
+  if (source.entry.unchecked) {
+    return `The site lists this game. The address of its ${HOLDS_WORDS[source.entry.holds].toLowerCase()} was made from that and was not checked.`;
+  }
+  return null;
 }

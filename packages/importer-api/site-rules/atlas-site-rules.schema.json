@@ -3656,6 +3656,12 @@
                       "type": "string"
                     }
                   },
+                  "append": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:\\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$"
+                  },
                   "next": {
                     "type": "string"
                   },
@@ -4104,6 +4110,12 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "append": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:\\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$"
                   },
                   "next": {
                     "type": "string"

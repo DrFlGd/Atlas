@@ -88,7 +88,14 @@ describe('the find section of a site file', () => {
     const found = problems(
       site({
         ways: [
-          { from: 'name', address: '/{name}', holds: 'guide', links: 'a', include: ['/x'] },
+          {
+            from: 'name',
+            address: '/{name}',
+            holds: 'guide',
+            links: 'a',
+            include: ['/x'],
+            append: 'walkthrough',
+          },
           { from: 'search', address: '/search?q={name}', holds: 'guide', next: 'a.next' },
           {
             from: 'list',
@@ -105,12 +112,33 @@ describe('the find section of a site file', () => {
     expect(found['find.ways[0].written']).toMatch(/is needed with "from": "name"/u);
     expect(found['find.ways[0].links']).toMatch(/is only for "from": "search" or "list"/u);
     expect(found['find.ways[0].include']).toMatch(/is only for/u);
+    expect(found['find.ways[0].append']).toMatch(/is only for "from": "search" or "list"/u);
     expect(found['find.ways[1].links']).toMatch(/is needed with "from": "search"/u);
     expect(found['find.ways[1].next']).toMatch(/is only for "from": "list"/u);
     expect(found['find.ways[2].written']).toMatch(/is only for "from": "name" or "search"/u);
     expect(found['find.ways[2].pages']).toMatch(/is needed with next/u);
     expect(found['find.ways[3].from']).toMatch(/second "list"/u);
     expect(found['find.ways[3].pages']).toMatch(/is only with next/u);
+  });
+
+  it('takes a path to add to each link found, and refuses one that is no plain path', () => {
+    const withAppend = (append: unknown) =>
+      problems(site({ ways: [{ ...SEARCH, include: ['/*'], append }] }));
+    expect(withAppend('walkthrough')).toEqual({});
+    expect(withAppend('guide/start_here-1.html')).toEqual({});
+    for (const wrong of [
+      '/walkthrough',
+      'walkthrough/',
+      '../x',
+      'a/./b',
+      'a?b=1',
+      'a#b',
+      '{name}',
+      'a b',
+      '',
+    ]) {
+      expect(Object.keys(withAppend(wrong)), wrong).toEqual(['find.ways[0].append']);
+    }
   });
 
   it('checks each address: {name} once, where it may stand, on the site’s hosts', () => {
