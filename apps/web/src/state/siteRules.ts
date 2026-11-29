@@ -953,6 +953,43 @@ const plural = (n: number, one: string, many = `${one}s`) =>
 export const trialRead = (trial: SiteTrial): boolean =>
   trial.part !== null || trial.reader !== undefined;
 
+/** What a found entry is, in the app's words. */
+const HOLDS_WORDS = { map: 'a map', wiki: 'a wiki', guide: 'a guide' } as const;
+
+/**
+ * A saved search or list page tried with a way of the file's `find` (how a
+ * game is found by its name): which way read it, how many maps, wikis and
+ * guides it found there with the first of them, the list's next page, and
+ * how many links it left out.
+ */
+export function findTrialInWords(finding: NonNullable<SiteTrial['finding']>): string[] {
+  const what =
+    finding.from === 'search' ? 'a page of the site’s search' : 'a page of the site’s list';
+  const lines = [`Way ${finding.way + 1} of the file’s find section read it, as ${what}.`];
+  lines.push(
+    finding.count === 0
+      ? 'It found nothing to add on this page.'
+      : `It found ${plural(finding.count, 'entry', 'entries')} to add.`,
+  );
+  if (finding.entries.length > 0) {
+    lines.push(
+      `The first: ${finding.entries
+        .slice(0, 5)
+        .map(
+          (entry) => `${entry.title ?? entry.name} (${HOLDS_WORDS[entry.holds]}, ${entry.address})`,
+        )
+        .join('; ')}.`,
+    );
+  }
+  if (finding.next) lines.push(`The list’s next page is ${finding.next}.`);
+  if (finding.other > 0) {
+    lines.push(
+      `${plural(finding.other, 'link was', 'links were')} left out: on another host, at an address the file’s include does not fit or the Importer does not read, or without words.`,
+    );
+  }
+  return lines;
+}
+
 /** Which part or reader read the page, in one sentence; null when none did. */
 export function readByInWords(trial: SiteTrial): string | null {
   const type = trial.type === 'guide' ? 'a guide' : 'a wiki';
@@ -976,6 +1013,7 @@ export function trialInWords(
   trial: SiteTrial,
   laidOut: TrialLayoutOutcome | null = null,
 ): string[] {
+  if (trial.finding) return findTrialInWords(trial.finding);
   if (!trialRead(trial)) return [];
   if (trial.map && trial.part !== null) return mapTrialInWords(trial.part, trial.game, trial.map);
   const lines: string[] = [];
