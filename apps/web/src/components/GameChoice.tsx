@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { HOME_PAGE_KIND, MAP_KIND } from '@atlas/importer-api';
 import { numberFormat } from '../state/derived';
 import {
@@ -20,6 +20,7 @@ import {
   readPickedGames,
   resetImport,
   setCatalogueQuery,
+  siteNoticeOf,
   stopRun,
   tickCatalogueGames,
   tickChoiceFrom,
@@ -403,6 +404,28 @@ function pageNote(page: ChoicePage): { text: string; tone: 'new' | 'added' | 'of
 const kindLabel = (kind: string) =>
   kind === MAP_KIND ? 'Map' : kind === HOME_PAGE_KIND ? 'Home page' : kind;
 
+/** What the importer says about reading a listed game's site, above its pages. */
+function ChoiceNotice({ importerId, url }: { importerId: string; url: string | null }) {
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    (url === null ? Promise.resolve(null) : siteNoticeOf(importerId, url)).then(
+      (found) => {
+        if (live) setNotice(found);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [importerId, url]);
+  return notice ? (
+    <p className="site-notice" data-testid="add-map-choose-notice">
+      {notice}
+    </p>
+  ) : null;
+}
+
 /** The pages of one or more games, with tick boxes. */
 export function ChoosePages({ choice }: { choice: Choice }) {
   const baseId = useId();
@@ -412,8 +435,10 @@ export function ChoosePages({ choice }: { choice: Choice }) {
   const chosen = chosenPages(choice);
   const maps = chosen.length;
   const over = overCap(choice);
+  // With nothing ticked, what the list offers says whether these are maps or pages.
+  const counted = (page: ChoicePage) => (maps === 0 ? page.supported : page.checked);
   const allMaps = choice.games.every((game) =>
-    game.pages.every((page) => !page.checked || page.kind === MAP_KIND),
+    game.pages.every((page) => !counted(page) || page.kind === MAP_KIND),
   );
   const noun = allMaps ? ['map', 'maps'] : ['page', 'pages'];
   const verb = choice.mode === 'update' ? 'Update' : 'Add';
@@ -513,6 +538,7 @@ export function ChoosePages({ choice }: { choice: Choice }) {
               <strong>{game.title}</strong>
             </legend>
             {game.note ? <p className="muted small">{game.note}</p> : null}
+            <ChoiceNotice importerId={game.importerId} url={game.pages[0]?.url ?? null} />
             {pages.length === 0 ? (
               <p className="muted small">There are no pages to choose from.</p>
             ) : (

@@ -3852,6 +3852,22 @@ export function sitePauseMs(importer: AtlasImporter, url: string): number {
   }
 }
 
+/**
+ * What an importer says about reading the site of `url` (`SiteInfo.notice`,
+ * what the site's terms say, for example), or null: shown where the person
+ * ticks what to add from it, since no step asks how the site is read unless
+ * they turned that question on. Reads nothing.
+ */
+export async function siteNoticeOf(importerId: string, url: string): Promise<string | null> {
+  try {
+    const importer = (await loadImporters()).find((one) => one.id === importerId);
+    const notice = importer ? siteInfoOf(importer, url).notice : undefined;
+    return notice === undefined || notice.trim() === '' ? null : notice;
+  } catch {
+    return null;
+  }
+}
+
 /** How the person chose to read the site of `url`, for an importer that offers ways. */
 export async function siteWayOf(
   importer: AtlasImporter,

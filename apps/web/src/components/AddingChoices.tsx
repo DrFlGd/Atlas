@@ -264,7 +264,7 @@ export function AddingForm({
       {shows('oneTitle') ? (
         <div className="adding-setting">
           <Tick
-            label="Put them under one title when their names are the same"
+            label="Put a game’s maps, wikis and guides under one title when their names are the same"
             checked={values.oneTitle}
             testId={`${testPrefix}-oneTitle`}
             onChange={(value) => {
