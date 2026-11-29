@@ -312,6 +312,43 @@ describe('turning links into entries', () => {
     expect(read.entries.map((entry) => entry.name)).toEqual(['Lantern Quest', 'Again']);
   });
 
+  it('adds the path of append to each kept link, without its query, and says the entry is not checked', () => {
+    const games: FoundLinks = {
+      atlasFoundLinks: 1,
+      links: [
+        { href: '/lantern-quest/?from=search#top', words: 'Lantern Quest' },
+        { href: '/lantern-quest', words: 'Lantern Quest (another system)' },
+        { href: '/forum/lantern/', words: 'Talk' },
+        { href: '/harbour/', words: 'Harbour' },
+      ],
+      next: null,
+    };
+    const way = { ...SEARCH, include: ['/*'], append: 'walkthrough' };
+    const read = readFoundLinks(
+      way,
+      games,
+      HOSTS,
+      url,
+      (address) => address.endsWith('/walkthrough') && !address.includes('harbour'),
+    );
+    expect(read.entries).toEqual([
+      {
+        name: 'Lantern Quest',
+        address: 'https://guides.example.org/lantern-quest/walkthrough',
+        holds: 'guide',
+        unchecked: true,
+      },
+    ]);
+    // The forum's link fits no pattern of include, and the importer does not read Harbour's.
+    expect(read.other).toBe(2);
+    // Without append the same links are the game's own pages, as the page has them.
+    expect(readFoundLinks({ ...SEARCH, include: ['/*'] }, games, HOSTS, url).entries[0]).toEqual({
+      name: 'Lantern Quest',
+      address: 'https://guides.example.org/lantern-quest/?from=search',
+      holds: 'guide',
+    });
+  });
+
   it('follows a list’s next page on the site’s hosts, never this page again', () => {
     const page = 'https://guides.example.org/all-guides';
     const at = (next: string) => readFoundLinks(LIST, { ...given, next }, HOSTS, page).next;

@@ -1186,6 +1186,13 @@ export const MAX_FIND_WAYS = 6;
 export const MAX_FIND_LIST_PAGES = 20;
 /** Words `written.leaveOut` lists at most. */
 export const MAX_FIND_LEAVE_OUT = 20;
+/**
+ * A path a way adds to the path of each link it found (`append`): parts of
+ * letters, digits and `. _ ~ -`, none starting with a dot, joined by `/`.
+ */
+export const FIND_APPEND_PATTERN =
+  /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$/u;
+export const MAX_FIND_APPEND_CHARS = 200;
 
 /** Why `text` cannot be `written.drop`, or null: signs only, no letter, digit or space. */
 function dropProblem(text: string): string | null {
@@ -1234,6 +1241,11 @@ const findWrittenSchema = z.strictObject({
  * `holds` is what each address found is: a map, a wiki or a guide. A page
  * of a search or a list is read as the file's part of that type reads the
  * site: in its ways, with its pause and the addresses it keeps the app off.
+ *
+ * Where the page links a game's own page and not what the file reads,
+ * `append` is the path added to each kept link's path to make the address
+ * the app adds (`walkthrough` for `/lantern-quest/` and
+ * `/lantern-quest/walkthrough`). Such an address is not checked.
  */
 const findWaySchema = z.strictObject({
   from: z.enum(FIND_FROM),
@@ -1243,6 +1255,15 @@ const findWaySchema = z.strictObject({
   links: selector.optional(),
   name: selector.optional(),
   include: once(pattern, 'pattern').min(1).max(20).optional(),
+  append: z
+    .string()
+    .min(1)
+    .max(MAX_FIND_APPEND_CHARS)
+    .regex(
+      FIND_APPEND_PATTERN,
+      'must be a path without / at its start or end, such as walkthrough: parts of letters, digits and . _ ~ -, none starting with a dot',
+    )
+    .optional(),
   next: selector.optional(),
   pages: z.int().min(1).max(MAX_FIND_LIST_PAGES).optional(),
 });
@@ -2481,7 +2502,7 @@ function findProblems(
           'is needed with "from": "name": how the name is written in the address',
         );
       }
-      for (const key of ['links', 'name', 'include'] as const) {
+      for (const key of ['links', 'name', 'include', 'append'] as const) {
         if (way[key] !== undefined) add([...at, key], 'is only for "from": "search" or "list"');
       }
     } else if (way.links === undefined) {
