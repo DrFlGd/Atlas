@@ -562,7 +562,7 @@ test.describe('Tick all and Tick none', () => {
       ).toHaveCount(254);
       await expect(flow.getByTestId('add-map-choose-confirm')).toHaveText('Add 254 pages');
       await none.click();
-      await expect(flow.getByTestId('add-map-choose-confirm')).toHaveText('Tick the maps to add');
+      await expect(flow.getByTestId('add-map-choose-confirm')).toHaveText('Tick the pages to add');
       await expect(none).toBeDisabled();
       await expect(all).toBeEnabled();
     });
@@ -650,7 +650,9 @@ test.describe('Tick all and Tick none', () => {
         await expect(select.getByRole('button', { name: 'Tick all' })).toBeDisabled();
         await page.keyboard.press('Space');
         await expect(select.getByRole('button', { name: 'Tick all' })).toBeFocused();
-        await expect(flow.getByTestId('add-map-choose-confirm')).toHaveText('Tick the maps to add');
+        await expect(flow.getByTestId('add-map-choose-confirm')).toHaveText(
+          'Tick the pages to add',
+        );
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         ).toBe(true);
