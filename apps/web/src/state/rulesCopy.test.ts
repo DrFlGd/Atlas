@@ -15,6 +15,7 @@ const SITE = rulesOf({
     id: 'reed-wiki',
     name: 'Reed Wiki',
     game: 'Reeds',
+    otherNames: ['Reeds II', 'Reeds: Low Water'],
     hosts: ['wiki.reed.example', 'reed.example'],
     notice: 'The keepers of the reed wiki ask to be named.',
     licence: { ask: true },

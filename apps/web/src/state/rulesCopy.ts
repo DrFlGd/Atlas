@@ -140,10 +140,11 @@ const copyNotes = (from: string) =>
  * `partType` is the type of part a reader's pages are (a wiki, else).
  *
  * - A site file keeps its parts, with each address and host of the old
- *   site moved to the new host; its `about` (who checked it, and when)
- *   and its notice (what it says of the old site) are left out, a part's
- *   pack of the old id takes the new id, and a pack of another id is left
- *   out, as it names a game of the old site.
+ *   site moved to the new host; its `about` (who checked it, and when),
+ *   its notice (what it says of the old site) and its game with the
+ *   game's other names are left out, a part's pack of the old id takes
+ *   the new id, and a pack of another id is left out, as it names a game
+ *   of the old site.
  * - A reader's defaults become a site file for the one site, with one part
  *   of that reader holding the defaults' settings.
  * - A refusal names the new host in place of its domains.
@@ -189,7 +190,13 @@ export function copyForSite(
     };
   }
   const oldHosts = new Set(rules.site.hosts.map((host) => host.replace(/^www\./u, '')));
-  const { about: _about, notice: _notice, game: _game, ...kept } = rules.site;
+  const {
+    about: _about,
+    notice: _notice,
+    game: _game,
+    otherNames: _otherNames,
+    ...kept
+  } = rules.site;
   const parts = rules.parts.map((part) => {
     const { pack, ...rest } = moved(part, oldHosts, site.host) as Record<string, unknown>;
     // A pack of the old site's id is the new site's; another pack is the old site's own game.

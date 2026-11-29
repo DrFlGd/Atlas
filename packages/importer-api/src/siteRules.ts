@@ -1202,6 +1202,10 @@ export const MAX_FIND_LEAVE_OUT = 20;
 export const FIND_APPEND_PATTERN =
   /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$/u;
 export const MAX_FIND_APPEND_CHARS = 200;
+/** Other names of the game a site file lists at most (`site.otherNames`). */
+export const MAX_SITE_OTHER_NAMES = 200;
+/** The longest of them. */
+export const MAX_SITE_OTHER_NAME_CHARS = 100;
 
 /** Why `text` cannot be `written.drop`, or null: signs only, no letter, digit or space. */
 function dropProblem(text: string): string | null {
@@ -1300,6 +1304,11 @@ function siteSchemaWith<L extends z.ZodType>(licence: L) {
       ),
     name: text(80),
     game: text(80).optional(),
+    /** Other names the file is found by besides `game`, such as the games of a series: only with `game`. */
+    otherNames: once(text(MAX_SITE_OTHER_NAME_CHARS), 'name')
+      .min(1)
+      .max(MAX_SITE_OTHER_NAMES)
+      .optional(),
     hosts: once(siteHost, 'host').min(1).max(5),
     notice: text(MAX_NOTICE_CHARS).optional(),
     licence: licence.optional(),
@@ -2613,6 +2622,12 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     !file.site.game
   ) {
     add(['site', 'game'], 'is missing; it is needed when a part is read by rules');
+  }
+  if (file.site.otherNames !== undefined && file.site.game === undefined) {
+    add(
+      ['site', 'otherNames'],
+      'is only for a file whose site.game names its game: it lists other names that game is found by',
+    );
   }
   if (
     (hostGame || rulesParts.some((part) => startPieces(part).includes('game'))) &&

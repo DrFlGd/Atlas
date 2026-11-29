@@ -22,6 +22,7 @@
 import {
   MAX_FOUND_ENTRIES,
   MAX_FOUND_NAME_CHARS,
+  MAX_FOUND_OTHER_NAMES,
   MAX_GUESSES,
   findName,
   foundEntryOf,
@@ -296,8 +297,11 @@ const isOneAddress = (start: string) => piecesOf(start).pieces.length === 0 && !
  * any request: one entry for each of its parts whose start is one address
  * (a path read on the site's first host; `/` for a part with no start),
  * named by the game, of the part's type, and titled by the part's name or
- * the site's. `usable` says which parts count (the importer's own say: a
- * part it reads), by index. None for a file that names no game.
+ * the site's. Each is found by the file's other names of the game too
+ * (`site.otherNames`, as {@link FoundEntry.otherNames}: kept apart from
+ * `search`, whose length is limited, so a long list never costs an entry).
+ * `usable` says which parts count (the importer's own say: a part it
+ * reads), by index. None for a file that names no game.
  */
 export function fixedFoundEntries(
   file: SiteFile,
@@ -305,6 +309,7 @@ export function fixedFoundEntries(
 ): FoundEntry[] {
   const game = file.site.game;
   if (game === undefined) return [];
+  const otherNames = file.site.otherNames?.slice(0, MAX_FOUND_OTHER_NAMES);
   const out: FoundEntry[] = [];
   const seen = new Set<string>();
   file.parts.forEach((part, index) => {
@@ -321,6 +326,7 @@ export function fixedFoundEntries(
       address,
       holds: part.type,
       title: part.name ?? file.site.name,
+      ...(otherNames && otherNames.length > 0 ? { otherNames } : {}),
     });
     const key = entry ? `${entry.holds}\n${entry.address}` : '';
     if (!entry || seen.has(key)) return;

@@ -224,6 +224,7 @@ export const KNOWN_LICENCES: readonly string[] = KNOWN_LICENCE_NAMES;
 const ALSO_WORDS: Record<string, string> = {
   id: 'the site’s id',
   game: 'the game',
+  otherNames: 'the game’s other names',
   hosts: 'the site’s hosts',
   about: 'who wrote the file and when',
   start: 'the address it starts at',

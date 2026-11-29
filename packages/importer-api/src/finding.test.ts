@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_FINDERS,
+  MAX_FOUND_OTHER_NAMES,
+  MAX_FOUND_SEARCH_CHARS,
   MAX_GUESSES,
   MAX_LIST_PAGES,
   checkFoundPage,
@@ -55,6 +57,23 @@ describe('a found entry', () => {
     // Only a true `unchecked` is kept.
     expect(foundEntryOf({ ...ENTRY, unchecked: true })).toEqual({ ...ENTRY, unchecked: true });
     expect(foundEntryOf({ ...ENTRY, unchecked: 'yes' })).toEqual(ENTRY);
+  });
+
+  it('keeps the other names of its game that are names, trimmed, each once, at most 200', () => {
+    expect(
+      foundEntryOf({
+        ...ENTRY,
+        otherNames: [' Lantern Quest II ', '', 'Lantern Quest II', 7, 'x'.repeat(201), 'Emberfall'],
+      }),
+    ).toEqual({ ...ENTRY, otherNames: ['Lantern Quest II', 'Emberfall'] });
+    expect(foundEntryOf({ ...ENTRY, otherNames: [' '] })).toEqual(ENTRY);
+    expect(foundEntryOf({ ...ENTRY, otherNames: 'Emberfall' })).toBeNull();
+    const many = Array.from({ length: 250 }, (_, i) => `Lantern Quest ${i}`);
+    expect(foundEntryOf({ ...ENTRY, otherNames: many })?.otherNames).toEqual(
+      many.slice(0, MAX_FOUND_OTHER_NAMES),
+    );
+    // Other words longer than the limit make no entry; other names never count towards it.
+    expect(foundEntryOf({ ...ENTRY, search: 'a'.repeat(MAX_FOUND_SEARCH_CHARS + 1) })).toBeNull();
   });
 
   it('lists each address and type once, at most as many as asked', () => {
@@ -254,6 +273,28 @@ describe('matching a typed name', () => {
     expect(nameMatch({ name: 'Other', title: 'Lantern guide' }, 'lantern')).toBe(1);
     expect(nameMatch(entry, 'storm')).toBe(0);
     expect(nameMatch(entry, ' ')).toBe(0);
+  });
+
+  it('scores an other name of the game as its name: the same 3, one that begins with the words 2', () => {
+    const saga = {
+      name: 'The Lantern Saga',
+      title: 'Saga Wiki',
+      otherNames: ['Lantern Quest II: Emberfall', 'Emberfall', 'Lantern Tactics'],
+    };
+    expect(nameMatch(saga, 'emberfall')).toBe(3);
+    expect(nameMatch(saga, 'Lantern Quest II: Emberfall')).toBe(3);
+    expect(nameMatch(saga, 'Lantern Quest II')).toBe(2);
+    expect(nameMatch(saga, 'lantern saga')).toBe(3);
+    expect(nameMatch(saga, 'tactics')).toBe(1);
+    expect(nameMatch(saga, 'Storm Coast')).toBe(0);
+    expect(nameMatch(saga, 'Emberfall Remade')).toBe(0);
+    // Found by an other name, it ranks with an entry named so, above one whose name only begins so.
+    const entries = [{ name: 'Emberfall guide', title: 'x' }, { name: 'Emberfall' }, saga];
+    expect(matchingEntries(entries, 'emberfall').map((e) => e.name)).toEqual([
+      'Emberfall',
+      'The Lantern Saga',
+      'Emberfall guide',
+    ]);
   });
 
   it('lists the entries that answer, the best first, the order given kept among equals', () => {
