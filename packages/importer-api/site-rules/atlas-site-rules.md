@@ -1592,6 +1592,8 @@ With the example above, "Lantern Quest: Harbour's Edge" is written `lantern-ques
 
 **A reader's defaults** may hold `find` too, with ways `from: "name"` only: one file then finds a whole family of sites, such as one wiki for each game at an address made from its name. Its address is a full `https://` address, and `{name}` may be the whole first part of its host. Where it is, `join` is `""` or `"-"`, as a host name holds only letters, digits and `-`. The Importer keeps only the addresses its reader reads.
 
+**A site with one host for each game** (`{game}.` in `site.hosts`, see "One host for each game") may make its address from the name in the same way: a way `from: "name"` whose address is a full `https://` address with `{name}` as the whole first part of that host, such as `https://{name}.wiki.example.org/` for `{game}.wiki.example.org`, with `join` `""` or `"-"`.
+
 ```json
 {
   "format": "atlas-site-rules",

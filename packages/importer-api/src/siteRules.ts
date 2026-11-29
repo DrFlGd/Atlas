@@ -2357,7 +2357,8 @@ function readingProblems(reading: SiteReading | undefined, at: Path): SiteRulesP
  * Why an address of `find` is not one, or null: with `{name}` once for an
  * address made from the name or a search (`withName`), without it for a
  * list, and no other `{` or `}`. In a site file (`hosts`) it is a path from
- * `/` or a full address on the site's hosts, `{name}` in its path or query;
+ * `/` or a full address on the site's hosts, `{name}` in its path or query,
+ * or as the whole first part of a host that `site.hosts` writes `{game}.`;
  * in a reader's defaults (`hosts` null) a full `https://` address, whose
  * host may begin with `{name}` as its whole first part.
  */
@@ -2386,7 +2387,15 @@ export function findAddressProblem(
   const plain = text.replace(FIND_NAME_MARK, 'name');
   if (hosts !== null) {
     if (host.includes(FIND_NAME_MARK)) {
-      return `may hold ${FIND_NAME_MARK} in its path or query only: the site’s hosts are those site.hosts names`;
+      // A site with one host per game: the name may stand where `{game}` does in `site.hosts`.
+      const rest = host.startsWith(`${FIND_NAME_MARK}.`)
+        ? host.slice(FIND_NAME_MARK.length + 1)
+        : '';
+      if (rest && hosts.includes(`${HOST_GAME_PIECE}${rest}`)) return null;
+      return `may hold ${FIND_NAME_MARK} in its host only where site.hosts names that host with ${HOST_GAME_PIECE} (https://${FIND_NAME_MARK}.wiki.example.org/ for ${HOST_GAME_PIECE}wiki.example.org); otherwise in its path or query only`;
+    }
+    if (hosts.some(isGameHost)) {
+      return `must be a full https:// address with ${FIND_NAME_MARK} as the first part of its host, where site.hosts has ${HOST_GAME_PIECE}: a site with one host for each game is found only by an address made from the name`;
     }
     return addressProblem(plain, hosts);
   }
@@ -2497,9 +2506,15 @@ function findProblems(
     if (from === 'list' && way.next === undefined && way.pages !== undefined) {
       add([...at, 'pages'], 'is only with next: without it the app reads the list’s one page');
     }
+    const wrongAddress = findAddressProblem(way.address, from !== 'list', file?.site.hosts ?? null);
     add(
       [...at, 'address'],
-      findAddressProblem(way.address, from !== 'list', file?.site.hosts ?? null),
+      wrongAddress === null &&
+        file &&
+        from !== 'name' &&
+        way.address.startsWith(`https://${FIND_NAME_MARK}.`)
+        ? `may hold ${FIND_NAME_MARK} in its host only in an address made from the name (from: "name")`
+        : wrongAddress,
     );
     (way.include ?? []).forEach((entry, n) => {
       if (/[{}]/u.test(entry)) {
@@ -2510,7 +2525,7 @@ function findProblems(
       }
     });
     const written = way.written;
-    if (!file && written && way.address.startsWith(`https://${FIND_NAME_MARK}.`)) {
+    if (written && way.address.startsWith(`https://${FIND_NAME_MARK}.`)) {
       if (written.join !== '' && written.join !== '-') {
         add(
           [...at, 'written', 'join'],

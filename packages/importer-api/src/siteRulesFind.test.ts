@@ -120,10 +120,52 @@ describe('the find section of a site file', () => {
     expect(at('/search?q={name}&n={name}')).toMatch(/more than once/u);
     expect(at('/search?q={game}')).toMatch(/only as \{name\}/u);
     expect(at('/all?q={name}', 'list')).toMatch(/without \{name\}/u);
-    expect(at('https://{name}.example.org/')).toMatch(/in its path or query only/u);
+    expect(at('https://{name}.example.org/')).toMatch(/otherwise in its path or query only/u);
     expect(at('https://other.example.net/search?q={name}')).toMatch(/not one of the hosts/u);
     expect(at('/search?q= {name}')).toMatch(/without spaces/u);
     expect(at('https://www.guides.example.org/search?q={name}')).toBeUndefined();
+  });
+
+  it('takes {name} as the first part of a host that site.hosts writes with {game}.', () => {
+    const wiki = {
+      type: 'wiki',
+      reader: 'rules',
+      start: '/',
+      pages: { include: ['/*'] },
+      contents: { from: 'menu', links: 'nav a' },
+      article: { content: 'main article' },
+      reading: { ways: ['window', 'browse'], pause: 5 },
+    };
+    const perGame = (way: unknown) => ({
+      format: 'atlas-site-rules',
+      version: 1,
+      site: { id: 'lantern-wikis', name: 'Lantern Wikis', hosts: ['{game}.wikis.example.org'] },
+      parts: [wiki],
+      find: { ways: [way] },
+    });
+    const way = {
+      from: 'name',
+      address: 'https://{name}.wikis.example.org/',
+      holds: 'wiki',
+      written: { lower: true, join: '' },
+    };
+    expect(problems(perGame(way))).toEqual({});
+    expect(
+      problems(perGame({ ...way, address: 'https://{name}.other.example.org/' }))[
+        'find.ways[0].address'
+      ],
+    ).toMatch(/only where site\.hosts names that host/u);
+    expect(
+      problems(perGame({ ...way, written: { lower: true, join: '_' } }))[
+        'find.ways[0].written.join'
+      ],
+    ).toMatch(/must be "" or "-"/u);
+    expect(
+      problems(perGame({ ...way, from: 'search', links: 'ol a' }))['find.ways[0].address'],
+    ).toMatch(/only in an address made from the name/u);
+    expect(problems(perGame({ ...way, address: '/{name}' }))['find.ways[0].address']).toMatch(
+      /found only by an address made from the name/u,
+    );
   });
 
   it('needs a part of the type a way holds, which reads a page in a way a search can be read in', () => {
