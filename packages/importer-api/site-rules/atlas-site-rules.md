@@ -15,7 +15,7 @@ A site rules file is one JSON file that describes one site to the Atlas Importer
 
 **Words used here.** A _part_ is one map, wiki or guide of a site. A _reader_ is the piece of the Importer that reads a part. A _location_ is a point on a map, and each location has a _type_ (item, enemy, boss and so on). A _session_ is one run of reading pages.
 
-**State of this version.** The format, its JSON Schema and the check of a file's form are part of the Importer. The parts read by a built-in reader are read as this guide says, and so are the wiki and guide parts read by `rules`, the general reader. So are the map parts read by `rules`, whose data is read by the Importer itself. "Try on a saved page" under Settings, "Sites" tries a file on one page the owner saved, or a map part on a data file the owner saved: a file whose site one of the Importer's own readers reads can be tried as well as one read by `rules`, if the Importer can try it. The `layout` section of a wiki or guide part came later than the rest of version 1, without a new version: an Importer from before it refuses a file that has one, naming the field. The section "Checking the layout" came later still, and changes nothing in the format. `mapLinks` of a wiki or guide part (see "Links to a location of a map") came later, also without a new version: an Importer from before it refuses a file that has it, naming the field. So did `menu` and `pagesInOrder` of a wiki or guide part (see "The menu of a wiki"), then `keepOff` and `permission` of `reading` (see "Addresses the app keeps off, and a permission from the site"), then the map part of pictures listed on a page, with its piece `{system}`, and the list of its page's games (see "Maps that are whole pictures listed on a page"), and last `maps.picture.pattern`, the units `square` and `y` of `position`, and `games` and `gamePage` of a map part (see "The site's list of games, and each game's maps"). Where this guide and the released Importer differ, the guide that ships with that Importer wins (Settings, "Sites", "Save the guide…").
+**State of this version.** The format, its JSON Schema and the check of a file's form are part of the Importer. The parts read by a built-in reader are read as this guide says, and so are the wiki and guide parts read by `rules`, the general reader. So are the map parts read by `rules`, whose data is read by the Importer itself. "Try on a saved page" under Settings, "Sites" tries a file on one page the owner saved, or a map part on a data file the owner saved: a file whose site one of the Importer's own readers reads can be tried as well as one read by `rules`, if the Importer can try it. The `layout` section of a wiki or guide part came later than the rest of version 1, without a new version: an Importer from before it refuses a file that has one, naming the field. The section "Checking the layout" came later still, and changes nothing in the format. `mapLinks` of a wiki or guide part (see "Links to a location of a map") came later, also without a new version: an Importer from before it refuses a file that has it, naming the field. So did `menu` and `pagesInOrder` of a wiki or guide part (see "The menu of a wiki"), then `keepOff` and `permission` of `reading` (see "Addresses the app keeps off, and a permission from the site"), then the map part of pictures listed on a page, with its piece `{system}`, and the list of its page's games (see "Maps that are whole pictures listed on a page"), and last `maps.picture.pattern`, the units `square` and `y` of `position`, and `games` and `gamePage` of a map part (see "The site's list of games, and each game's maps"). Later still came `{system}` in a wiki or guide part and a host written `{game}.` in `site.hosts` (see "One file for every game of a site" and "One host for each game"): an Importer from before them refuses such a file, naming the field. Where this guide and the released Importer differ, the guide that ships with that Importer wins (Settings, "Sites", "Save the guide…").
 
 **Who decides.** The owner checks every file by hand before switching it on. A file states the site's limits: which pages, which ways of reading, which pause, which licence, or that the site is not read at all. The files that come with the Importer state the limits the owner has accepted so far, and a file of the owner's that is switched on wins over them for its site. Some things are no site's to decide and no file can change them: the app's honest name `Atlas/<version>`, the app's own shortest pause, stopping at the first refusal, never answering a check that asks whether the reader is a person, and never using a window's cookies. When the app reads by itself it follows the site's live `robots.txt`. A file can only add to that (`reading.keepOff`), except where the site itself told the owner that the app may read some addresses by itself: a file of the owner's then records who said so, when, and which addresses (`reading.permission`).
 
@@ -76,7 +76,7 @@ A rules file has one of three shapes: a site file (this section), a reader's def
 | `id`      | yes               | 3 to 40 of `a-z`, `0-9` and `-`   | The site's short name in file names and in the game's id. Never change it once the owner has imported the site, or the Importer sees a new game                                                                                                                                                                                                          |
 | `name`    | yes               | text, at most 80 characters       | The site's name as the owner reads it                                                                                                                                                                                                                                                                                                                    |
 | `game`    | with `rules`: yes | text, at most 80 characters       | The game the site is about. Parts of several files with the same game are shown under one title. A file whose parts all have a built-in reader may leave it out when the reader finds the game from the address itself (see "Parts with a built-in reader"). Leave it out when a part's `start` holds `{game}` (see "One file for every game of a site") |
-| `hosts`   | yes               | list of 1 to 5 host names         | The hosts the site's pages are on, lower case, without `https://`, path, port or `www.` (the same host with `www.` is included). No wildcards                                                                                                                                                                                                            |
+| `hosts`   | yes               | list of 1 to 5 host names         | The hosts the site's pages are on, lower case, without `https://`, path, port or `www.` (the same host with `www.` is included). No wildcards. A site with one host per game writes `{game}.` before the domain those hosts are under (see "One host for each game")                                                                                     |
 | `notice`  | no                | text, at most 500 characters      | One or two sentences the owner sees when the file is added, for example what the site's terms say about programs                                                                                                                                                                                                                                         |
 | `licence` | no                | object                            | The licence block for every part that has none of its own (see `licence`)                                                                                                                                                                                                                                                                                |
 | `about`   | no                | object with `by`, `on`, `checked` | Who wrote the file, the date as `YYYY-MM-DD`, and what it was checked against, in a few words                                                                                                                                                                                                                                                            |
@@ -407,7 +407,41 @@ A site that holds guides for many games, each under its own path, needs one file
 - Each game is a game of its own in Atlas. Its id is made from the site's `id` and the pieces, so it stays the same at every read. `site.game` is left out.
 - `game` (optional) reads the game's name from a page: `name` is a selector, `nameEnd` text to cut from the end of its words. Without it, the name is made from the piece (`lantern-quest` becomes "Lantern Quest").
 - A part whose `start` holds `{guide}` is one guide per address, such as a guide written as one long page. Each such guide is a game of its own, named by its title.
-- The pieces of a wiki or guide part are `{game}` and `{guide}` only. A file with no piece describes one site and one game, as before. A map part has `{game}` and `{map}` (see "The general reader for a map"), and a map part of pictures listed on a page `{system}` and `{game}` (see "Maps that are whole pictures listed on a page").
+- The pieces of a wiki or guide part are `{game}`, `{guide}` and `{system}`. `{system}` is for a site whose addresses name the platform before the game, such as `/{system}/{game}/notes/{guide}`: it is part of the game's id, and names nothing. A file with no piece describes one site and one game, as before. A map part has `{game}` and `{map}` (see "The general reader for a map"), and a map part of pictures listed on a page `{system}` and `{game}` (see "Maps that are whole pictures listed on a page").
+
+### One host for each game
+
+Some sites give each game a host of its own under one domain, such as `lantern-quest.wiki.example.com` and `harbour-tales.wiki.example.com`, with the same form of pages on every one. One file describes them all: write the host in `site.hosts` as `{game}.` followed by the domain, and leave `{game}` out of the parts.
+
+```json
+{
+  "format": "atlas-site-rules",
+  "version": 1,
+  "site": {
+    "id": "example-game-wikis",
+    "name": "Example game wikis",
+    "hosts": ["{game}.wiki.example.com"],
+    "licence": { "ask": true }
+  },
+  "parts": [
+    {
+      "type": "wiki",
+      "reader": "rules",
+      "start": "/",
+      "pages": { "include": ["/*"], "exclude": ["/search", "/recent-changes"] },
+      "contents": { "from": "menu", "links": "nav.wiki-menu a" },
+      "game": { "name": ".breadcrumbs a", "nameEnd": " Wiki" },
+      "article": { "content": "#article-text", "title": "h1" },
+      "reading": { "ways": ["window", "browse"], "pause": 5 }
+    }
+  ]
+}
+```
+
+- `{game}` stands for exactly one label of the host: `lantern-quest.wiki.example.com` is the game `lantern-quest`, and neither `wiki.example.com` itself nor `a.b.wiki.example.com` is a page of the file.
+- Each host is a game of its own, with its own id made from the site's `id` and the label. `game.name` reads its name from a page, as above; without it the name is made from the label.
+- When one host of `site.hosts` begins with `{game}.`, every host does, `site.game` is left out, and every part is a wiki or guide part read by `rules` whose `start` holds no `{game}`. Addresses in the file are paths, read on each game's own host.
+- Pictures on the game's own host are the site's; `pictures.hosts` names other hosts in full, as in every file.
 
 ## The layout of the pages
 

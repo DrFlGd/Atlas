@@ -57,6 +57,8 @@ import {
   beginningsOverlap,
   dataPathProblem,
   dataPathSteps,
+  HOST_GAME_PIECE,
+  isGameHost,
   pagePathProblem,
   patternProblem,
   piecesOf,
@@ -143,6 +145,18 @@ const date = z
     ),
   );
 const host = z.string().superRefine(checked(hostProblem));
+/** A host of `site.hosts`: a host name, or `{game}.` and the domain of a site with one host per game. */
+const siteHost = z
+  .string()
+  .superRefine(
+    checked((text) =>
+      isGameHost(text)
+        ? hostProblem(text.slice(HOST_GAME_PIECE.length))
+        : /[{}]/u.test(text)
+          ? 'may hold { and } only as {game}. at its beginning, for a site with one host per game, such as {game}.wiki.example.org'
+          : hostProblem(text),
+    ),
+  );
 const selector = z.string().superRefine(checked(selectorProblem));
 const pattern = z.string().superRefine(checked(patternProblem));
 const dataPath = z.string().superRefine(checked(dataPathProblem));
@@ -1164,7 +1178,7 @@ function siteSchemaWith<L extends z.ZodType>(licence: L) {
       ),
     name: text(80),
     game: text(80).optional(),
-    hosts: once(host, 'host').min(1).max(5),
+    hosts: once(siteHost, 'host').min(1).max(5),
     notice: text(MAX_NOTICE_CHARS).optional(),
     licence: licence.optional(),
     about: aboutSchema.optional(),
@@ -2228,14 +2242,48 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
   const startPieces = (part: SitePart) =>
     part.start === undefined ? [] : piecesOf(part.start).pieces;
   const rulesParts = file.parts.filter(readByRules);
-  if (rulesParts.some((part) => !startPieces(part).includes('game')) && !file.site.game) {
+  // A site with one host per game (`{game}.<domain>`): its game is the first label of each host.
+  const hostGame = hosts.some(isGameHost);
+  if (
+    !hostGame &&
+    rulesParts.some((part) => !startPieces(part).includes('game')) &&
+    !file.site.game
+  ) {
     add(['site', 'game'], 'is missing; it is needed when a part is read by rules');
   }
-  if (rulesParts.some((part) => startPieces(part).includes('game')) && file.site.game) {
+  if (
+    (hostGame || rulesParts.some((part) => startPieces(part).includes('game'))) &&
+    file.site.game
+  ) {
     add(
       ['site', 'game'],
-      'must be left out when the start of a part holds {game}: the game is then found from each address',
+      hostGame
+        ? 'must be left out when a host holds {game}: the game is then found from each host'
+        : 'must be left out when the start of a part holds {game}: the game is then found from each address',
     );
+  }
+  if (hostGame) {
+    hosts.forEach((written, index) => {
+      if (!isGameHost(written)) {
+        add(
+          ['site', 'hosts', index],
+          'must begin with {game}. as the other hosts do: a file with one host per game names no host in full',
+        );
+      }
+    });
+    file.parts.forEach((part, index) => {
+      if (!readByRules(part) || part.type === 'map') {
+        add(
+          ['parts', index],
+          'must be a wiki or guide part read by rules: only those read a site with one host per game ({game}. in site.hosts)',
+        );
+      } else if (startPieces(part).includes('game')) {
+        add(
+          ['parts', index, 'start'],
+          'must not hold {game}: a host of site.hosts already does, so the game is the first part of each host',
+        );
+      }
+    });
   }
   file.parts.forEach((part, index) => {
     const at = ['parts', index] as const;
@@ -2251,8 +2299,11 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
           [...at, 'start'],
           'may hold {system} and {game} in a map part of pictures listed on a page, not {guide} or {map}',
         );
-      } else if (!listed && pieces.pieces.includes('system')) {
-        add([...at, 'start'], 'may hold {system} only in a map part of pictures listed on a page');
+      } else if (!listed && part.type === 'map' && pieces.pieces.includes('system')) {
+        add(
+          [...at, 'start'],
+          'may hold {system} only in a wiki or guide part or a map part of pictures listed on a page',
+        );
       } else if (part.type === 'map' && pieces.pieces.includes('guide')) {
         add([...at, 'start'], 'may hold {game} and {map} in a map part, not {guide}');
       } else if (part.type !== 'map' && pieces.pieces.includes('map')) {
@@ -2298,8 +2349,8 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
       problems.push(...mapLinkProblems(part.mapLinks, [...at, 'mapLinks'], onlyStartPieces));
     }
     if (!readByRules(part)) return;
-    if (part.game !== undefined && !pieces.includes('game')) {
-      add([...at, 'game'], 'is only for a part whose start holds {game}');
+    if (part.game !== undefined && !pieces.includes('game') && !hostGame) {
+      add([...at, 'game'], 'is only for a part whose start or host holds {game}');
     }
     const pictures = part.pictures;
     if (pictures?.full === 'attribute' && pictures.fullAttribute === undefined) {
