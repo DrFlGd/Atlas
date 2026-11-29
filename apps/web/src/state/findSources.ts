@@ -21,7 +21,7 @@ import {
 } from '@atlas/importer-api';
 import { create } from 'zustand';
 import type { ListedPack } from '../desktop';
-import { loadAddingDefaults } from './addingDefaults';
+import { loadAddingDefaults, usedAdding } from './addingDefaults';
 import {
   forgetKeptCatalogue,
   keptCatalogueOf,
@@ -108,6 +108,21 @@ export interface FindSite {
   } | null;
   /** It has a search: whether its pages open in a window, when it has one. */
   search: { inWindow: boolean } | null;
+}
+
+/**
+ * Whether what was typed where the person adds is a game's name rather
+ * than addresses: its first piece has no scheme and does not look like a
+ * host (`example.org/...`). Everything else is added as today.
+ */
+export function isNameTyped(text: string): boolean {
+  const first = text.trim().split(/[\s,]+/u)[0] ?? '';
+  if (first === '') return false;
+  if (/^[a-z][a-z0-9+.-]*:/iu.test(first)) return false;
+  if (/^www\./iu.test(first)) return false;
+  if (/^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)*\.[a-z]{2,}(?::\d+)?(\/|$)/u.test(first)) return false;
+  if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/|$)/iu.test(first)) return false;
+  return findName(text) !== '';
 }
 
 /** A site's list as this app keeps it. */
@@ -300,9 +315,7 @@ export function foundSources(inputs: FindInputs): FoundSource[] {
   }
   return out.sort(
     (a, b) =>
-      b.score - a.score ||
-      WAY_ORDER[a.way] - WAY_ORDER[b.way] ||
-      out.indexOf(a) - out.indexOf(b),
+      b.score - a.score || WAY_ORDER[a.way] - WAY_ORDER[b.way] || out.indexOf(a) - out.indexOf(b),
   );
 }
 
@@ -367,6 +380,8 @@ export interface FindState {
   askingAll: boolean;
   /** The sites are read for Settings. */
   loaded: boolean;
+  /** When the Library was last looked at for what is in it already. */
+  checkedAt: number;
 }
 
 export const useFind = create<FindState>()(() => ({
@@ -381,9 +396,14 @@ export const useFind = create<FindState>()(() => ({
   asking: null,
   askingAll: false,
   loaded: false,
+  checkedAt: 0,
 }));
 
 const get = useFind.getState;
+
+/** `record` without `key`. */
+const without = <T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(record).filter(([one]) => one !== key));
 const set = useFind.setState;
 
 /** How the Library tells what is in it, for the importers of this app. */
@@ -467,13 +487,14 @@ export async function loadFindSites(): Promise<void> {
 export async function findByName(typed: string): Promise<void> {
   const name = findName(typed);
   if (name === '') return;
-  const defaults = await loadAddingDefaults();
+  await loadAddingDefaults();
   const [{ importers, sites, kept, packIds }, inLibrary] = await Promise.all([
     readSites(),
     libraryTest(),
   ]);
   inLibraryNow = inLibrary;
   const same = get().name === name;
+  set({ checkedAt: Date.now() });
   set({
     name,
     sites,
@@ -487,7 +508,7 @@ export async function findByName(typed: string): Promise<void> {
     loaded: true,
   });
   showFind();
-  if (defaults.look === 'every') await askEverySite();
+  if (usedAdding().look === 'every') await askEverySite();
 }
 
 /** Ticks or unticks a source found. */
@@ -525,7 +546,7 @@ export async function askSite(
   const importer = (await loadImporters()).find((one) => one.id === site?.importerId);
   if (!site || !importer || get().asking) return { refused: false, cancelled: false };
   set({ asking: { siteId, what } });
-  let read: FinderRead = null;
+  let read: FinderRead;
   try {
     read = await readOf(importer, site, what);
   } finally {
@@ -535,8 +556,7 @@ export async function askSite(
     if (!quiet) showFind();
     return { refused: false, cancelled: true };
   }
-  const failed = { ...get().failed };
-  delete failed[siteId];
+  const failed = without(get().failed, siteId);
   if (!read.ok) {
     set({ failed: { ...failed, [siteId]: read.message } });
   } else if (what === 'search') {
@@ -561,6 +581,7 @@ export async function askSite(
     set({ failed, kept: { ...get().kept, [siteId]: list }, packIds });
   }
   inLibraryNow = await libraryTest();
+  set({ checkedAt: Date.now() });
   if (!quiet) showFind();
   else useImport.setState({ phase: { kind: 'idle' } });
   return { refused: !read.ok && read.refused === true, cancelled: false };
@@ -627,9 +648,13 @@ export async function forgetList(siteId: string): Promise<void> {
       .putSetting(SETTINGS.finderList(site.importerId, site.finderId!), null)
       .catch(() => undefined);
   }
-  const kept = { ...get().kept };
-  delete kept[siteId];
-  set({ kept });
+  set({ kept: without(get().kept, siteId) });
+}
+
+/** Looks again at what the Library holds, for "already in the Library" (after adding). */
+export async function refreshInLibrary(): Promise<void> {
+  inLibraryNow = await libraryTest();
+  set({ checkedAt: Date.now() });
 }
 
 /** Back to the address box from what was found: the name is kept, nothing found is forgotten. */

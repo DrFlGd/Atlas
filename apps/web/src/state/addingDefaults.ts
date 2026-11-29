@@ -116,7 +116,7 @@ export function addingPartOf(value: unknown): Partial<AddingDefaults> {
     const part = partOf(key, given[key]);
     if (part !== undefined) out[key] = part;
   }
-  return out as Partial<AddingDefaults>;
+  return out;
 }
 
 /** The defaults as stored: each setting kept, or its default when it is missing or not one. */
@@ -128,7 +128,7 @@ export function addingDefaultsOf(value: unknown): AddingDefaults {
 export function changedDefaults(defaults: AddingDefaults): Partial<AddingDefaults> {
   const out: Record<string, unknown> = {};
   for (const key of KEYS) if (defaults[key] !== DEFAULT_ADDING[key]) out[key] = defaults[key];
-  return out as Partial<AddingDefaults>;
+  return out;
 }
 
 /**
@@ -333,9 +333,10 @@ async function keep(defaults: AddingDefaults): Promise<void> {
 
 /** Changes a setting for this time only (under Advanced where the person adds). */
 export function setThisTime<K extends keyof AddingDefaults>(key: K, value: AddingDefaults[K]): void {
-  const thisTime = { ...get().thisTime };
-  if (value === get().defaults[key]) delete thisTime[key];
-  else thisTime[key] = value;
+  const thisTime: Partial<AddingDefaults> = Object.fromEntries(
+    Object.entries(get().thisTime).filter(([one]) => one !== key),
+  );
+  if (value !== get().defaults[key]) thisTime[key] = value;
   set({ thisTime });
 }
 

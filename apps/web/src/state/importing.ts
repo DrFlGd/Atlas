@@ -1321,7 +1321,42 @@ export async function pageMeasureOffered(urls: readonly string[]): Promise<boole
 }
 
 /** Starts an import from a page address. */
-export async function startImport(text: string): Promise<void> {
+export function startImport(text: string): Promise<void> {
+  return counted(() => importOne(text));
+}
+
+/**
+ * Sessions and single pages being added now, counted, so that what adds
+ * one source after another (`foundAdding.ts`) waits until the steps of one
+ * are quite over, its last step shown, before it starts the next.
+ */
+let addingNow = 0;
+let quietListeners: (() => void)[] = [];
+
+async function counted<T>(work: () => Promise<T>): Promise<T> {
+  addingNow += 1;
+  try {
+    return await work();
+  } finally {
+    addingNow -= 1;
+    if (addingNow === 0) {
+      const listeners = quietListeners;
+      quietListeners = [];
+      for (const listener of listeners) listener();
+    }
+  }
+}
+
+/** Resolves once no session or single page is being added. */
+export function addingOver(): Promise<void> {
+  return addingNow === 0
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        quietListeners.push(resolve);
+      });
+}
+
+async function importOne(text: string): Promise<void> {
   const shell = desktop;
   if (!shell) return;
   const url = text.trim();
@@ -1728,7 +1763,13 @@ const outcomeOf = (
  * of the pages read are followed (see `followLinks.ts`): the pages found
  * are added to the go, after the others: a go has no page limit.
  */
-async function startRun(
+function startRun(
+  ...args: Parameters<typeof runPages>
+): ReturnType<typeof runPages> {
+  return counted(() => runPages(...args));
+}
+
+async function runPages(
   checked: readonly CheckedAddress<AtlasImporter>[],
   leftOut: number,
   {

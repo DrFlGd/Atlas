@@ -200,7 +200,7 @@ function GameSwitcher() {
 }
 
 /**
- * "Add a map or a wiki" (in desktop builds with importers) and "Library"
+ * "Add a map, wiki or guide for a game" (in desktop builds with importers) and "Library"
  * (in the desktop app), which open the Library over the whole window. The
  * Android app keeps its "Maps" dialog, and has no import window.
  */
@@ -216,8 +216,8 @@ function LibraryButtons() {
         <button
           type="button"
           className="icon-button"
-          aria-label="Add a map or a wiki"
-          title="Add a map or a wiki from a web page, in the Library"
+          aria-label="Add a map, wiki or guide for a game"
+          title="Add a map, wiki or guide for a game, in the Library"
           data-testid="add-map-button"
           onClick={showLibraryAdd}
         >

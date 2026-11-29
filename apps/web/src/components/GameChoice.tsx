@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { HOME_PAGE_KIND, MAP_KIND } from '@atlas/importer-api';
 import { numberFormat } from '../state/derived';
 import {
@@ -6,6 +6,7 @@ import {
   chosenPages,
   filterGames,
   overCap,
+  pageAnswers,
   goRoom,
   pagesLeft,
   planPick,
@@ -41,6 +42,8 @@ import { FollowLinksChoice } from './FollowLinks';
 import { MeasureFromPage } from './MeasureFromPage';
 import { localDate } from './packFileText';
 import { SelectShown } from './SelectShown';
+import { Advanced } from './Advanced';
+import { UsedDefaults } from './AddingChoices';
 
 /**
  * The steps of Add a map that come before pages are added: reading game
@@ -403,6 +406,9 @@ const kindLabel = (kind: string) =>
 /** The pages of one or more games, with tick boxes. */
 export function ChoosePages({ choice }: { choice: Choice }) {
   const baseId = useId();
+  const [query, setQuery] = useState('');
+  const searching = query.trim() !== '';
+  const pageCount = choice.games.reduce((sum, game) => sum + game.pages.length, 0);
   const chosen = chosenPages(choice);
   const maps = chosen.length;
   const over = overCap(choice);
@@ -416,8 +422,8 @@ export function ChoosePages({ choice }: { choice: Choice }) {
   const followFor = choice.games.find((game) => game.queues)?.importerId ?? null;
   const windowed = choice.games.some((game) => game.inWindow);
   const left = goRoom(choice);
-  // "Tick all" and "Tick none": every page of every game listed that this app can add.
-  const keys = choicePageKeys(choice);
+  // "Tick all" and "Tick none": every page of every game listed that this app can add, that the find box shows.
+  const keys = choicePageKeys(choice, query);
   const selection = selectShown(keys.shown, keys.ticked);
   const unsupported = choice.games.some((game) => game.pages.some((page) => !page.supported));
   return (
@@ -430,31 +436,11 @@ export function ChoosePages({ choice }: { choice: Choice }) {
               ? `Choose what to add from ${choice.games[0]!.title}.`
               : 'Choose what to add.'}
         </strong>{' '}
-        {queues && windowed ? (
-          <>
-            A section’s name ticks or unticks every page under it; “From here on” ticks a page and
-            every page after it. This site shows its pages only to a person, so this app opens the
-            pages you tick one at a time, with a pause, in one window that it moves from page to
-            page; the window comes to the front for the first page only, so you can put it aside. If
-            a page asks you to confirm you are a person, do that in the window. If you stop it or
-            close the window, it keeps the rest, and the Library offers to continue with them
-            another time.
-          </>
-        ) : queues ? (
-          <>
-            A section’s name ticks or unticks every page under it; “From here on” ticks a page and
-            every page after it. This app reads the pages you tick in one session, one at a time
-            with a pause. If you stop it or the site asks it to wait, it keeps the rest, and the
-            Library offers to continue with them another time. Once pages are read, the wiki’s
-            screen in the Library lists all of its pages, to tick and read more.
-          </>
-        ) : (
-          <>
-            Everything this app can add is ticked to start with, maps first. Pages it cannot add yet
-            are listed so you know they are there.
-          </>
-        )}
+        {queues
+          ? 'Tick the pages to read; this app reads them one at a time, with a pause.'
+          : 'Everything this app can add is ticked to start with, maps first.'}
       </p>
+      <UsedDefaults part="choose" testId="choose-defaults-line" />
       {choice.capped > 0 ? (
         <p className="download-note" data-testid="add-map-choose-capped">
           This app opens at most {MAX_RUN_ADDRESSES} pages at a time
@@ -470,109 +456,177 @@ export function ChoosePages({ choice }: { choice: Choice }) {
           {choice.leftOut.join(', ')}. Add them afterwards.
         </p>
       ) : null}
+      {pageCount > 1 ? (
+        <>
+          <label htmlFor={`${baseId}-find`} className="field-label">
+            Find a page
+          </label>
+          <input
+            id={`${baseId}-find`}
+            type="search"
+            className="text-input"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Words of its name or section"
+            data-testid="add-map-choose-search"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+            }}
+          />
+        </>
+      ) : null}
+      {searching && selection.shown === 0 ? (
+        <p className="muted small" data-testid="add-map-choose-none">
+          No page matches “{query}”.
+        </p>
+      ) : null}
       {selection.shown > 0 ? (
         <SelectShown
           selection={selection}
-          label="Select the pages listed"
+          label={searching ? 'Select the pages this search shows' : 'Select the pages listed'}
           testId="add-map-choose-select"
           text={`${
-            choice.games.length > 1
-              ? `The ${numberFormat.format(choice.games.length)} games listed have`
-              : 'The list has'
+            searching
+              ? 'This search shows'
+              : choice.games.length > 1
+                ? `The ${numberFormat.format(choice.games.length)} games listed have`
+                : 'The list has'
           } ${shownCount(selection, 'page', 'pages')}.${
             unsupported ? ' Pages this app cannot add yet are never ticked.' : ''
           }`}
           onTick={tickChoicePages}
         />
       ) : null}
-      {choice.games.map((game) => (
-        <fieldset
-          key={game.key}
-          className="add-map-choice-game"
-          data-testid="add-map-choose-game"
-          data-game={game.key}
-          data-source={game.source}
-        >
-          <legend>
-            <strong>{game.title}</strong>
-          </legend>
-          {game.note ? <p className="muted small">{game.note}</p> : null}
-          {game.pages.length === 0 ? (
-            <p className="muted small">There are no pages to choose from.</p>
-          ) : (
-            <ul className="add-map-pick-list">
-              {game.pages.map((page, index) => {
-                const id = `${baseId}-${game.key}-${index}`;
-                const note = pageNote(page);
-                const group = page.group && page.group !== game.pages[index - 1]?.group;
-                return (
-                  <li
-                    key={page.url}
-                    data-testid="add-map-choose-page"
-                    data-kind={page.kind}
-                    data-state={note.tone}
-                    data-url={page.url}
-                  >
-                    {group && game.queues ? (
-                      <button
-                        type="button"
-                        className="link-button add-map-choice-group small"
-                        data-testid="add-map-choose-group"
-                        title={`Tick or untick every page under ${page.group}`}
-                        onClick={() => {
-                          toggleChoiceGroup(game.key, page.group);
-                        }}
-                      >
-                        {page.group}
-                      </button>
-                    ) : group ? (
-                      <span className="add-map-choice-group small">{page.group}</span>
-                    ) : null}
-                    <label htmlFor={id} className="checkbox-row">
-                      <input
-                        id={id}
-                        type="checkbox"
-                        checked={page.checked}
-                        disabled={!page.supported}
-                        onChange={() => {
-                          toggleChoice(game.key, page.url);
-                        }}
-                      />
-                      <span>{page.title}</span>
-                    </label>
-                    <span className="muted small">
-                      {kindLabel(page.kind)} ·{' '}
-                      <span className={note.tone === 'new' ? 'badge' : undefined}>{note.text}</span>
-                      {game.queues && page.supported ? (
-                        <>
-                          {' · '}
-                          <button
-                            type="button"
-                            className="link-button"
-                            data-testid="add-map-choose-from"
-                            onClick={() => {
-                              tickChoiceFrom(game.key, page.url);
-                            }}
-                          >
-                            From here on
-                          </button>
-                        </>
+      {choice.games.map((game) => {
+        const pages = game.pages.filter((page) => pageAnswers(page, query));
+        if (searching && pages.length === 0) return null;
+        return (
+          <fieldset
+            key={game.key}
+            className="add-map-choice-game"
+            data-testid="add-map-choose-game"
+            data-game={game.key}
+            data-source={game.source}
+          >
+            <legend>
+              <strong>{game.title}</strong>
+            </legend>
+            {game.note ? <p className="muted small">{game.note}</p> : null}
+            {pages.length === 0 ? (
+              <p className="muted small">There are no pages to choose from.</p>
+            ) : (
+              <ul className="add-map-pick-list">
+                {pages.map((page, index) => {
+                  const id = `${baseId}-${game.key}-${index}`;
+                  const note = pageNote(page);
+                  const group = page.group && page.group !== pages[index - 1]?.group;
+                  return (
+                    <li
+                      key={page.url}
+                      data-testid="add-map-choose-page"
+                      data-kind={page.kind}
+                      data-state={note.tone}
+                      data-url={page.url}
+                    >
+                      {group && game.queues ? (
+                        <button
+                          type="button"
+                          className="link-button add-map-choice-group small"
+                          data-testid="add-map-choose-group"
+                          title={`Tick or untick every page under ${page.group}`}
+                          onClick={() => {
+                            toggleChoiceGroup(game.key, page.group);
+                          }}
+                        >
+                          {page.group}
+                        </button>
+                      ) : group ? (
+                        <span className="add-map-choice-group small">{page.group}</span>
                       ) : null}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </fieldset>
-      ))}
+                      <label htmlFor={id} className="checkbox-row">
+                        <input
+                          id={id}
+                          type="checkbox"
+                          checked={page.checked}
+                          disabled={!page.supported}
+                          onChange={() => {
+                            toggleChoice(game.key, page.url);
+                          }}
+                        />
+                        <span>{page.title}</span>
+                      </label>
+                      <span className="muted small">
+                        {kindLabel(page.kind)} ·{' '}
+                        <span className={note.tone === 'new' ? 'badge' : undefined}>
+                          {note.text}
+                        </span>
+                        {game.queues && page.supported ? (
+                          <>
+                            {' · '}
+                            <button
+                              type="button"
+                              className="link-button"
+                              data-testid="add-map-choose-from"
+                              onClick={() => {
+                                tickChoiceFrom(game.key, page.url);
+                              }}
+                            >
+                              From here on
+                            </button>
+                          </>
+                        ) : null}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </fieldset>
+        );
+      })}
       {over ? (
         <p className="download-error" role="alert" data-testid="add-map-choose-over">
           {over}
         </p>
       ) : null}
-      {followFor ? <FollowLinksChoice importerId={followFor} /> : null}
-      {__ATLAS_DOWNLOADS__ ? <MeasureFromPage urls={chosen.map((page) => page.url)} /> : null}
+      <Advanced part="choose" testId="choose-advanced">
+        <p className="muted small" data-testid="add-map-choose-how">
+          {queues && windowed ? (
+            <>
+              A section’s name ticks or unticks every page under it; “From here on” ticks a page and
+              every page after it. This site shows its pages only to a person, so this app opens the
+              pages you tick one at a time, with a pause, in one window that it moves from page to
+              page; the window comes to the front for the first page only, so you can put it aside.
+              If a page asks you to confirm you are a person, do that in the window. If you stop it
+              or close the window, it keeps the rest, and the Library offers to continue with them
+              another time.
+            </>
+          ) : queues ? (
+            <>
+              A section’s name ticks or unticks every page under it; “From here on” ticks a page and
+              every page after it. This app reads the pages you tick in one session, one at a time
+              with a pause. If you stop it or the site asks it to wait, it keeps the rest, and the
+              Library offers to continue with them another time. Once pages are read, the wiki’s
+              screen in the Library lists all of its pages, to tick and read more.
+            </>
+          ) : (
+            <>
+              Pages this app cannot add yet are listed so you know they are there. Adding a page
+              that is already in the Library refreshes it.
+            </>
+          )}
+        </p>
+        {followFor ? <FollowLinksChoice importerId={followFor} /> : null}
+        {__ATLAS_DOWNLOADS__ ? <MeasureFromPage urls={chosen.map((page) => page.url)} /> : null}
+        <div className="row-actions wrap">
+          <SaveAsJob
+            testId="add-map-choose-save-job"
+            disabled={maps === 0}
+            onSave={saveChoiceAsJob}
+          />
+        </div>
+      </Advanced>
       <div className="row-actions wrap">
         <button
           type="button"
@@ -587,11 +641,6 @@ export function ChoosePages({ choice }: { choice: Choice }) {
               ? `Read ${left} now, keep ${maps - left} for later`
               : `${verb} ${plural(maps, noun[0]!, noun[1]!)}`}
         </button>
-        <SaveAsJob
-          testId="add-map-choose-save-job"
-          disabled={maps === 0}
-          onSave={saveChoiceAsJob}
-        />
         <button
           type="button"
           className="button"

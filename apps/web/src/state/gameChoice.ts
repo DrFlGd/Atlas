@@ -252,13 +252,30 @@ export function tickFrom(choice: Choice, gameKey: string, url: string): Choice {
 /** The key of a page in "Tick all" and "Tick none": its game's key and its address. */
 export const choicePageKey = (gameKey: string, url: string) => `${gameKey}\n${url}`;
 
-/** The pages "Tick all" and "Tick none" act on: every page of every game this app can add. */
-export function choicePageKeys(choice: Choice): { shown: string[]; ticked: string[] } {
+/**
+ * Whether a page of a choice answers what was typed in its find box: every
+ * word is in its title, its section or its type. Nothing typed: every page.
+ */
+export function pageAnswers(
+  page: Pick<ChoicePage, 'title' | 'group' | 'kind'>,
+  query: string,
+): boolean {
+  const words = query.toLocaleLowerCase().split(/\s+/u).filter(Boolean);
+  if (words.length === 0) return true;
+  const text = `${page.title} ${page.group ?? ''} ${page.kind}`.toLocaleLowerCase();
+  return words.every((word) => text.includes(word));
+}
+
+/**
+ * The pages "Tick all" and "Tick none" act on: every page of every game
+ * this app can add, that the find box shows (`query`, see {@link pageAnswers}).
+ */
+export function choicePageKeys(choice: Choice, query = ''): { shown: string[]; ticked: string[] } {
   const shown: string[] = [];
   const ticked: string[] = [];
   for (const game of choice.games) {
     for (const page of game.pages) {
-      if (!page.supported) continue;
+      if (!page.supported || !pageAnswers(page, query)) continue;
       const key = choicePageKey(game.key, page.url);
       shown.push(key);
       if (page.checked) ticked.push(key);

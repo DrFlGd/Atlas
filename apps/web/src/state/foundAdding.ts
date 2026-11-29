@@ -1,9 +1,10 @@
 import type { FoundHolds } from '@atlas/importer-api';
 import { create } from 'zustand';
 import { usedAdding } from './addingDefaults';
-import type { FoundGame, FoundSource } from './findSources';
+import { refreshInLibrary, type FoundGame, type FoundSource } from './findSources';
 import { showUnderOneTitle, type TitleMatch } from './gameGroups';
 import {
+  addingOver,
   onCloseAdding,
   showFind,
   submitAddresses,
@@ -188,6 +189,7 @@ export async function addFound(games: readonly FoundGame[], ticked: readonly str
   const sources = queueOf(games, ticked);
   if (sources.length === 0) return;
   set({ sources, going: true, stopped: null, titles: {}, done: false, nextAt: null });
+  closed = false;
   const update = (key: string, patch: Partial<QueuedSource>) => {
     set({ sources: get().sources.map((one) => (one.key === key ? { ...one, ...patch } : one)) });
   };
@@ -202,6 +204,8 @@ export async function addFound(games: readonly FoundGame[], ticked: readonly str
       useImport.setState({ phase: { kind: 'idle' } });
       const ending = settledAfterStart(before, source.address);
       const result = await ending;
+      // Its last step shown (the game of the map added, say), before the next starts.
+      if (get().going) await addingOver();
       lastEnd = Date.now();
       if (result.kind === 'added') {
         update(source.key, { state: 'added', packIds: result.packIds });
@@ -258,9 +262,11 @@ async function finish(): Promise<void> {
       titles[key] = await showUnderOneTitle(game.ids, game.name);
     }
   }
+  await refreshInLibrary().catch(() => undefined);
   set({ titles, done: true });
+  // After Done, the steps of adding stay closed.
   const phase = useImport.getState().phase;
-  if (phase.kind !== 'waiting' && phase.kind !== 'converting') showFind();
+  if (!closed && phase.kind !== 'waiting' && phase.kind !== 'converting') showFind();
 }
 
 /** Stops after the source whose steps are open now; the steps open go on by themselves. */
@@ -280,7 +286,11 @@ export function closeFound(): void {
   set({ sources: [], stopped: null, titles: {}, done: false });
 }
 
+/** "Done" was pressed while the sources were added. */
+let closed = false;
+
 // "Done" leaves the steps of adding: the sources left are not added.
 onCloseAdding(() => {
+  if (get().going) closed = true;
   stopFound();
 });

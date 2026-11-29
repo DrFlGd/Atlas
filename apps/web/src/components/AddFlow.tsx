@@ -59,9 +59,15 @@ import { GameFilesButton, GameFilesFlow } from './GameFilesFlow';
 import { useGameFiles } from '../state/gameFiles';
 import { SITE_MEMORY } from './removalText';
 import { BrowseKeep, CHOOSE_HOW, ChooseHowOffer, HowStep, LicenceQuestion } from './SiteReading';
+import { Advanced } from './Advanced';
+import { ThisTimeChoices, UsedDefaults } from './AddingChoices';
+import { FindResults, FoundAddingBar } from './FindResults';
+import { loadAddingDefaults, useAdding } from '../state/addingDefaults';
+import { findByName, isNameTyped } from '../state/findSources';
+import { useFoundAdding } from '../state/foundAdding';
 
 /**
- * "Add a map or a wiki", in desktop builds that include importers: the
+ * "Add a map, wiki or guide for a game", in desktop builds that include importers: the
  * address box on the left of the Library ({@link AddBox}), and the steps
  * of adding on its right ({@link AddFlow}): waiting while each page loads
  * in its own window or is read, and what was added. A game's address, a
@@ -69,7 +75,14 @@ import { BrowseKeep, CHOOSE_HOW, ChooseHowOffer, HowStep, LicenceQuestion } from
  * to choose from (see `GameChoice.tsx`).
  */
 
-/** The address box: one address or several, Add, and the sites' lists of games. */
+/**
+ * The box where the person adds: a game's name, to find its maps, wikis
+ * and guides on the sites this app reads (`findSources.ts`), or one page
+ * address or several, added as they always were. The default settings of
+ * adding are named under it, and the rest of the choices sit under
+ * Advanced: those settings for this time, measuring the map picture,
+ * saving as a job, several addresses and the sites' lists of games.
+ */
 export function AddBox() {
   const address = useImport((s) => s.draft);
   const phase = useImport((s) => s.phase);
@@ -78,44 +91,51 @@ export function AddBox() {
   const inputId = useId();
   const hintId = useId();
   const { addresses } = parseAddresses(address);
+  const name = isNameTyped(address);
   const count = addresses.length;
+  const loaded = useAdding((s) => s.loaded);
   const busy =
     phase.kind === 'waiting' ||
     phase.kind === 'converting' ||
     (phase.kind === 'games' && phase.step === 'going') ||
     (phase.kind === 'browse' && !phase.ended) ||
     ((phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running');
+  const adding = useFoundAdding((s) => s.going);
   useEffect(() => {
     if (focus > 0) input.current?.focus();
   }, [focus]);
+  useEffect(() => {
+    if (!loaded) void loadAddingDefaults();
+  }, [loaded]);
   const submit = () => {
-    if (count === 0 || busy) return;
+    if (count === 0 || busy || adding) return;
     showLibraryAdd();
-    void submitAddresses(address);
+    if (name) void findByName(address);
+    else void submitAddresses(address);
   };
   return (
     <form
       className="library-add"
       aria-labelledby={`${inputId}-label`}
       data-testid="library-add-box"
+      data-typed={name ? 'name' : count > 0 ? 'address' : 'none'}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
       <label htmlFor={inputId} id={`${inputId}-label`} className="library-add-title">
-        Add a map or a wiki
+        Add a map, wiki or guide for a game
       </label>
       <div className="library-add-row">
         <textarea
           ref={input}
           id={inputId}
           className="library-input"
-          rows={count > 1 ? Math.min(6, count + 1) : 1}
-          inputMode="url"
+          rows={count > 1 && !name ? Math.min(6, count + 1) : 1}
           autoComplete="off"
           spellCheck={false}
-          placeholder="Paste a page address"
+          placeholder="A game’s name, or a page address"
           aria-describedby={hintId}
           data-testid="add-map-url"
           value={address}
@@ -138,24 +158,34 @@ export function AddBox() {
           type="submit"
           className="button button-primary"
           data-testid="add-map-start"
-          disabled={count === 0 || busy}
+          disabled={count === 0 || busy || adding}
         >
-          {count > 1 ? `Add ${count} maps` : 'Add'}
+          {name ? 'Find' : count > 1 ? `Add ${count} maps` : 'Add'}
         </button>
-        <SaveAsJob
-          testId="add-map-save-job"
-          disabled={count === 0}
-          onSave={() => saveAddressesAsJob(address)}
-        />
       </div>
       <p className="library-hint" id={hintId}>
-        A map page, a game’s page that lists its maps, or a wiki’s start page. For several map
-        pages, one address per line (up to {MAX_RUN_ADDRESSES}). Add opens or reads them one at a
-        time.
+        {name
+          ? 'Find looks for this game’s maps, wikis and guides on the sites this app reads. Nothing is read from a site until you press its button.'
+          : 'Type a game’s name to find its maps, wikis and guides, or paste the address of a map page, a game’s page or a wiki’s start page.'}
       </p>
-      {__ATLAS_DOWNLOADS__ ? <MeasureFromPage urls={addresses} /> : null}
-      <BrowseGames />
+      <UsedDefaults part="add" />
       {__ATLAS_DOWNLOADS__ ? <GameFilesButton /> : null}
+      <Advanced part="add" testId="add-advanced">
+        <ThisTimeChoices />
+        {__ATLAS_DOWNLOADS__ ? <MeasureFromPage urls={name ? [] : addresses} /> : null}
+        <div className="adding-advanced-row">
+          <SaveAsJob
+            testId="add-map-save-job"
+            disabled={count === 0 || name}
+            onSave={() => saveAddressesAsJob(address)}
+          />
+        </div>
+        <p className="muted small" data-testid="add-map-several">
+          For several map pages, put one address on each line (up to {MAX_RUN_ADDRESSES}). Add opens
+          or reads them one at a time, in the order given, with a short pause between them.
+        </p>
+        <BrowseGames />
+      </Advanced>
     </form>
   );
 }
@@ -180,11 +210,11 @@ export function AddFlow() {
     >
       <header className="library-pane-head">
         <div className="library-pane-title">
-          <h2>Add a map or a wiki</h2>
+          <h2>Add a map, wiki or guide for a game</h2>
           <p className="library-facts">
             {busy || running
               ? 'Pages are read one at a time. You can open another game meanwhile; the strip at the bottom shows how far it is.'
-              : 'Nothing is read until you press Add, and each page only once.'}
+              : 'Nothing is read from a site until you press Add or one of its buttons, and each page only once.'}
           </p>
         </div>
         <button
@@ -199,8 +229,10 @@ export function AddFlow() {
       </header>
       <div className="library-pane-body touch-scroll" data-scroll-root>
         <LicenceQuestion />
+        <FoundAddingBar />
         <GameFilesFlow />
         {phase.kind === 'idle' && !gameFiles ? <AddHelp /> : null}
+        {phase.kind === 'find' ? <FindResults /> : null}
         {phase.kind === 'how' ? <HowStep phase={phase} /> : null}
         {phase.kind === 'browse' ? <BrowseKeep phase={phase} /> : null}
         {phase.kind === 'failed' ? <Failure message={phase.message} how={phase.how} /> : null}
@@ -236,30 +268,37 @@ function AddHelp() {
   return (
     <div className="dialog-section" data-testid="add-map-help">
       <p>
-        Paste the address of a map page in the box on the left and press Add. The page opens in a
-        window of its own; if it asks you to sign in or to confirm you are a person, do that there.
-        This app reads the map data once the page shows it, and then closes the window.
-      </p>
-      <p className="muted small">
-        A game’s own page, where the site lists its maps, or a wiki’s start page lists its pages for
-        you to choose from. Several map pages are opened one at a time, in the order given, with a
-        short pause between them.
+        Type a game’s name in the box on the left and press Find: this app shows the maps, wikis and
+        guides for it that it knows of, and the sites you can ask. Or paste a page’s address and
+        press Add.
       </p>
       <QueuedPages />
       <KeptGames />
-      {importers.length > 0 ? (
-        <div className="muted small">
-          <p>This app can add maps and pages from:</p>
-          <ul className="importer-list">
-            {importers.map((importer) => (
-              <li key={importer.id}>
-                <strong>{importer.title}</strong>
-                {importer.description ? ` — ${importer.description}` : ''}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <Advanced part="add-help" title="How adding works" testId="add-help-more">
+        <p className="muted small">
+          A map page opens in a window of its own; if it asks you to sign in or to confirm you are a
+          person, do that there. This app reads the map data once the page shows it, and then closes
+          the window.
+        </p>
+        <p className="muted small">
+          A game’s own page, where the site lists its maps, or a wiki’s start page lists its pages
+          for you to choose from. Several map pages are opened one at a time, in the order given,
+          with a short pause between them.
+        </p>
+        {importers.length > 0 ? (
+          <div className="muted small">
+            <p>This app can add maps and pages from:</p>
+            <ul className="importer-list">
+              {importers.map((importer) => (
+                <li key={importer.id}>
+                  <strong>{importer.title}</strong>
+                  {importer.description ? ` — ${importer.description}` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </Advanced>
     </div>
   );
 }
@@ -1033,10 +1072,10 @@ export function PageState({ state }: { state: RunPageState }) {
           {state.found
             ? `Read the page: ${numberFormat.format(state.count)} ${state.count === 1 ? 'map, wiki or guide' : 'maps, wikis and guides'}.`
             : state.game
-            ? `Read the list of “${state.game}”: ${state.count} ${state.count === 1 ? 'page' : 'pages'} this app can add${
-                state.other > 0 ? `, ${state.other} it cannot add yet` : ''
-              }.`
-            : `Read the list: ${numberFormat.format(state.count)} ${state.count === 1 ? 'game' : 'games'}.`}
+              ? `Read the list of “${state.game}”: ${state.count} ${state.count === 1 ? 'page' : 'pages'} this app can add${
+                  state.other > 0 ? `, ${state.other} it cannot add yet` : ''
+                }.`
+              : `Read the list: ${numberFormat.format(state.count)} ${state.count === 1 ? 'game' : 'games'}.`}
         </span>
       );
     case 'failed':
