@@ -318,7 +318,7 @@ export function GamesDone() {
         <p className="download-note" data-testid="games-stopped">
           {session.stopped}
           {left > 0
-            ? ' Continue from the steps of adding (Add a map or a wiki), where the games left are kept.'
+            ? ' Continue from the steps of adding (Add a map, wiki or guide for a game), where the games left are kept.'
             : ''}
         </p>
       ) : null}

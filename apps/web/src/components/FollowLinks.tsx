@@ -1,5 +1,6 @@
 import { useEffect, useId } from 'react';
-import { DEFAULT_FOLLOW, FOLLOW_CHOICES } from '../state/followLinks';
+import { followFor, usedAdding, useAdding } from '../state/addingDefaults';
+import { FOLLOW_CHOICES } from '../state/followLinks';
 import { loadWikiNotes, setWikiFollow, useWikiNotes } from '../state/wikiNotes';
 
 /**
@@ -15,7 +16,10 @@ export function FollowLinksChoice({
   importerId: string;
   disabled?: boolean;
 }) {
-  const follow = useWikiNotes((s) => s.byImporter[importerId]?.follow) ?? DEFAULT_FOLLOW;
+  const chosen = useWikiNotes((s) => s.byImporter[importerId]?.follow);
+  // As chosen for this importer's wikis, else as the default settings of adding say.
+  const preferred = useAdding((s) => usedAdding(s).follow);
+  const follow = followFor(chosen, preferred);
   const name = useId();
   const noteId = useId();
   useEffect(() => {

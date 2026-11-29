@@ -104,7 +104,7 @@ export function leaveLibrary(): void {
   else closeLibraryWindow();
 }
 
-/** "Add a map or a wiki": the steps of adding, on the right. */
+/** "Add a map, wiki or guide for a game": the steps of adding, on the right. */
 export function showLibraryAdd(): void {
   openLibrary({ pane: 'add' });
 }

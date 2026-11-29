@@ -443,6 +443,26 @@ const importer = {
     },
   },
 
+  // Finding a world by its name: the list of worlds above is its list, and
+  // a world's game page is guessed from the name (made-up, never checked).
+  finders: () => [
+    {
+      id: 'worlds',
+      site: 'Demo map site',
+      holds: ['map'],
+      notice: 'The demo map site is made up: it exists only in the tests of Atlas.',
+      guess(name) {
+        const slug = name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+        return SLUG.test(slug)
+          ? [{ name, address: `https://maps.example.com/demo-maps/${slug}`, holds: 'map' }]
+          : [];
+      },
+    },
+  ],
+
   // A world that comes with the app is refreshed like any other; its pack
   // keeps every id, because ids come from the site's slugs and numbers.
   refreshesBundledGames: true,

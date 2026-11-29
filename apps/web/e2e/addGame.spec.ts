@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './layout';
 import { SITE, mock, openedPages, paste, realErrors, rows, setMock, setUp, url } from './fakeShell';
-import { collectErrors } from './helpers';
+import { collectErrors, openAdvanced } from './helpers';
 
 /**
  * "Add a map" with a game's address, a site's list of games, and "Update
@@ -151,6 +151,8 @@ test('lists the games of the site to tick, then their maps', async ({ page }) =>
   const errors = collectErrors(page);
   await setUp(page);
   await page.getByTestId('add-map-button').click();
+  // A site's whole list is under Advanced.
+  await openAdvanced(page, 'add-advanced');
   const browse = page.getByTestId('add-map-browse-games');
   await expect(browse).toContainText('Browse a site’s list of games');
   await expect(browse).toContainText('All worlds of the demo map site');

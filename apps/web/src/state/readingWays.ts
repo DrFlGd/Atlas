@@ -1,5 +1,4 @@
 import {
-  readingWayOf,
   siteInfoOf,
   type AtlasImporter,
   type PictureSize,
@@ -8,6 +7,7 @@ import {
   type SiteLicence,
 } from '@atlas/importer-api';
 import type { ListedPack } from '../desktop';
+import { picturesFor, usedAdding, wayFor as defaultWayFor } from './addingDefaults';
 import { loadWikiNotes, NO_WIKI_NOTES } from './wikiNotes';
 
 /**
@@ -21,13 +21,17 @@ import { loadWikiNotes, NO_WIKI_NOTES } from './wikiNotes';
 /** A site as its importer describes it, with the person's choices for it. */
 export interface SiteReading {
   info: SiteInfo;
-  /** The way its pages are read now: the one chosen, else the importer's first. */
+  /**
+   * The way its pages are read now: the one chosen, else the way of the
+   * default settings of adding where the importer offers it, else the
+   * importer's first (`addingDefaults.ts`).
+   */
   way: ReadingWay;
   /** The person chose that way (it is not only the importer's first). */
   chosen: boolean;
   /** What the person answered for the site's licence, if anything. */
   licence?: SiteLicence;
-  /** The size its pictures are kept at: the one chosen, else {@link DEFAULT_PICTURE_SIZE}. */
+  /** The size its pictures are kept at: the one chosen, else the default settings' ({@link DEFAULT_PICTURE_SIZE} unless changed). */
   pictures: PictureSize;
 }
 
@@ -36,13 +40,14 @@ export async function siteReading(importer: AtlasImporter, url: string): Promise
   const info = siteInfoOf(importer, url);
   const notes = await loadWikiNotes(importer.id).catch(() => NO_WIKI_NOTES);
   const kept = notes.sites[info.key] ?? {};
-  const way = readingWayOf(info, kept.way);
+  const used = usedAdding();
+  const way = defaultWayFor(info, kept.way, used.way);
   return {
     info,
     way,
     chosen: kept.way === way,
     ...(kept.licence ? { licence: kept.licence } : {}),
-    pictures: kept.pictures ?? DEFAULT_PICTURE_SIZE,
+    pictures: picturesFor(kept.pictures, used.pictures),
   };
 }
 

@@ -278,3 +278,40 @@ export async function openGuidesSection(page: Page, name: string): Promise<void>
     await body.getByTestId('guides-section').filter({ hasText: name }).first().click();
   }
 }
+
+/** Puts a setting as it is kept on this device, without reloading: the app reads it again when it needs it. */
+export async function putSetting(page: Page, key: string, value: unknown): Promise<void> {
+  await page.evaluate(
+    async ([settingKey, settingValue]) => {
+      const open = indexedDB.open('atlas');
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        open.onsuccess = () => {
+          resolve(open.result);
+        };
+        open.onerror = () => {
+          reject(new Error(String(open.error)));
+        };
+      });
+      const tx = db.transaction('settings', 'readwrite');
+      tx.objectStore('settings').put({
+        key: settingKey,
+        value: settingValue,
+        updatedAt: Date.now(),
+      });
+      await new Promise((resolve) => {
+        tx.oncomplete = resolve;
+      });
+      db.close();
+    },
+    [key, value] as const,
+  );
+}
+
+/** Opens an Advanced part of the steps of adding, by its test id, if it is folded. */
+export async function openAdvanced(page: Page, testId: string): Promise<void> {
+  const part = page.getByTestId(testId);
+  if ((await part.getAttribute('data-open')) !== 'true') {
+    await part.getByTestId(`${testId}-toggle`).click();
+  }
+  await expect(part).toHaveAttribute('data-open', 'true');
+}

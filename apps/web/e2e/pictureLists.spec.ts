@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, realErrors, setUp } from './fakeShell';
-import { collectErrors, storedSetting } from './helpers';
+import { collectErrors, storedSetting, openAdvanced } from './helpers';
 
 /**
  * The games of a list page whose games are each an anchor on it, added
@@ -172,6 +172,7 @@ test('lists the games of a list page pasted, and adds them one at a time with th
     importers: [{ id: 'picture-lists', title: 'Example atlas', source: IMPORTER }],
   });
   await page.getByTestId('add-map-button').click();
+  await openAdvanced(page, 'add-advanced');
   // The list read only at an address pasted has no button of its own.
   await expect(page.getByTestId('add-map-browse')).not.toContainText('Example atlas');
   await page.getByTestId('add-map-url').fill(LIST);

@@ -24,7 +24,7 @@ test('adds a map in the Library, then finds it in the list of games', async ({ p
   const library = page.getByTestId('library');
   await expect(library.getByTestId('library-add-box')).toBeVisible();
 
-  // Add a map or a wiki: the box on the left, the steps on the right.
+  // Add a map, wiki or guide for a game: the box on the left, the steps on the right.
   await page.getByTestId('add-map-url').fill(url('test-valley', 'east-field'));
   await page.getByTestId('add-map-url').press('Enter');
   const flow = page.getByTestId('library-flow');

@@ -6,6 +6,7 @@ import { Settings } from '../touch/GamesScreen';
 import { KeptPacks } from './KeptPacks';
 import { OldFolders } from './OldFolders';
 import { SitesSettings } from './SitesSettings';
+import { AddingSettings, FindingSites } from './AddingSettings';
 import { SteamLaunchSettings } from './SteamLaunchSettings';
 import { SteamShortcutSettings } from './SteamShortcutSettings';
 import { UpdateSettings } from './UpdateSettings';
@@ -51,7 +52,9 @@ export function SettingsScreen({ general }: { general: boolean }) {
         <SteamShortcutSettings />
         <SteamLaunchSettings />
         <DownloadSpeed />
+        {__ATLAS_DOWNLOADS__ ? <AddingSettings /> : null}
         {__ATLAS_DOWNLOADS__ ? <SitesSettings /> : null}
+        {__ATLAS_DOWNLOADS__ ? <FindingSites standalone /> : null}
         {__ATLAS_DOWNLOADS__ ? <KeptPacks /> : null}
         <UpdateSettings />
         <ActivityLogSetting />

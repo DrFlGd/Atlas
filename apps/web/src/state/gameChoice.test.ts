@@ -4,6 +4,7 @@ import {
   choiceGame,
   choicePageKey,
   choicePageKeys,
+  pageAnswers,
   chosenPages,
   filterGames,
   keptCatalogue,
@@ -212,6 +213,38 @@ describe('Tick all and Tick none among the pages to choose', () => {
     // The same address under another game's key is another page.
     const other = tickPages(start, [choicePageKey('test-coast', valley[1]!.url)], true);
     expect(chosenPages(other)).toEqual([]);
+  });
+});
+
+describe('the find box among the pages to choose', () => {
+  const choice = () =>
+    newChoice(
+      'add',
+      [game('test-valley', valley), game('test-coast', [map('test-coast', 'coast')])],
+      1,
+    );
+
+  it('shows the pages whose title, section or type holds every word typed', () => {
+    expect(pageAnswers({ title: 'The caves', group: 'Underground', kind: 'map' }, '')).toBe(true);
+    expect(pageAnswers({ title: 'The caves', group: 'Underground', kind: 'map' }, 'CAVES')).toBe(
+      true,
+    );
+    expect(
+      pageAnswers({ title: 'The caves', group: 'Underground', kind: 'map' }, 'under caves'),
+    ).toBe(true);
+    expect(pageAnswers({ title: 'The caves', group: null, kind: 'map' }, 'under')).toBe(false);
+  });
+
+  it('makes Tick all and Tick none act on the pages it shows only', () => {
+    const shown = choicePageKeys(choice(), 'under');
+    expect(shown.shown).toEqual([choicePageKey('test-valley', valley[3]!.url)]);
+    const none = tickPages(choice(), shown.shown, false);
+    expect(chosenPages(none).map((page) => page.url)).toEqual([
+      valley[1]!.url,
+      valley[2]!.url,
+      `${SITE}/test-coast/maps/coast`,
+    ]);
+    expect(choicePageKeys(choice(), 'nothing like it').shown).toEqual([]);
   });
 });
 
