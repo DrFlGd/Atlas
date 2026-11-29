@@ -244,6 +244,12 @@ export interface MockShell {
     buildMs: number;
     calls: string[];
   };
+  /**
+   * Downloading a map's images (`tiles_plan`, `tiles_start`), answered only
+   * once a test switches it on: a plan with one size, nothing installed,
+   * and each start recorded, with nothing downloaded.
+   */
+  tiles: { on: boolean; started: { packId: string; detail: string }[] };
   /** Settings, "Keep packs for Game Repo up to date" (a build with downloads). */
   keptPacks: {
     /** What `kept_packs_status` answers (`KeptPacksStatus`). */
@@ -415,6 +421,7 @@ function installFakeShell({
       calls: [],
     },
     guidebooks: { pick: null, added: null, calls: [] },
+    tiles: { on: false, started: [] },
     steam: { status: steam ?? {}, calls: [] },
     updates: { check: { state: 'upToDate', version: '0.26.0' }, downloadFails: null, calls: [] },
   };
@@ -1267,6 +1274,31 @@ function installFakeShell({
         // Tauri rejects with the command's error value, a string.
         // eslint-disable-next-line @typescript-eslint/only-throw-error
         throw 'This stand-in shell writes no pack files.';
+      case 'tiles_plan':
+        if (shell.tiles.on) {
+          return {
+            packId: args.packId as string,
+            options: [{ detail: 'standard', installed: false }],
+            recommended: 'standard',
+            unfinished: null,
+            job: null,
+            busyWith: null,
+            queue: [],
+          };
+        }
+        // Tauri rejects with the command's error value, a string.
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        throw `Unknown command ${command}`;
+      case 'tiles_start':
+        if (shell.tiles.on) {
+          shell.tiles.started.push({
+            packId: args.packId as string,
+            detail: args.detail as string,
+          });
+          return null;
+        }
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        throw `Unknown command ${command}`;
       default:
         // Tauri rejects with the command's error value, a string.
         // eslint-disable-next-line @typescript-eslint/only-throw-error
@@ -1551,7 +1583,15 @@ export const setMock = (
   patch: Partial<
     Pick<
       MockShell,
-      'hold' | 'close' | 'check' | 'lag' | 'extra' | 'slowSources' | 'styleTexts' | 'gameFolder'
+      | 'hold'
+      | 'close'
+      | 'check'
+      | 'lag'
+      | 'extra'
+      | 'slowSources'
+      | 'styleTexts'
+      | 'gameFolder'
+      | 'tiles'
     >
   >,
 ) =>

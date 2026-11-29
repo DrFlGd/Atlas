@@ -5,6 +5,7 @@ import {
   libraryMore,
   openGuidesSection,
   openLibraryGame,
+  putSetting,
   storedSetting,
 } from './helpers';
 import { expect, test } from './layout';
@@ -674,6 +675,8 @@ test.describe('a wiki under one title, in the Library', () => {
       await page.getByTestId('maps-button').click();
     }
     const flow = page.getByTestId('library-flow');
+    // The question of how a site is read the first time, a default setting of adding.
+    await putSetting(page, 'addingDefaults', { askFirst: true });
     await page.getByTestId('add-map-url').fill(`${TARN_WIKI}/Stones`);
     await page.getByTestId('add-map-url').press('Enter');
     await expect(flow).toHaveAttribute('data-phase', 'how');

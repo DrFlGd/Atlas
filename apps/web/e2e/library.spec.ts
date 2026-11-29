@@ -67,7 +67,7 @@ test('the folder button opens the Library over the whole window', async ({ page 
 test('adds a map from the box, opens it, and shows its map', async ({ page }) => {
   const errors = collectErrors(page);
   await setUp(page);
-  // "Add a map or a wiki" opens the Library on the steps of adding.
+  // "Add a map, wiki or guide for a game" opens the Library on the steps of adding.
   await paste(page, url('test-valley', 'east-field'));
   const flow = page.getByTestId('library-flow');
   await expect(flow).toHaveAttribute('data-phase', 'idle');

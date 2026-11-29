@@ -1,8 +1,17 @@
 import { mkdir } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
-import { collectErrors } from './helpers';
+import { collectErrors, openAdvanced, putSetting, storedSetting } from './helpers';
 import { expect, test } from './layout';
-import { DOWNLOADS_BUILD, EXAMPLE_WIKI, WIKI, mock, realErrors, setMock, setUp } from './fakeShell';
+import {
+  DOWNLOADS_BUILD,
+  EXAMPLE_WIKI,
+  WIKI,
+  mock,
+  realErrors,
+  setMock,
+  setUp,
+  type WikiSite,
+} from './fakeShell';
 
 /**
  * The Library's wiki screen, against the stand-in shell of `fakeShell.ts`
@@ -48,7 +57,8 @@ async function addWiki(page: Page, choosing?: (flow: Locator) => Promise<void>) 
     .filter({ hasText: 'Welcome' })
     .getByRole('checkbox')
     .check();
-  // How far the go follows links: the pages they link to at first; here, only the page ticked.
+  // How far the go follows links, under Advanced: the pages they link to at first; here, only the page ticked.
+  await openAdvanced(page, 'choose-advanced');
   const follow = flow.getByTestId('follow-links');
   await expect(follow).toHaveAttribute('data-follow', 'linked');
   await follow.getByTestId('follow-links-ticked').click();
@@ -667,5 +677,248 @@ test.describe('Tick all and Tick none', () => {
       await page.screenshot({ path: `${SHOTS}/wiki-select-phone.png` });
       expect(realErrors(errors)).toEqual([]);
     });
+  });
+});
+
+/**
+ * Finding a game's maps, wikis and guides by its name (`findSources.ts`),
+ * and the default settings of adding, where pages are fetched: the Example
+ * Wiki's names it knows, the demo map site's addresses made from the name,
+ * and the made-up wiki farm's list and search ("Other wikis").
+ */
+test.describe('finding by a game’s name, and the default settings of adding', () => {
+  /** A made-up wiki the "Other wikis" importer reads: Reeds states a licence, Pools does not. */
+  const FEN: WikiSite = {
+    headings: [{ title: 'Water', pages: ['Reeds', 'Pools'] }],
+    pages: {
+      Reeds: {
+        title: 'Reeds',
+        body: 'They grow by the water.',
+        licence: 'https://creativecommons.org/licenses/by-sa/3.0/',
+        picture: 'A reed bed',
+      },
+      Pools: { title: 'Pools', body: 'Still and deep.' },
+    },
+  };
+  const FEN_WIKI = 'https://wiki.fen.example/wiki';
+  const FARM = 'https://wiki-farm.example';
+  /** The farm's list, two pages, and its search for Test Valley, in JSON as its finder reads them. */
+  const FARM_PAGES = {
+    [`${FARM}/wikis`]: JSON.stringify({
+      entries: [
+        { name: 'Test Valley', title: 'Fen Wiki', address: `${FEN_WIKI}/Contents`, holds: 'wiki' },
+      ],
+      next: `${FARM}/wikis?page=2`,
+    }),
+    [`${FARM}/wikis?page=2`]: JSON.stringify({
+      entries: [
+        { name: 'Test Hills', address: 'https://wiki.moor.example/wiki/Contents', holds: 'wiki' },
+      ],
+    }),
+    [`${FARM}/search?name=Test%20Valley`]: JSON.stringify({
+      entries: [
+        {
+          name: 'Test Valley',
+          title: 'Tarn Wiki',
+          address: 'https://wiki.tarn.example/wiki/Contents',
+          holds: 'wiki',
+        },
+      ],
+    }),
+  };
+
+  const flow = (page: Page) => page.getByTestId('library-flow');
+  const source = (page: Page, way: string, holds: string) =>
+    page.locator(`[data-testid="find-source"][data-way="${way}"][data-holds="${holds}"]`);
+
+  async function openLibrary(page: Page) {
+    if (!(await page.getByTestId('add-map-url').isVisible())) {
+      await page.getByTestId('section-library').click();
+    }
+  }
+
+  async function find(page: Page, name: string) {
+    await openLibrary(page);
+    await page.getByTestId('add-map-url').fill(name);
+    await page.getByTestId('add-map-start').click();
+    await expect(flow(page)).toHaveAttribute('data-phase', 'find');
+  }
+
+  /** The titles as they are stored: each with its games. */
+  async function titles(page: Page): Promise<Record<string, string[]>> {
+    const text = await storedSetting(page, 'gameGroups');
+    if (typeof text !== 'string') return {};
+    const file = JSON.parse(text) as { groups: { title: string; members: { gameId: string }[] }[] };
+    return Object.fromEntries(
+      file.groups.map((group) => [group.title, group.members.map((one) => one.gameId).sort()]),
+    );
+  }
+
+  test('two ticked sources of one game are added one after another, under one title', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const errors = collectErrors(page);
+    await setUp(page, true, { wiki: EXAMPLE_WIKI });
+    // Only the pages ticked are read, as the default settings of adding now say.
+    await putSetting(page, 'addingDefaults', { follow: 'ticked' });
+    await find(page, 'Test Valley');
+    await source(page, 'fixed', 'wiki').getByTestId('find-source-tick').check();
+    await source(page, 'guess', 'map').getByTestId('find-source-tick').check();
+    await expect(page.getByTestId('find-add')).toHaveText('Add the ticked (2)');
+    await page.getByTestId('find-add').click();
+    const bar = page.getByTestId('found-adding');
+    await expect(bar.getByTestId('found-adding-row')).toHaveCount(2);
+
+    // The wiki first: its contents list its pages to tick, as if its address had been pasted.
+    await expect(flow(page)).toHaveAttribute('data-phase', 'choose', { timeout: 30_000 });
+    await expect(bar.getByTestId('found-adding-head')).toContainText('1 of 2, Example Wiki');
+    await openAdvanced(page, 'choose-advanced');
+    await expect(flow(page).getByTestId('follow-links')).toHaveAttribute('data-follow', 'ticked');
+    await page
+      .getByTestId('add-map-choose-page')
+      .filter({ hasText: 'Welcome' })
+      .getByRole('checkbox')
+      .check();
+    await page.getByTestId('add-map-choose-confirm').click();
+    // Then the map, after the pause: its game page lists its maps.
+    await expect(bar.getByTestId('found-adding-row').first()).toHaveAttribute(
+      'data-state',
+      'added',
+      { timeout: 60_000 },
+    );
+    await expect(bar.getByTestId('found-adding-head')).toContainText('2 of 2, Test Valley', {
+      timeout: 30_000,
+    });
+    await expect(flow(page)).toHaveAttribute('data-phase', 'choose', { timeout: 30_000 });
+    await page.getByTestId('add-map-choose-confirm').click();
+    await expect(bar).toHaveAttribute('data-done', 'true', { timeout: 60_000 });
+    await expect(bar.getByTestId('found-adding-head')).toHaveText('Added 2 of the 2 ticked.');
+    await expect(bar.getByTestId('found-adding-titles')).toHaveText(
+      'They are shown under one title, Test Valley.',
+    );
+    await expect
+      .poll(() => titles(page))
+      .toEqual({ 'Test Valley': ['example-wiki', 'test-valley'] });
+    // Only the page ticked was read of the wiki.
+    expect(await fetched(page)).toEqual([
+      'https://wiki.example.org/robots.txt',
+      `${WIKI}/Contents`,
+      'https://wiki.example.org/robots.txt',
+      `${WIKI}/Welcome`,
+    ]);
+    await expect(source(page, 'fixed', 'wiki')).toHaveAttribute('data-in-library', 'true');
+    expect(realErrors(errors)).toEqual([]);
+  });
+
+  test('a site’s list is read on press, a page at a time, and kept; its search for the name too', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const errors = collectErrors(page);
+    await setUp(page, true, { others: { 'wiki.fen.example': FEN }, pages: FARM_PAGES });
+    await find(page, 'Test Valley');
+    expect(await fetched(page)).toEqual([]);
+    const farm = page.locator('[data-testid="find-site"][data-site="other-wikis:wiki-farm"]');
+    await expect(farm.getByTestId('find-site-list-note')).toHaveText(
+      'Its list is up to 3 pages, which this app reads by itself, one at a time.',
+    );
+    await expect(farm.getByTestId('find-site-search')).toHaveText('Search Wiki farm');
+    await farm.getByTestId('find-site-list').click();
+    await expect(source(page, 'list', 'wiki')).toContainText('Fen Wiki', { timeout: 30_000 });
+    // Its robots.txt once, then its pages one at a time.
+    expect(await fetched(page)).toEqual([
+      `${FARM}/robots.txt`,
+      `${FARM}/wikis`,
+      `${FARM}/wikis?page=2`,
+    ]);
+    await expect(farm.getByTestId('find-site-list-note')).toContainText(': 2 wikis.');
+    const kept = (await storedSetting(page, 'finderList:other-wikis:wiki-farm')) as {
+      entries: unknown[];
+    };
+    expect(kept.entries).toHaveLength(2);
+
+    // The search, on press: what it found for the name.
+    await farm.getByTestId('find-site-search').click();
+    await expect(source(page, 'search', 'wiki')).toContainText('Tarn Wiki', { timeout: 30_000 });
+    await expect(farm.getByTestId('find-site-search-note')).toHaveText(
+      'Searched for this name: 1 found.',
+    );
+    expect((await fetched(page)).slice(3)).toEqual([
+      `${FARM}/robots.txt`,
+      `${FARM}/search?name=Test%20Valley`,
+    ]);
+    await expect(page.getByTestId('find-sites')).toContainText('Sites asked');
+    expect(realErrors(errors)).toEqual([]);
+  });
+
+  test('the default settings change what the steps ask: how a site is read, its licence, its pictures', async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    const errors = collectErrors(page);
+    await setUp(page, true, { others: { 'wiki.fen.example': FEN } });
+    await openLibrary(page);
+
+    // As shipped: a wiki this app does not know is read as its file says first, with no question.
+    await page.getByTestId('add-map-url').fill(`${FEN_WIKI}/Reeds`);
+    await page.getByTestId('add-map-start').click();
+    await expect(flow(page)).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
+    expect(await fetched(page)).toEqual([
+      'https://wiki.fen.example/robots.txt',
+      `${FEN_WIKI}/Reeds`,
+    ]);
+    await flow(page).getByTestId('library-flow-close').click();
+
+    // A page that states no licence: no question, none recorded, kept for the person's own use.
+    await putSetting(page, 'addingDefaults', { licence: 'none', pictures: 'shown' });
+    await openLibrary(page);
+    await page.getByTestId('add-map-url').fill(`${FEN_WIKI}/Pools`);
+    await page.getByTestId('add-map-start').click();
+    await expect(flow(page)).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
+    await expect(page.getByTestId('licence-question')).toHaveCount(0);
+    await expect(page.getByTestId('adding-defaults-line-text')).toHaveText(
+      'Default settings: pictures as the page shows them; no licence recorded where a site states none.',
+    );
+    await flow(page).getByTestId('library-flow-close').click();
+
+    // Asked the first time, as the default settings now say, and read in a window when it can be.
+    await putSetting(page, 'addingDefaults', { askFirst: true, way: 'window' });
+    await openLibrary(page);
+    await page.getByTestId('add-map-url').fill('https://wiki.moss.example/wiki/Stones');
+    await page.getByTestId('add-map-start').click();
+    await expect(flow(page)).toHaveAttribute('data-phase', 'how');
+    await expect(flow(page).getByTestId('site-ways')).toHaveAttribute('data-way', 'window');
+    await flow(page).getByTestId('library-flow-close').click();
+    expect(realErrors(errors)).toEqual([]);
+  });
+
+  test('the default settings of map images: downloaded as soon as a map is added', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    await setUp(page, true);
+    await setMock(page, { tiles: { on: true, started: [] } });
+    await putSetting(page, 'addingDefaults', { downloadImages: true, measure: true });
+    // Read when the app starts (and again at each add).
+    await page.reload();
+    await expect(page.getByTestId('marker-count')).toHaveText('5,000');
+    await setMock(page, { tiles: { on: true, started: [] } });
+    await openLibrary(page);
+    await page
+      .getByTestId('add-map-url')
+      .fill('https://maps.example.com/demo-maps/test-hills/high-pass');
+    // Measuring is named in the line: the demo importer does not measure its pages, so it is not offered.
+    await expect(page.getByTestId('adding-defaults-line-text')).toHaveText(
+      'Default settings: map images downloaded at once; map pictures measured from the page.',
+    );
+    await openAdvanced(page, 'add-advanced');
+    await expect(page.getByTestId('add-map-measure')).toHaveCount(0);
+    await page.getByTestId('add-map-start').click();
+    await expect(flow(page)).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
+    await expect
+      .poll(async () => (await mock(page)).tiles.started)
+      .toEqual([{ packId: 'test-hills', detail: 'standard' }]);
+    expect(realErrors(errors)).toEqual([]);
   });
 });

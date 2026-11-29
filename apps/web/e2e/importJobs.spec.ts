@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, SITE as PASTED, openedPages, realErrors, setUp, url } from './fakeShell';
-import { collectErrors, storedSetting } from './helpers';
+import { collectErrors, storedSetting, openAdvanced } from './helpers';
 
 /**
  * Jobs (`src/state/importJobs.ts`, `src/components/ImportJobs.tsx`):
@@ -26,6 +26,8 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs them
   const errors = collectErrors(page);
   await setUp(page);
   await page.getByTestId('add-map-button').click();
+  // Saving as a job and a site's whole list are under Advanced.
+  await openAdvanced(page, 'add-advanced');
 
   // Map pages pasted: Save as a job reads nothing.
   await page

@@ -1,8 +1,16 @@
 import { mkdir } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { collectErrors } from './helpers';
+import { collectErrors, storedSetting } from './helpers';
 import { expect, test } from './layout';
-import { DOWNLOADS_BUILD, mock, pickSavedPage, pickSiteFile, realErrors, setUp } from './fakeShell';
+import {
+  DOWNLOADS_BUILD,
+  EXAMPLE_WIKI,
+  mock,
+  pickSavedPage,
+  pickSiteFile,
+  realErrors,
+  setUp,
+} from './fakeShell';
 
 /**
  * Settings, "Sites": the site rules files the importers read sites by,
@@ -516,4 +524,86 @@ test.describe('what a file widens, and trying a file on a saved page', () => {
     await cove.getByTestId('site-trial').screenshot({ path: `${SHOTS}/map-try-no-map.png` });
     expect(realErrors(errors)).toEqual([]);
   });
+});
+
+test('Settings, Adding: each default setting in a sentence, kept, and back to the defaults', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await setUp(page, true, { others: OTHERS });
+  await page.getByTestId('section-settings').click();
+  const adding = page.getByTestId('settings-adding');
+  await expect(adding).toBeVisible();
+  await expect(adding.getByTestId('setting-adding-way')).toHaveValue('site');
+  await expect(adding.getByTestId('setting-adding-way-sentence')).toContainText(
+    'A way the site’s file does not offer is never used.',
+  );
+  await expect(adding.getByTestId('setting-adding-licence-sentence')).toContainText(
+    'never fills in a licence',
+  );
+  await expect(adding.getByTestId('setting-adding-oneTitle')).toBeChecked();
+  await expect(adding.getByTestId('setting-adding-reset')).toBeDisabled();
+  await expect(adding.getByTestId('setting-adding-state')).toHaveText(
+    'Every setting is as Atlas Importer comes with it.',
+  );
+
+  // Changed: kept as it is changed, only what differs from the defaults.
+  await adding.getByTestId('setting-adding-way').selectOption('window');
+  await adding.getByTestId('setting-adding-take').selectOption('all');
+  await adding.getByTestId('setting-adding-oneTitle').uncheck();
+  await expect
+    .poll(() => storedSetting(page, 'addingDefaults'))
+    .toEqual({ way: 'window', take: 'all', oneTitle: false });
+  await expect(adding.getByTestId('setting-adding-state')).toHaveText(
+    'Some settings differ from the defaults.',
+  );
+  // Where the person adds, the line names them.
+  await page.getByTestId('section-library').click();
+  await expect(page.getByTestId('adding-defaults-line-text')).toHaveText(
+    'Default settings: pages read in a window of this app, where its file allows it; sources of one game kept apart; everything listed is added.',
+  );
+
+  await page.getByTestId('section-settings').click();
+  await adding.getByTestId('setting-adding-reset').click();
+  await expect.poll(() => storedSetting(page, 'addingDefaults')).toEqual({});
+  await expect(adding.getByTestId('setting-adding-way')).toHaveValue('site');
+  await expect(adding.getByTestId('setting-adding-oneTitle')).toBeChecked();
+  expect(realErrors(errors)).toEqual([]);
+});
+
+test('Settings, Sites: how each site is found by a game’s name, with its list read and forgotten', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await setUp(page, true, { others: OTHERS, wiki: EXAMPLE_WIKI });
+  const sites = await openSites(page);
+  const finding = sites.getByTestId('settings-finding');
+  const site = (id: string) =>
+    finding.locator(`[data-testid="settings-finding-site"][data-site="${id}"]`);
+  await expect(site('example-wiki:wiki').getByTestId('settings-finding-how')).toHaveText(
+    'This app knows 2 wikis and guides on it by name, with no request to the site.',
+  );
+  const demo = site('demo-maps:worlds');
+  await expect(demo.getByTestId('settings-finding-how')).toContainText(
+    'Its list is read only when you press Read its list, and then kept on this computer. Its list is one page, opened in a window of this app.',
+  );
+  await expect(demo.getByTestId('settings-finding-how')).toContainText(
+    'This app makes the address of a game’s page from its name, without checking it',
+  );
+  await expect(site('other-wikis:wiki-farm').getByTestId('settings-finding-how')).toContainText(
+    'It is searched for a game’s name only when you press Search Wiki farm.',
+  );
+
+  // Read its list: kept, with when it was read and what it holds.
+  await demo.getByTestId('find-site-list').click();
+  await expect(demo.getByTestId('find-site-update')).toBeVisible({ timeout: 30_000 });
+  await expect(demo.getByTestId('settings-finding-how')).toContainText(': 3 games.');
+  expect((await mock(page)).events.filter((e) => e.what === 'open').map((e) => e.url)).toEqual([
+    'http://127.0.0.1:4432/demo-maps',
+  ]);
+  // Forgotten: read again only when asked.
+  await demo.getByTestId('settings-finding-forget').click();
+  await expect(demo.getByTestId('find-site-list')).toHaveText('Read its list');
+  await expect(demo.getByTestId('settings-finding-forget')).toHaveCount(0);
+  expect(realErrors(errors)).toEqual([]);
 });

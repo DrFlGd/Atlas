@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collectErrors, libraryMore } from './helpers';
+import { collectErrors, libraryMore, openAdvanced } from './helpers';
 import { expect, test } from './layout';
 import {
   DOWNLOADS_BUILD,
@@ -71,6 +71,7 @@ async function addWiki(page: Page) {
     .filter({ hasText: 'Welcome' })
     .getByRole('checkbox')
     .check();
+  await openAdvanced(page, 'choose-advanced');
   await flow.getByTestId('follow-links').getByTestId('follow-links-ticked').click();
   await page.getByTestId('add-map-choose-confirm').click();
   await expect(flow).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });
