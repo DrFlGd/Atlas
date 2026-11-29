@@ -1404,7 +1404,8 @@ function farmPageOf(/** @type {unknown} */ pageData) {
   if (answer.status === 429 || answer.status === 403) {
     return { ok: false, message: 'The wiki farm asked this app to stop.', stop: true };
   }
-  if (answer.status !== 200) return { ok: false, message: 'The wiki farm did not answer the page.' };
+  if (answer.status !== 200)
+    return { ok: false, message: 'The wiki farm did not answer the page.' };
   const page = /** @type {{ entries?: unknown, next?: unknown }} */ (json(answer.text) ?? {});
   if (!Array.isArray(page.entries)) {
     return { ok: false, message: 'The wiki farm’s list was not in the expected shape.' };

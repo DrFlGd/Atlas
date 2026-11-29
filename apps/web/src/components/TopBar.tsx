@@ -216,7 +216,7 @@ function LibraryButtons() {
         <button
           type="button"
           className="icon-button"
-          aria-label="Add a map, wiki or guide for a game"
+          aria-label="Add a map, wiki or guide"
           title="Add a map, wiki or guide for a game, in the Library"
           data-testid="add-map-button"
           onClick={showLibraryAdd}

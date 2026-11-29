@@ -147,13 +147,19 @@ export function wayFor(
 }
 
 /** The size a site's pictures are kept at: the one chosen for it, else the default's. */
-export function picturesFor(chosen: PictureSize | undefined, preferred: PicturesDefault): PictureSize {
+export function picturesFor(
+  chosen: PictureSize | undefined,
+  preferred: PicturesDefault,
+): PictureSize {
   if (chosen) return chosen;
   return preferred === 'site' ? DEFAULT_PICTURE_SIZE : preferred;
 }
 
 /** How far a session follows links: as chosen for the importer's wikis, else the default's. */
-export function followFor(chosen: FollowLinks | null | undefined, preferred: FollowLinks): FollowLinks {
+export function followFor(
+  chosen: FollowLinks | null | undefined,
+  preferred: FollowLinks,
+): FollowLinks {
   return chosen ?? preferred;
 }
 
@@ -212,10 +218,7 @@ export const DEFAULT_SENTENCES: Record<keyof AddingDefaults, string> = {
  * The defaults that differ from the shipped ones, in a few words each, for
  * the line that says which defaults are used; empty when all are the shipped ones.
  */
-export function defaultsInWords(
-  used: AddingDefaults,
-  options: { downloads: boolean },
-): string[] {
+export function defaultsInWords(used: AddingDefaults, options: { downloads: boolean }): string[] {
   const words: string[] = [];
   if (used.way !== 'site') words.push(`pages read ${WAY_DEFAULT_LABELS[used.way].toLowerCase()}`);
   if (used.askFirst) words.push('you are asked how a new site is read');
@@ -227,7 +230,9 @@ export function defaultsInWords(
     );
   }
   if (options.downloads && used.pictures !== 'site') {
-    words.push(used.pictures === 'full' ? 'pictures at full size' : 'pictures as the page shows them');
+    words.push(
+      used.pictures === 'full' ? 'pictures at full size' : 'pictures as the page shows them',
+    );
   }
   if (used.licence === 'none') words.push('no licence recorded where a site states none');
   if (options.downloads && used.downloadImages) words.push('map images downloaded at once');
@@ -302,7 +307,9 @@ export async function loadAddingDefaults(): Promise<AddingDefaults> {
 function advancedOf(value: unknown): Record<string, boolean> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
   return Object.fromEntries(
-    Object.entries(value).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'),
+    Object.entries(value).filter(
+      (entry): entry is [string, boolean] => typeof entry[1] === 'boolean',
+    ),
   );
 }
 
@@ -332,7 +339,10 @@ async function keep(defaults: AddingDefaults): Promise<void> {
 }
 
 /** Changes a setting for this time only (under Advanced where the person adds). */
-export function setThisTime<K extends keyof AddingDefaults>(key: K, value: AddingDefaults[K]): void {
+export function setThisTime<K extends keyof AddingDefaults>(
+  key: K,
+  value: AddingDefaults[K],
+): void {
   const thisTime: Partial<AddingDefaults> = Object.fromEntries(
     Object.entries(get().thisTime).filter(([one]) => one !== key),
   );
@@ -346,7 +356,9 @@ export function clearThisTime(): void {
 }
 
 /** The settings adding uses now: the defaults, with what was changed for this time. */
-export function usedAdding(state: Pick<AddingState, 'defaults' | 'thisTime'> = get()): AddingDefaults {
+export function usedAdding(
+  state: Pick<AddingState, 'defaults' | 'thisTime'> = get(),
+): AddingDefaults {
   return { ...state.defaults, ...state.thisTime };
 }
 

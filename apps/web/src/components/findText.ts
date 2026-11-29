@@ -40,10 +40,13 @@ export function listNote(list: NonNullable<FindSite['list']>): string {
 }
 
 /** How a site's search is read, for the note beside "Search <site>". */
-export function searchNote(search: NonNullable<FindSite['search']>): string {
+export function searchNote(
+  search: NonNullable<FindSite['search']>,
+  what = 'for this name',
+): string {
   return search.inWindow
-    ? 'Its search for this name opens in a window of this app.'
-    : 'This app reads its search for this name by itself.';
+    ? `Its search ${what} opens in a window of this app.`
+    : `This app reads its search ${what} by itself.`;
 }
 
 /** When a kept list was read and what it holds. */
@@ -68,7 +71,7 @@ export function howFoundText(site: FindSite, kept: KeptList | undefined): string
   }
   if (site.search) {
     out.push(
-      `It is searched for a game’s name only when you press Search ${site.site}. ${searchNote(site.search)}`,
+      `It is searched for a game’s name only when you press Search ${site.site}. ${searchNote(site.search, 'for a name')}`,
     );
   }
   if (site.guesses) {

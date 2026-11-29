@@ -349,12 +349,7 @@ export type ImportPhase =
  * updating games, the site's list of games, or the games picked from it.
  */
 export type ListingPurpose =
-  | 'game'
-  | 'update'
-  | 'catalogue'
-  | 'catalogue-games'
-  | 'finder-list'
-  | 'finder-search';
+  'game' | 'update' | 'catalogue' | 'catalogue-games' | 'finder-list' | 'finder-search';
 
 /** A game added from web pages, which "Update" reads again. */
 export interface UpdateGame {
@@ -1763,9 +1758,7 @@ const outcomeOf = (
  * of the pages read are followed (see `followLinks.ts`): the pages found
  * are added to the go, after the others: a go has no page limit.
  */
-function startRun(
-  ...args: Parameters<typeof runPages>
-): ReturnType<typeof runPages> {
+function startRun(...args: Parameters<typeof runPages>): ReturnType<typeof runPages> {
   return counted(() => runPages(...args));
 }
 

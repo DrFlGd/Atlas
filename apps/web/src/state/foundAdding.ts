@@ -1,7 +1,7 @@
 import type { FoundHolds } from '@atlas/importer-api';
 import { create } from 'zustand';
 import { usedAdding } from './addingDefaults';
-import { refreshInLibrary, type FoundGame, type FoundSource } from './findSources';
+import { refreshInLibrary, tickFound, type FoundGame, type FoundSource } from './findSources';
 import { showUnderOneTitle, type TitleMatch } from './gameGroups';
 import {
   addingOver,
@@ -83,7 +83,11 @@ export type Settled =
   | { kind: 'skipped' };
 
 /** Whether the steps of adding one address are over in this phase, and what came of them. */
-export function settledIn(phase: ImportPhase, before: ReadonlySet<string>, now: readonly string[]): Settled | null {
+export function settledIn(
+  phase: ImportPhase,
+  before: ReadonlySet<string>,
+  now: readonly string[],
+): Settled | null {
   const added = now.filter((id) => !before.has(id));
   switch (phase.kind) {
     case 'done':
@@ -99,8 +103,7 @@ export function settledIn(phase: ImportPhase, before: ReadonlySet<string>, now: 
       const failed = phase.run.pages.find(({ state }) => state.kind === 'failed')?.state;
       return {
         kind: 'failed',
-        message:
-          failed?.kind === 'failed' ? failed.message : 'Nothing was added from this source.',
+        message: failed?.kind === 'failed' ? failed.message : 'Nothing was added from this source.',
         refused: phase.run.stopReason === 'refused',
       };
     }
@@ -184,7 +187,10 @@ function settled(before: ReadonlySet<string>): Promise<Settled> {
 let stopWaiting: (() => void) | null = null;
 
 /** "Add the ticked": adds the ticked sources one after another (see the top of this file). */
-export async function addFound(games: readonly FoundGame[], ticked: readonly string[]): Promise<void> {
+export async function addFound(
+  games: readonly FoundGame[],
+  ticked: readonly string[],
+): Promise<void> {
   if (get().going) return;
   const sources = queueOf(games, ticked);
   if (sources.length === 0) return;
@@ -263,6 +269,13 @@ async function finish(): Promise<void> {
     }
   }
   await refreshInLibrary().catch(() => undefined);
+  // What was added is ticked no more; what is left stays ticked, to add again.
+  tickFound(
+    get()
+      .sources.filter((one) => one.state === 'added')
+      .map((one) => one.key),
+    false,
+  );
   set({ titles, done: true });
   // After Done, the steps of adding stay closed.
   const phase = useImport.getState().phase;

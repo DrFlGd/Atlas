@@ -440,7 +440,7 @@ export function ChoosePages({ choice }: { choice: Choice }) {
           ? 'Tick the pages to read; this app reads them one at a time, with a pause.'
           : 'Everything this app can add is ticked to start with, maps first.'}
       </p>
-      <UsedDefaults part="choose" testId="choose-defaults-line" />
+      <UsedDefaults part="add" testId="choose-defaults-line" />
       {choice.capped > 0 ? (
         <p className="download-note" data-testid="add-map-choose-capped">
           This app opens at most {MAX_RUN_ADDRESSES} pages at a time

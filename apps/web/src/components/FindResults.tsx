@@ -246,9 +246,11 @@ export function FindSiteRow({ site, quiet = false }: { site: FindSite; quiet?: b
           >
             {now === 'list' ? 'Reading…' : kept ? 'Update the list' : 'Read its list'}
           </button>
-          <span className="muted small" data-testid="find-site-list-note">
-            {kept ? keptText(site, kept) : listNote(site.list)}
-          </span>
+          {quiet ? null : (
+            <span className="muted small" data-testid="find-site-list-note">
+              {kept ? keptText(site, kept) : listNote(site.list)}
+            </span>
+          )}
         </div>
       ) : null}
       {site.search && !quiet ? (

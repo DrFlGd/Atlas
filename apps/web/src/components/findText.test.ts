@@ -48,7 +48,7 @@ describe('the words of finding', () => {
     expect(howFoundText(all, undefined)).toEqual([
       'This app knows 1 wiki on it by name, with no request to the site.',
       'Its list is read only when you press Read its list, and then kept on this computer. Its list is up to 2 pages, which this app reads by itself, one at a time.',
-      'It is searched for a game’s name only when you press Search Wiki farm. This app reads its search for this name by itself.',
+      'It is searched for a game’s name only when you press Search Wiki farm. This app reads its search for a name by itself.',
       'This app makes the address of a game’s page from its name, without checking it: a page that is not there fails when it is added.',
     ]);
     const kept = howFoundText(all, {
