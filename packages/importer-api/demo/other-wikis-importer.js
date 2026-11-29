@@ -1369,6 +1369,53 @@ function withPage(
   return { pack, refreshed: at >= 0 };
 }
 
+/**
+ * The made-up wiki farm whose wikis this importer reads, as it is found by
+ * a game's name: its list of wikis (`/wikis`, a page at a time, each page
+ * naming the next) and its search (`/search?name=…`), read by the app by
+ * itself. Each page answers `{ "entries": [{ "name", "address", "holds",
+ * "title"? }], "next"? }` in JSON. The tests answer them; no site is asked.
+ */
+const FARM = 'https://wiki-farm.example';
+const isFarmList = (/** @type {string} */ text) => {
+  try {
+    const url = new URL(text.trim());
+    return url.origin === FARM && url.pathname === '/wikis';
+  } catch {
+    return false;
+  }
+};
+const isFarmSearch = (/** @type {string} */ text) => {
+  try {
+    const url = new URL(text.trim());
+    return url.origin === FARM && url.pathname === '/search' && url.searchParams.has('name');
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A page of the farm's list or search, as what it names.
+ * @returns {import('../src/index').ListingOutcome<import('../src/index').FoundPage>}
+ */
+function farmPageOf(/** @type {unknown} */ pageData) {
+  const answer = answerOf(pageData);
+  if (!answer) return { ok: false, message: 'The wiki farm answered nothing.' };
+  if (answer.status === 429 || answer.status === 403) {
+    return { ok: false, message: 'The wiki farm asked this app to stop.', stop: true };
+  }
+  if (answer.status !== 200) return { ok: false, message: 'The wiki farm did not answer the page.' };
+  const page = /** @type {{ entries?: unknown, next?: unknown }} */ (json(answer.text) ?? {});
+  if (!Array.isArray(page.entries)) {
+    return { ok: false, message: 'The wiki farm’s list was not in the expected shape.' };
+  }
+  return {
+    ok: true,
+    entries: /** @type {import('../src/index').FoundEntry[]} */ (page.entries),
+    ...(typeof page.next === 'string' ? { next: page.next } : {}),
+  };
+}
+
 /** @type {AtlasImporter} */
 const importer = {
   apiVersion: 1,
@@ -1431,6 +1478,28 @@ const importer = {
     tryPage,
     cannotTry,
   },
+  // Finding a wiki by a game's name: the made-up wiki farm's list and its search.
+  finders: () => [
+    {
+      id: 'wiki-farm',
+      site: 'Wiki farm',
+      holds: ['wiki'],
+      notice: 'The wiki farm is made up: it exists only in the tests of Atlas.',
+      list: {
+        address: `${FARM}/wikis`,
+        maxPages: 3,
+        matches: isFarmList,
+        fetch: { addresses: (url) => (isFarmList(url) ? [url.trim()] : []) },
+        convert: farmPageOf,
+      },
+      search: {
+        addressFor: (name) => `${FARM}/search?name=${encodeURIComponent(name)}`,
+        matches: isFarmSearch,
+        fetch: { addresses: (url) => (isFarmSearch(url) ? [url.trim()] : []) },
+        convert: farmPageOf,
+      },
+    },
+  ],
   fetch: { addresses: (url) => (isPage(url) ? [url.trim()] : []) },
   // A window shows the page itself; the tests' shell hands over what the site answers.
   pageReader: '() => null',
