@@ -50,7 +50,7 @@ import { SelectShown } from './SelectShown';
 const plural = (count: number, one: string, many: string) =>
   `${numberFormat.format(count)} ${count === 1 ? one : many}`;
 
-const LISTING_HEAD: Record<ListingPurpose, (count: number) => string> = {
+const LISTING_HEAD: Record<ListingPurpose, (count: number, site: string) => string> = {
   game: () => 'Reading the list of the game’s pages…',
   update: (count) =>
     count === 1
@@ -61,18 +61,27 @@ const LISTING_HEAD: Record<ListingPurpose, (count: number) => string> = {
     count === 1
       ? 'Reading the game page of the game you ticked…'
       : `Reading the game pages of ${count} games, one at a time…`,
+  'finder-list': (count, site) =>
+    count === 1
+      ? `Reading the list of ${site}…`
+      : `Reading the list of ${site}, ${count} pages so far, one at a time…`,
+  'finder-search': (_count, site) => `Searching ${site}…`,
 };
 
 /** Game pages or a list of games being read, one at a time. */
 export function Listing({
   run,
   purpose,
+  site = 'the site',
   PageState,
 }: {
   run: RunState;
   purpose: ListingPurpose;
+  /** The site whose list or search is read. */
+  site?: string | undefined;
   PageState: (props: { state: RunState['pages'][number]['state'] }) => ReactNode;
 }) {
+  const finding = purpose === 'finder-list' || purpose === 'finder-search';
   const running = run.status === 'running';
   return (
     <section
@@ -83,14 +92,15 @@ export function Listing({
       data-status={run.status}
     >
       <p role="status">
-        <strong>{LISTING_HEAD[purpose](run.pages.length)}</strong>{' '}
+        <strong>{LISTING_HEAD[purpose](run.pages.length, site)}</strong>{' '}
         {running && run.pausing ? (
           <span className="muted">Opening the next page in a moment.</span>
         ) : null}
       </p>
       <p className="muted small">
-        Each page opens in a window of its own. If it asks you to sign in or to confirm you are a
-        person, do that there. Nothing is added until you have chosen what to add.
+        {finding
+          ? 'One page at a time, with a pause. If a page opens in a window and asks you to confirm you are a person, do that there: this app does not answer it. Nothing is added until you tick what to add.'
+          : 'Each page opens in a window of its own. If it asks you to sign in or to confirm you are a person, do that there. Nothing is added until you have chosen what to add.'}
       </p>
       {run.stopReason && run.stopReason !== 'cancelled' ? (
         <p className="download-note" data-testid="add-map-stopped">

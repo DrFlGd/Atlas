@@ -8,6 +8,7 @@ import {
 import { create } from 'zustand';
 import { desktop } from '../desktop';
 import type { GamePick } from './gameChoice';
+import { usedAdding } from './addingDefaults';
 import { joinSameTitle, type TitleMatch } from './gameGroups';
 import { fileUnderSystem } from './gameTags';
 import {
@@ -569,7 +570,8 @@ export async function startGames(): Promise<void> {
         const system = (game.system ?? session.system).trim();
         const filed = system !== '' && (await fileUnderSystem(packId, system));
         const isNew = !before.has(packId);
-        const match = isNew ? await joinSameTitle(packId, apart) : null;
+        // Shown with the game here of the same title, unless the default settings of adding keep them apart.
+        const match = isNew && usedAdding().oneTitle ? await joinSameTitle(packId, apart) : null;
         apart.add(packId);
         await note(game.id, {
           kind: 'added',

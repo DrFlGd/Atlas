@@ -190,4 +190,16 @@ export const SETTINGS = {
    * Importer's other settings.
    */
   importJobs: 'importJobs',
+  /**
+   * The default settings of adding in the Importer: how a site's pages are
+   * read, pictures, licences, map images and more (see `addingDefaults.ts`).
+   */
+  addingDefaults: 'addingDefaults',
+  /** Which "Advanced" parts of adding are open, by part (see `addingDefaults.ts`). */
+  addingAdvanced: 'addingAdvanced',
+  /**
+   * What a site's list of everything it holds listed when this app last
+   * read it, by the importer's id and the finder's (see `findSources.ts`).
+   */
+  finderList: (importerId: string, finderId: string) => `finderList:${importerId}:${finderId}`,
 } as const;

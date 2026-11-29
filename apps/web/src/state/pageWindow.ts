@@ -97,13 +97,18 @@ export function runWhyItWaits(run: RunState): string | null {
 /** Why a kept window's page waits when the data handed over is that of the page read before. */
 export const STALE_NOTE = 'the window still shows the page read before';
 
-/** What a page is read for. */
-export type Reading = 'map' | 'game' | 'catalogue';
+/**
+ * What a page is read for: a map page, a game's page, a site's list of
+ * games, or a page a site's finder names (its list of everything it holds,
+ * or its search, see `finding.ts` of the contract).
+ */
+export type Reading = 'map' | 'game' | 'catalogue' | 'finder';
 
 export const READING_NOUN: Record<Reading, string> = {
   map: 'the map data',
   game: 'the list of its pages',
   catalogue: 'the list of games',
+  finder: 'its list',
 };
 
 /** How reading one page ended. */
@@ -298,7 +303,8 @@ export class PageWindows {
           url,
           pageReader,
           importer,
-          reading,
+          // The shell's log says a list is read: a finder's page is one.
+          reading === 'finder' ? 'catalogue' : reading,
           measure ?? undefined,
           keep || undefined,
         );

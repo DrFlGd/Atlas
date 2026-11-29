@@ -1,5 +1,5 @@
 import { pageChange, setPageHidden } from '@atlas/core';
-import { pageKey, readingWayOf } from '@atlas/importer-api';
+import { pageKey } from '@atlas/importer-api';
 import type { OwnPages } from '@atlas/schema';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { FollowLinksChoice } from '../components/FollowLinks';
@@ -9,6 +9,7 @@ import { SelectShown } from '../components/SelectShown';
 import { LicenceQuestion, WikiReading } from '../components/SiteReading';
 import type { ListedPack, PackDetails } from '../desktop';
 import { notify, switchGame } from '../state/actions';
+import { followFor, useUsedAdding, wayFor } from '../state/addingDefaults';
 import { showWiki } from '../state/shownGameRefresh';
 import type { FollowLinks } from '../state/followLinks';
 import { guidesOf } from '../state/guides';
@@ -150,8 +151,11 @@ export function WikiScreen({
       : null;
 
   const tickedRows = rows.filter((row) => ticked.has(row.key) && canTick(row));
-  // Read as the person chose for the site, when its importer offers ways.
-  const way = source.site ? readingWayOf(source.site, notes.sites[source.site.key]?.way) : null;
+  // Read as the person chose for the site, when its importer offers ways, else as the default
+  // settings of adding say where its file allows it.
+  const used = useUsedAdding();
+  const way = source.site ? wayFor(source.site, notes.sites[source.site.key]?.way, used.way) : null;
+  const follow = followFor(notes.follow, used.follow);
   const inWindow = way ? way === 'window' : source.inWindow;
   // Read only as the person browses it: no go, no contents read by this app.
   const browsing = way === 'browse';
@@ -388,7 +392,7 @@ export function WikiScreen({
                       : ''
                   } Stop ends it after the page open now.`
                 : tickedRows.length > 0
-                  ? `${estimate(tickedRows.length, notes.follow, inWindow)}${source.pictures ? ' Pictures come with each page.' : ''}`
+                  ? `${estimate(tickedRows.length, follow, inWindow)}${source.pictures ? ' Pictures come with each page.' : ''}`
                   : 'Tick the pages to read, then read them: one page at a time with a pause, only when you start.'}
           </span>
         </div>
@@ -445,7 +449,7 @@ export function WikiScreen({
             className="button button-primary"
             data-testid="wiki-read"
             disabled={tickedRows.length === 0}
-            onClick={() => void readNow(tickedRows, notes.follow)}
+            onClick={() => void readNow(tickedRows, follow)}
           >
             <UiIcon name="download" size={16} />
             {readLabel(tickedRows.length)}

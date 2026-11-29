@@ -212,7 +212,12 @@ export function AddFlow() {
           <Run run={phase.run} shownPackId={phase.shownPackId} update={phase.update} />
         ) : null}
         {phase.kind === 'listing' ? (
-          <Listing run={phase.run} purpose={phase.purpose} PageState={PageState} />
+          <Listing
+            run={phase.run}
+            purpose={phase.purpose}
+            site={phase.site}
+            PageState={PageState}
+          />
         ) : null}
         {phase.kind === 'catalogue' ? <CataloguePick pick={phase.pick} /> : null}
         {phase.kind === 'update-games' ? <UpdateGames phase={phase} /> : null}
@@ -1025,7 +1030,9 @@ export function PageState({ state }: { state: RunPageState }) {
     case 'listed':
       return (
         <span className="small" data-testid="add-map-listed">
-          {state.game
+          {state.found
+            ? `Read the page: ${numberFormat.format(state.count)} ${state.count === 1 ? 'map, wiki or guide' : 'maps, wikis and guides'}.`
+            : state.game
             ? `Read the list of “${state.game}”: ${state.count} ${state.count === 1 ? 'page' : 'pages'} this app can add${
                 state.other > 0 ? `, ${state.other} it cannot add yet` : ''
               }.`
