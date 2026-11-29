@@ -374,7 +374,9 @@ export interface FoundLinksRead {
  * each link on one of `hosts` whose path fits a pattern of the way's
  * `include` (any path without it) and that `keep` takes, at its address
  * without a fragment, named by its words, holding what the way holds,
- * once each; at most {@link MAX_FOUND_ENTRIES}. For a list that follows its
+ * once each; at most {@link MAX_FOUND_ENTRIES}. With the way's `append`,
+ * the address is the link's without its query, that path added to its
+ * own, and the entry says it is not checked. For a list that follows its
  * next page, `next` is the address of the link `next` found, on one of
  * `hosts` and not this page (`pageUrl`).
  */
@@ -388,6 +390,7 @@ export function readFoundLinks(
   const read: FoundLinksRead = { entries: [], other: 0 };
   const seen = new Set<string>();
   const holds: FoundHolds = way.holds;
+  const append = way.from === 'name' ? undefined : way.append;
   for (const link of given.links) {
     if (read.entries.length >= MAX_FOUND_ENTRIES) break;
     let url: URL;
@@ -403,8 +406,19 @@ export function readFoundLinks(
       host !== null &&
       hosts.includes(host) &&
       (way.include === undefined || way.include.some((p) => patternMatches(p, url.pathname)));
+    if (fits && append !== undefined) {
+      url.search = '';
+      url.pathname = `${url.pathname.replace(/\/+$/u, '')}/${append}`;
+    }
     const entry =
-      fits && keep(url.href) ? foundEntryOf({ name: link.words, address: url.href, holds }) : null;
+      fits && keep(url.href)
+        ? foundEntryOf({
+            name: link.words,
+            address: url.href,
+            holds,
+            ...(append === undefined ? {} : { unchecked: true }),
+          })
+        : null;
     if (!entry) {
       read.other++;
       continue;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FindSite } from '../state/findSources';
-import { howFoundText, listCountText, listNote, searchNote } from './findText';
+import { howFoundText, listCountText, listNote, searchNote, sourceNote } from './findText';
 
 /** How finding a game by its name is put in words, in the steps of adding and in Settings. */
 
@@ -58,6 +58,26 @@ describe('the words of finding', () => {
     });
     expect(kept[1]).toMatch(
       /^Its list was read on .+: 1 wiki\. It is searched on this computer, and read again only when you press Update the list\.$/u,
+    );
+  });
+
+  it('says under a source that it is in the Library, or that its address was not checked', () => {
+    const entry = {
+      name: 'Lantern Quest',
+      address: 'https://guides.example.org/a',
+      holds: 'guide' as const,
+    };
+    expect(sourceNote({ inLibrary: null, way: 'search', entry })).toBeNull();
+    expect(sourceNote({ inLibrary: null, way: 'guess', entry })).toBe(
+      'Its address was made from the name and was not checked.',
+    );
+    expect(
+      sourceNote({ inLibrary: null, way: 'search', entry: { ...entry, unchecked: true } }),
+    ).toBe(
+      'The site lists this game. The address of its guide was made from that and was not checked.',
+    );
+    expect(sourceNote({ inLibrary: 'lantern', way: 'guess', entry })).toBe(
+      'Already in the Library.',
     );
   });
 });

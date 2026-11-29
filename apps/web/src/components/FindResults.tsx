@@ -21,7 +21,7 @@ import {
 import { useImport } from '../state/importing';
 import { openLibraryGame } from '../state/libraryView';
 import { useAtlas } from '../state/store';
-import { HOLDS_WORDS, keptText, listNote, searchNote } from './findText';
+import { HOLDS_WORDS, keptText, listNote, searchNote, sourceNote } from './findText';
 import { UiIcon } from './icons';
 
 /**
@@ -107,11 +107,7 @@ function FoundGameGroup({ game, ticked }: { game: FoundGame; ticked: readonly st
 
 function FoundRow({ source, ticked }: { source: FoundSource; ticked: boolean }) {
   const going = useFoundAdding((s) => s.going);
-  const note = source.inLibrary
-    ? 'Already in the Library.'
-    : source.way === 'guess'
-      ? 'Its address was made from the name and was not checked.'
-      : null;
+  const note = sourceNote(source);
   return (
     <li
       className="find-source"
