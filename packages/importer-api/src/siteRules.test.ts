@@ -82,8 +82,9 @@ describe('the guide', () => {
     // a map part of pictures listed on a page,
     // a map part with the address of its images in its data, counted in sides of the square,
     // a map part with the site’s list of games and the page of each game,
-    // and a map part of 3D models.
-    expect(blocks.length).toBe(21);
+    // a map part of 3D models, a site with one host for each game,
+    // and the two examples of finding a game by its name.
+    expect(blocks.length).toBe(22);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {
@@ -1141,12 +1142,12 @@ describe('a map part of pictures listed on a page', () => {
     expect(message({ ...listed, list: { ...listed.list, name: [] } })).not.toEqual([]);
   });
 
-  it('keeps {system} and a piece after # out of the other parts', () => {
+  it('keeps a piece after # out of the other parts, and takes {system} in a wiki part', () => {
     const wiki = {
       ...RULES_WIKI,
       start: '/{system}/{game}',
     };
-    expect(listFields(wiki)).toContain('parts[0].start');
+    expect(listFields(wiki)).not.toContain('parts[0].start');
     const message = checkSiteRules(file({ ...RULES_WIKI, start: '/wiki#{game}' }));
     expect(message.ok ? [] : message.problems.map(problemText)).toContain(
       'Part 1, start: may hold a piece after # only in a map part of pictures listed on a page.',
@@ -1798,6 +1799,127 @@ describe('the additions of the general reader', () => {
       fields({ ...refusal, refusal: { ...refusal.refusal, domains: ['*.example.org'] } }),
     ).toEqual(['refusal.domains[0]']);
     expect(fields({ ...refusal, site: SMALLEST.site })).toEqual(['site']);
+    // A refusal may leave domains under its own to a site file.
+    const leaving = {
+      ...refusal,
+      refusal: { ...refusal.refusal, except: ['wiki.farm.example.org'] },
+    };
+    const checked = checkSiteRules(leaving);
+    if (!checked.ok || !isRefusal(checked.rules)) throw new Error('expected a refusal');
+    expect(refusalCovers(checked.rules.refusal, 'farm.example.org')).toBe(true);
+    expect(refusalCovers(checked.rules.refusal, 'www.farm.example.org')).toBe(true);
+    expect(refusalCovers(checked.rules.refusal, 'wiki.farm.example.org')).toBe(true);
+    expect(refusalCovers(checked.rules.refusal, 'sheep.wiki.farm.example.org')).toBe(false);
+    expect(
+      fields({ ...refusal, refusal: { ...refusal.refusal, except: ['farm.example.org'] } }),
+    ).toEqual(['refusal.except[0]']);
+    expect(
+      fields({ ...refusal, refusal: { ...refusal.refusal, except: ['wiki.example.net'] } }),
+    ).toEqual(['refusal.except[0]']);
+  });
+});
+
+describe('a site with one host for each game, and the platform in its addresses', () => {
+  const GAME_HOSTS = {
+    format: 'atlas-site-rules',
+    version: 1,
+    site: { id: 'lantern-wikis', name: 'Lantern wikis', hosts: ['{game}.wiki.example.com'] },
+    parts: [
+      {
+        ...RULES_WIKI,
+        start: '/',
+        pages: { include: ['/*'] },
+        game: { name: '.breadcrumbs a', nameEnd: ' Wiki' },
+        reading: { ways: ['window', 'browse'], pause: 5 },
+      },
+    ],
+  };
+  const withSite = (site: Record<string, unknown>) => ({
+    ...GAME_HOSTS,
+    site: { ...GAME_HOSTS.site, ...site },
+  });
+  const withPart = (part: Record<string, unknown>) => ({
+    ...GAME_HOSTS,
+    parts: [{ ...GAME_HOSTS.parts[0], ...part }],
+  });
+
+  it('takes a host written {game}. and its domain, with the game left out of site', () => {
+    expect(checkSiteRules(GAME_HOSTS).ok).toBe(true);
+    expect(fields(withSite({ game: 'Lantern Quest' }))).toEqual(['site.game']);
+  });
+
+  it('refuses other braces in a host, a host named in full beside it, and a piece in the start', () => {
+    expect(fields(withSite({ hosts: ['{guide}.wiki.example.com'] }))).toEqual(['site.hosts[0]']);
+    expect(fields(withSite({ hosts: ['{game}.wiki'] }))).toEqual(['site.hosts[0]']);
+    expect(fields(withSite({ hosts: ['wiki.example.com.{game}'] }))).toEqual(['site.hosts[0]']);
+    expect(fields(withSite({ hosts: ['{game}.wiki.example.com', 'wiki.example.org'] }))).toEqual([
+      'site.hosts[1]',
+    ]);
+    expect(
+      fields(withPart({ start: '/{game}', pages: { include: ['/{game}/*'] }, game: undefined })),
+    ).toEqual(['parts[0].start']);
+  });
+
+  it('is read by rules only, in wiki or guide parts', () => {
+    expect(
+      fields({ ...GAME_HOSTS, parts: [{ type: 'wiki', reader: 'example-engine' }] }),
+    ).toContain('parts[0]');
+  });
+
+  it('matches one label under the domain, and only there', async () => {
+    const { hostGameOf, hostIsNamed } = await import('./sitePatterns');
+    expect(hostGameOf('{game}.wiki.example.com', 'lantern-quest.wiki.example.com')).toBe(
+      'lantern-quest',
+    );
+    expect(hostGameOf('{game}.wiki.example.com', 'wiki.example.com')).toBeNull();
+    expect(hostGameOf('{game}.wiki.example.com', 'a.b.wiki.example.com')).toBeNull();
+    expect(hostGameOf('{game}.wiki.example.com', 'lantern.otherwiki.example.com')).toBeNull();
+    expect(hostGameOf('wiki.example.com', 'wiki.example.com')).toBeNull();
+    expect(hostIsNamed(['wiki.example.org'], 'wiki.example.org')).toBe(true);
+    expect(hostIsNamed(['{game}.wiki.example.com'], 'cove.wiki.example.com')).toBe(true);
+    expect(hostIsNamed(['{game}.wiki.example.com'], 'wiki.example.com')).toBe(false);
+  });
+
+  it('takes {system} in a guide part, before the game', () => {
+    const guide = {
+      ...SMALLEST,
+      site: { id: 'example-notes', name: 'Example Notes', hosts: ['notes.example.org'] },
+      parts: [
+        {
+          ...RULES_WIKI,
+          type: 'guide',
+          start: '/{system}/{game}/notes/{guide}',
+          pages: {
+            include: ['/{system}/{game}/notes/{guide}', '/{system}/{game}/notes/{guide}/*'],
+          },
+          contents: { from: 'links', follow: false },
+          order: { from: 'next', next: "a[rel='next']" },
+        },
+      ],
+    };
+    expect(checkSiteRules(guide).ok).toBe(true);
+    const mapPart = changed((f) => {
+      (f.site as Record<string, unknown>).game = undefined;
+      f.parts = [
+        {
+          type: 'map',
+          reader: 'rules',
+          start: '/{system}/{game}/map',
+          data: { from: 'file', address: '/data.json' },
+          maps: {
+            path: 'maps[*]',
+            id: 'id',
+            name: 'name',
+            picture: { images: '/t/{z}/{x}/{y}.png', tile: 256 },
+          },
+          types: { from: 'locations' },
+          locations: { path: 'spots[*]', fields: { type: 'kind', x: 'x', y: 'y' } },
+          position: { units: 'pixels' },
+          reading: { ways: ['fetch'] },
+        },
+      ];
+    });
+    expect(fields(mapPart)).toContain('parts[0].start');
   });
 });
 

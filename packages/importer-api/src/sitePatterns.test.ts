@@ -129,6 +129,11 @@ describe('named pieces', () => {
     expect(patternPieces('/{game}/*', '/lantern/Chapter_One/')).toEqual({ game: 'lantern' });
     expect(patternPieces('/wiki/**', '/wiki/A/B')).toEqual({});
     expect(patternPieces('/{game}/*', '/lantern')).toBeNull();
+    expect(patternPieces('/{system}/{game}/notes/{guide}', '/deck/12-lantern/notes/7')).toEqual({
+      system: 'deck',
+      game: '12-lantern',
+      guide: '7',
+    });
     expect(patternPieces('/a.b', '/aXb')).toBeNull();
   });
 });

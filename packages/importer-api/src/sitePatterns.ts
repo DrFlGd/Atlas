@@ -156,6 +156,40 @@ export function piecesIn(start: string, path: string): PieceValues | null {
 }
 
 // ---------------------------------------------------------------------------
+// A host that names the game
+
+/**
+ * The beginning of a host of `site.hosts` written for a site with one host
+ * per game, such as `{game}.wiki.example.com`: its first label stands for
+ * `{game}`, and every host one label under the rest is a game of its own.
+ */
+export const HOST_GAME_PIECE = '{game}.';
+
+/** One label of a host name: letters, digits and inner hyphens. */
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+
+/** Whether a host of `site.hosts` is written `{game}.<domain>`. */
+export const isGameHost = (written: string): boolean => written.startsWith(HOST_GAME_PIECE);
+
+/**
+ * The value of `{game}` that `host` (lower case, without `www.`) gives a
+ * host of `site.hosts` written `{game}.<domain>`: the one label of `host`
+ * before `<domain>`. Null when `host` is not one label under that domain,
+ * or for a host written in full.
+ */
+export function hostGameOf(written: string, host: string): string | null {
+  if (!isGameHost(written)) return null;
+  const domain = written.slice(HOST_GAME_PIECE.length);
+  if (!host.endsWith(`.${domain}`)) return null;
+  const label = host.slice(0, -domain.length - 1);
+  return HOST_LABEL.test(label) ? label : null;
+}
+
+/** Whether `host` is one of `hosts`: written in full, or one label under a host written `{game}.<domain>`. */
+export const hostIsNamed = (hosts: readonly string[], host: string): boolean =>
+  hosts.some((written) => written === host || hostGameOf(written, host) !== null);
+
+// ---------------------------------------------------------------------------
 // Address patterns
 
 /**
@@ -265,11 +299,11 @@ export function patternPieces(pattern: string, path: string): PieceValues | null
   if (patternProblem(pattern) !== null) return null;
   const names: PieceName[] = [];
   const source = withoutEndSlash(pattern)
-    .split(/(\*\*|\*|\{(?:game|guide|map)\})/u)
+    .split(/(\*\*|\*|\{(?:game|guide|map|system)\})/u)
     .map((part) => {
       if (part === '**') return '.*';
       if (part === '*') return '[^/]*';
-      const named = /^\{(game|guide|map)\}$/u.exec(part)?.[1] as PieceName | undefined;
+      const named = /^\{(game|guide|map|system)\}$/u.exec(part)?.[1] as PieceName | undefined;
       if (named) {
         names.push(named);
         return '([^/]+)';
