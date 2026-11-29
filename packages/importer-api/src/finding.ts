@@ -221,7 +221,7 @@ export function findersOf(importer: Pick<AtlasImporter, 'finders'>): SiteFinder[
         ? (list as unknown as FinderList)
         : undefined;
     const usableSearch =
-      pageOf(search) && isFunction((search as unknown as FinderSearch).addressFor)
+      pageOf(search) && isFunction((search as unknown as Record<string, unknown>).addressFor)
         ? (search as unknown as FinderSearch)
         : undefined;
     const fixed = foundEntriesOf(entries);
