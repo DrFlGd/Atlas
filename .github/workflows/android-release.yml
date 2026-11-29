@@ -192,6 +192,12 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.37.0
+
+          - Nothing new on Android in this version: it keeps step with Atlas for Windows and the Atlas Importer.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.36.1
 
           - A fix to how the app's screens talk to the app itself: its own security settings refused the usual route, so it took a slower one. The usual route is allowed again.

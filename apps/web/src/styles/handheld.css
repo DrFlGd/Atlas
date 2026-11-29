@@ -68,3 +68,11 @@
 .touch[data-input='touch'][data-handheld] .pe-tick {
   opacity: 1;
 }
+
+/* The Advanced parts of adding, and the way to change the default settings for this time. */
+.touch[data-input='touch'][data-handheld] .adding-advanced-toggle,
+.touch[data-input='touch'][data-handheld] .adding-defaults-line .link-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}

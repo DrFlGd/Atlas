@@ -5,7 +5,6 @@ import {
   MAX_LICENCE_WORDS,
   NO_LICENCE_RECORDED,
   isTermsAddress,
-  readingWayOf,
   siteLicenceOf,
   type PictureSize,
   type ReadingWay,
@@ -32,7 +31,6 @@ import {
 import { parseAddresses } from '../state/importRun';
 import { showLibraryAdd, useLibrary } from '../state/libraryView';
 import {
-  DEFAULT_PICTURE_SIZE,
   PICTURE_SIZE_LABELS,
   PICTURE_SIZE_NOTE,
   PICTURE_SIZE_TEXTS,
@@ -54,6 +52,8 @@ import {
   type LicenceType,
 } from '../state/licenceWords';
 import { memoryParts } from './removalText';
+import { Advanced } from './Advanced';
+import { picturesFor, useUsedAdding, wayFor } from '../state/addingDefaults';
 
 /**
  * How a site's pages are read, as the person chooses among the ways its
@@ -797,17 +797,70 @@ export function WikiReading({
   pictures?: boolean;
 }) {
   const choices = useWikiNotes((s) => s.byImporter[importerId]?.sites[site.key]);
+  const used = useUsedAdding();
   useEffect(() => {
     void loadWikiNotes(importerId);
   }, [importerId]);
-  const way = readingWayOf(site, choices?.way);
+  // As chosen for the site, else as the default settings of adding say, where its file allows it.
+  const way = wayFor(site, choices?.way, used.way);
+  const size = picturesFor(choices?.pictures, used.pictures);
   const licence = choices?.licence;
   const sizes = __ATLAS_DOWNLOADS__ && pictures;
   const fileLicence = !licence && site.rulesLicence && site.rulesFile ? site.rulesLicence : null;
   if (site.ways.length < 2 && !site.notice && !licence && !fileLicence && !sizes) return null;
+  const folded = site.ways.length > 1 || sizes || licence !== undefined || fileLicence !== null;
+  const summary = [
+    `Read ${WAY_LABELS[way].replace(/^In /u, 'in ').replace(/^By /u, 'by ').replace(/^As /u, 'as ')}`,
+    ...(sizes ? [`pictures ${PICTURE_SIZE_LABELS[size].toLowerCase()}`] : []),
+    ...(licence
+      ? ['licence answered by you']
+      : fileLicence
+        ? ['licence from its site rules file']
+        : []),
+  ].join(' · ');
   return (
     <div className="wiki-reading" data-testid="wiki-reading">
       <SiteNotice site={site} />
+      {folded ? (
+        <Advanced part="wiki-reading" title="How this wiki is read" summary={summary}>
+          <WikiReadingChoices
+            importerId={importerId}
+            site={site}
+            way={way}
+            size={size}
+            sizes={sizes}
+            licence={licence}
+            fileLicence={fileLicence}
+            disabled={disabled}
+          />
+        </Advanced>
+      ) : null}
+    </div>
+  );
+}
+
+/** The reading settings of a wiki's screen, under its folded part. */
+function WikiReadingChoices({
+  importerId,
+  site,
+  way,
+  size,
+  sizes,
+  licence,
+  fileLicence,
+  disabled,
+}: {
+  importerId: string;
+  site: SiteInfo;
+  way: ReadingWay;
+  size: PictureSize;
+  sizes: boolean;
+  licence: SiteLicence | undefined;
+  fileLicence: RulesLicence | null;
+  disabled: boolean;
+}) {
+  return (
+    <>
       {site.ways.length > 1 ? (
         <WaysChoice
           ways={site.ways}
@@ -818,7 +871,7 @@ export function WikiReading({
       ) : null}
       {sizes ? (
         <PicturesChoice
-          size={choices?.pictures ?? DEFAULT_PICTURE_SIZE}
+          size={size}
           disabled={disabled}
           onChange={(next) => void setSitePictures(importerId, site.key, next)}
         />
@@ -839,7 +892,7 @@ export function WikiReading({
           disabled={disabled}
         />
       ) : null}
-    </div>
+    </>
   );
 }
 

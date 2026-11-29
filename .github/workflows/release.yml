@@ -185,6 +185,13 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.37.0
+
+          - **Find a game's maps, wikis and guides by its name** (Atlas Importer 0.37.0): type a game's name in the Library instead of pasting an address, and tick what to add. Adding now runs on default settings you can change under **Settings**, **Adding**, with the rest folded under **Advanced**.
+          - Nothing changes in how this app shows a game.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.36.1
 
           - **Making a 3D map from game files finishes** (Atlas Importer 0.36.1): every level stopped at the end with “The model was not sent as bytes.” The app's own security settings refused the route its screens use to send the finished model to the app, so it took a slower route that cannot carry it. The usual route is allowed again, and the slower one can now carry a model too.

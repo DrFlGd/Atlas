@@ -67,9 +67,12 @@ import {
   type SiteTrialRequest,
 } from './siteTrial';
 import type { SiteInfo, SiteLicence } from './sites';
+import type { SiteFinder } from './finding';
 import { GAME_FILES_KIND_PATTERN, type GameFilesImport } from './gameFiles';
 
 export * from './fetching';
+export * from './finding';
+export * from './findRules';
 export * from './gameFiles';
 export * from './gameLists';
 export * from './layoutNotes';
@@ -1870,6 +1873,15 @@ export interface AtlasImporter {
    */
   catalogues?(): readonly SiteCatalogue[];
   /**
+   * Optional: how a game is found by its name on each site the importer
+   * reads (see `finding.ts`): what a site holds for a game, a map, a wiki
+   * or a guide, from fixed entries, a list page, the site's search, or an
+   * address made from the name. Called each time the app lists them, after
+   * the importer's site files are applied. Read them with
+   * {@link findersOf}. An app without a search never calls it.
+   */
+  finders?(): readonly SiteFinder[];
+  /**
    * Optional: `convert` may return a pack whose id is that of a pack that
    * comes with the app, to refresh it. It must keep that pack's ids, and
    * every map it came with, and give it a `packVersion` above the bundled
@@ -2087,6 +2099,7 @@ export const importerSchema = z
     games: gamePagesSchema.optional(),
     catalogue: catalogueSchema.optional(),
     catalogues: z.custom<NonNullable<AtlasImporter['catalogues']>>(isFunction).optional(),
+    finders: z.custom<NonNullable<AtlasImporter['finders']>>(isFunction).optional(),
     refreshesBundledGames: z.boolean().optional(),
     picturesWithPages: z.boolean().optional(),
     gameFiles: z

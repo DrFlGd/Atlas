@@ -2042,3 +2042,229 @@
   overflow-y: auto;
   border: 0;
 }
+
+/* The default settings of adding, and the Advanced parts of adding (see `components/Advanced.tsx`). */
+.adding-defaults-line {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.adding-advanced {
+  margin-top: 8px;
+  border-top: 1px solid var(--atlas-border);
+  padding-top: 6px;
+}
+
+.adding-advanced-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adding-advanced-toggle svg {
+  transition: transform 0.12s ease;
+}
+
+.adding-advanced[data-open='true'] .adding-advanced-toggle svg {
+  transform: rotate(90deg);
+}
+
+.adding-advanced-toggle:focus-visible {
+  outline: 2px solid var(--atlas-focus);
+  outline-offset: 2px;
+  border-radius: var(--atlas-radius-small);
+}
+
+.adding-advanced-summary {
+  margin: 0 0 4px 20px;
+}
+
+.adding-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0 6px;
+}
+
+.adding-advanced-body > p {
+  margin: 0;
+}
+
+.adding-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adding-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.adding-setting .settings-grid {
+  margin: 0;
+}
+
+.adding-sentence {
+  margin: 0;
+}
+
+.adding-this-time > p {
+  margin: 0 0 8px;
+}
+
+/* A game's sources found by its name (see `components/FindResults.tsx`). */
+.find-results > p:first-child {
+  margin-top: 0;
+}
+
+.find-game {
+  margin: 12px 0;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--atlas-border);
+  border-radius: var(--atlas-radius-small);
+}
+
+.find-game-name {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.find-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.find-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.find-source-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.find-source-name {
+  overflow-wrap: anywhere;
+}
+
+.find-source-holds {
+  padding: 0 6px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: var(--atlas-radius-small);
+  font-size: 0.8rem;
+}
+
+.find-source-note {
+  flex-basis: 100%;
+  padding-left: 24px;
+}
+
+.find-sites {
+  margin-top: 14px;
+  border-top: 1px solid var(--atlas-border);
+  padding-top: 4px;
+}
+
+.find-site-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.find-site {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.find-site > p {
+  margin: 0;
+}
+
+.find-site-head {
+  margin: 0;
+}
+
+.find-site-way {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.found-adding {
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: var(--atlas-radius-small);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.found-adding > p {
+  margin: 0 0 6px;
+}
+
+.found-adding-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.found-adding-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.found-adding-row[data-state='added'] svg {
+  color: var(--atlas-complete);
+}
+
+.found-adding-row[data-state='failed'] svg {
+  color: var(--atlas-danger);
+}
+
+.finding-site {
+  padding: 8px 0;
+  border-top: 1px solid var(--atlas-border);
+}
+
+.finding-site-ways {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+/* In the narrow box where the person adds, each choice under its label. */
+.library-add .adding-setting .settings-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.library-add .adding-setting .select {
+  max-width: 100%;
+}

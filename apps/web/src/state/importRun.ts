@@ -195,7 +195,14 @@ export type RunPageState =
       leftOut?: string[];
     }
   /** A page that lists pages (a game page) or games was read. */
-  | { kind: 'listed'; game: string; count: number; other: number }
+  | {
+      kind: 'listed';
+      game: string;
+      count: number;
+      other: number;
+      /** A site's list or search for a game's name: `count` maps, wikis and guides. */
+      found?: boolean;
+    }
   | { kind: 'failed'; message: string; cause: FailureCause }
   /** The run stopped before this page. */
   | { kind: 'not-started' };
@@ -256,7 +263,14 @@ export type PageOutcome =
       leftOut?: string[];
     }
   /** A list was read: `count` pages (or games) the app can add, `other` it cannot yet. */
-  | { kind: 'listed'; game: string; count: number; other: number }
+  | {
+      kind: 'listed';
+      game: string;
+      count: number;
+      other: number;
+      /** A site's list or search for a game's name: `count` maps, wikis and guides. */
+      found?: boolean;
+    }
   /** The data could not be used or saved; the run goes on. */
   | { kind: 'failed'; message: string }
   /** No data within the wait, or the window did not open; the run goes on, unless twice in a row. */

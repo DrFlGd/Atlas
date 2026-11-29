@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './layout';
 import { mock, openedPages, realErrors, setMock, setUp } from './fakeShell';
-import { collectErrors, storedSetting } from './helpers';
+import { collectErrors, storedSetting, openAdvanced } from './helpers';
 
 /**
  * Adding the games of a site's list one after another
@@ -43,6 +43,7 @@ async function serveGameHere(page: Page): Promise<void> {
 /** Browse the list of worlds, Tick all, and plan adding them one at a time. */
 async function planAll(page: Page): Promise<void> {
   await page.getByTestId('add-map-button').click();
+  await openAdvanced(page, 'add-advanced');
   await page.getByTestId('add-map-browse-games').click();
   await expect(flow(page)).toHaveAttribute('data-phase', 'catalogue', { timeout: 30_000 });
   await page

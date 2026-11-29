@@ -50,6 +50,7 @@ import {
   layoutInWords,
   SAVED_PAGE_LAYOUT_NOTE,
   shippedRulesOf,
+  findTrialInWords,
   trialInWords,
   trialRead,
   tryRulesOn,
@@ -1465,7 +1466,9 @@ function TrialResult({
       {trialRead(result) && needs.length > 0 ? (
         <TrialNeeds needs={needs} onGoToField={onGoToField} />
       ) : null}
-      {!trialRead(result) ? null : result.map ? (
+      {result.finding ? (
+        <FindingResult finding={result.finding} />
+      ) : !trialRead(result) ? null : result.map ? (
         <MapResult result={result} map={result.map} />
       ) : (
         <PageResult result={result} layout={layout} />
@@ -1489,6 +1492,43 @@ function TrialResult({
               : 'Every selector of the file matched on this page.'}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** What a found entry is called in the list. */
+const FOUND_HOLDS_LABEL = { map: 'Map', wiki: 'Wiki', guide: 'Guide' } as const;
+
+/** A saved search or list page of the file's `find`: what the way found on it. */
+function FindingResult({ finding }: { finding: NonNullable<SiteTrial['finding']> }) {
+  const words = findTrialInWords(finding);
+  return (
+    <div className="rules-result-block" data-testid="rules-result-finding">
+      <h4>What it found by a game’s name</h4>
+      {words.slice(1, 2).map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      {finding.entries.length > 0 ? (
+        <ul className="sites-problems">
+          {finding.entries.map((entry) => (
+            <li key={`${entry.holds} ${entry.address}`}>
+              <strong>{entry.title ?? entry.name}</strong> · {FOUND_HOLDS_LABEL[entry.holds]} ·{' '}
+              <span className="add-map-url">{entry.address}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {finding.count > finding.entries.length ? (
+        <p className="muted small">
+          These are the first {finding.entries.length.toLocaleString('en')} of{' '}
+          {finding.count.toLocaleString('en')}.
+        </p>
+      ) : null}
+      {words.slice(finding.entries.length > 0 ? 3 : 2).map((line) => (
+        <p key={line} className="muted small">
+          {line}
+        </p>
+      ))}
     </div>
   );
 }

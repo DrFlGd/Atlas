@@ -1,6 +1,13 @@
 import { mkdir } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { collectErrors, libraryMore, openLibraryGame, storedSetting } from './helpers';
+import {
+  collectErrors,
+  libraryMore,
+  openAdvanced,
+  openLibraryGame,
+  putSetting,
+  storedSetting,
+} from './helpers';
 import { expect, test } from './layout';
 import {
   DOWNLOADS_BUILD,
@@ -30,6 +37,15 @@ test.skip(!DOWNLOADS_BUILD, 'Pages are fetched only in a build with downloads.')
 const SHOTS = process.env.ATLAS_GENERAL_SHOTS ?? 'test-results/general-readers';
 
 const BY_SA_3 = 'https://creativecommons.org/licenses/by-sa/3.0/';
+
+/**
+ * These tests answer the question of how a site is read the first time
+ * something is added from it: a default setting of adding, off unless
+ * changed (`addingDefaults.ts`), is turned on for them.
+ */
+async function askHowFirst(page: Page) {
+  await putSetting(page, 'addingDefaults', { askFirst: true });
+}
 
 /** A made-up wiki on a host no importer knows: Lanterns states a licence, Wicks and Glass do not. */
 const MARSH: WikiSite = {
@@ -111,6 +127,7 @@ test('a wiki no importer knows: the person chooses how it is read, and it is rea
   test.setTimeout(120_000);
   const errors = collectErrors(page);
   await setUp(page, true, { others: OTHERS, wiki: EXAMPLE_WIKI });
+  await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
 
   // A known wiki's address still goes to its own importer, which offers no choice.
@@ -147,6 +164,7 @@ test('a wiki no importer knows: the person chooses how it is read, and it is rea
     .filter({ hasText: 'Lanterns' })
     .getByRole('checkbox')
     .check();
+  await openAdvanced(page, 'choose-advanced');
   await flow.getByTestId('follow-links-ticked').click();
   await page.getByTestId('add-map-choose-confirm').click();
   await expect(flow).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });
@@ -163,6 +181,8 @@ test('a wiki no importer knows: the person chooses how it is read, and it is rea
   const screen = page.getByTestId('wiki-screen');
   const reading = screen.getByTestId('wiki-reading');
   await expect(reading.getByTestId('site-notice')).toContainText('This app does not know');
+  // How it is read is folded away on its screen, under its own Advanced part.
+  await openAdvanced(page, 'advanced-wiki-reading');
   await expect(reading.getByTestId('site-ways')).toHaveAttribute('data-way', 'window');
   await reading.getByTestId('site-way-fetch').click();
   await expect(reading.getByTestId('site-ways')).toHaveAttribute('data-way', 'fetch');
@@ -187,6 +207,7 @@ test('a refusal says the wiki can be read in a window instead, and the person ch
   test.setTimeout(60_000);
   const errors = collectErrors(page);
   await setUp(page, true, { others: OTHERS });
+  await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
   await add(page, `${MARSH_WIKI}/Fog`);
   await flow.getByTestId('add-how-go').click();
@@ -209,6 +230,7 @@ test('a page that states no licence is kept only once the person confirms one, w
   test.setTimeout(120_000);
   const errors = collectErrors(page);
   await setUp(page, true, { others: OTHERS });
+  await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
 
   // Cancel: nothing is added.
@@ -247,6 +269,7 @@ test('a page that states no licence is kept only once the person confirms one, w
   // The wiki's screen says so, and it can be forgotten.
   await flow.getByTestId('library-flow-close').click();
   await page.locator('[data-testid="library-game"][data-pack="wiki-marsh-example-wiki"]').click();
+  await openAdvanced(page, 'advanced-wiki-reading');
   const licence = page.getByTestId('wiki-licence');
   await expect(licence).toContainText('You confirmed this wiki’s licence: CC BY-NC-SA 4.0');
 
@@ -271,6 +294,7 @@ test('a page that states no licence can be read under words the person fills in,
   test.setTimeout(120_000);
   const errors = collectErrors(page);
   await setUp(page, true, { others: OTHERS });
+  await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
   const question = page.getByTestId('licence-question');
   const marshRow = page.locator(`[data-testid="library-game"][data-pack="${MARSH_PACK}"]`);
@@ -324,6 +348,7 @@ test('a page that states no licence can be read under words the person fills in,
   ).toHaveText('For personal use');
 
   // The answer is changed on the wiki's screen, to blank; the next page reads under it.
+  await openAdvanced(page, 'advanced-wiki-reading');
   const kept = page.getByTestId('wiki-licence');
   await expect(kept).toHaveAttribute('data-type', 'permission');
   await expect(kept).toContainText(
@@ -381,6 +406,7 @@ test('browse and keep: each page the person opens is kept once; the app never op
   test.setTimeout(120_000);
   const errors = collectErrors(page);
   await setUp(page, true, { others: OTHERS });
+  await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
 
   // A wiki read only as the person browses it: its notice, one way, and Start browsing.
@@ -474,6 +500,7 @@ test('a wiki is deleted by itself, with what this app remembers of its site; ano
   test.setTimeout(120_000);
   const errors = collectErrors(page);
   await setUp(page, true, { others: OTHERS });
+  await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
   // Two wikis of the same importer: the marsh read in a window, the dunes by itself.
   await readOnePage(page, `${MARSH_WIKI}/Lanterns`, 'window');
@@ -521,6 +548,7 @@ test('a wiki is deleted by itself, with what this app remembers of its site; ano
     .poll(() => storedSetting(page, 'wikiSites:other-wikis'))
     .toEqual({ 'wiki.dunes.example': { way: 'fetch' } });
   await openLibraryGame(page, DUNES_PACK);
+  await openAdvanced(page, 'advanced-wiki-reading');
   await expect(page.getByTestId('wiki-reading').getByTestId('site-ways')).toHaveAttribute(
     'data-way',
     'fetch',
@@ -542,6 +570,7 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
   test.setTimeout(120_000);
   const errors = collectErrors(page);
   await setUp(page, true, { others: OTHERS });
+  await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
 
   // Read in a window; its first page states no licence, and the person does not confirm one.
@@ -556,6 +585,7 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
       .getByRole('checkbox')
       .check();
   }
+  await openAdvanced(page, 'choose-advanced');
   await flow.getByTestId('follow-links-ticked').click();
   await page.getByTestId('add-map-choose-confirm').click();
   const question = page.getByTestId('licence-question');
@@ -617,6 +647,7 @@ test('a wiki started again from the beginning: asked first, deleted, then asked 
   test.setTimeout(120_000);
   const errors = collectErrors(page);
   await setUp(page, true, { others: OTHERS });
+  await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
   await readOnePage(page, `${MARSH_WIKI}/Lanterns`, 'window');
 
@@ -665,6 +696,7 @@ test('a wiki started again from the beginning: asked first, deleted, then asked 
     .filter({ hasText: 'Lanterns' })
     .getByRole('checkbox')
     .check();
+  await openAdvanced(page, 'choose-advanced');
   await flow.getByTestId('follow-links-ticked').click();
   await page.getByTestId('add-map-choose-confirm').click();
   await expect(flow).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });

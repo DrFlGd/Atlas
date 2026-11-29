@@ -740,3 +740,40 @@ export async function joinSameTitle(
     return { kind: 'failed', message: errorText(error) };
   }
 }
+
+/**
+ * Shows the sources of one game the person found by its name and added
+ * (see `foundAdding.ts`) under one title, quietly: the title one of them is
+ * under already, else `title` (the game's name as the sites give it). Their
+ * offers, if any wait, are answered by this. Nothing is changed when fewer
+ * than two games are given.
+ */
+export async function showUnderOneTitle(
+  gameIds: readonly string[],
+  title: string,
+): Promise<TitleMatch> {
+  const ids = [...new Set(gameIds)];
+  if (ids.length < 2) return { kind: 'none' };
+  if (get().status === 'idle') await loadGameGroups();
+  const why = whyGroupsCannotChange();
+  if (why) return { kind: 'failed', message: why };
+  for (const id of ids) {
+    const offer = get().offers.find((o) => o.gameId === id);
+    if (offer) dismissOffer(offer);
+  }
+  const named = ids.map((id) => groupOf(get().groups, id)?.title).find(Boolean) ?? title.trim();
+  if (named === '') return { kind: 'failed', message: 'A title needs a name.' };
+  try {
+    const done = await changeGroups((now) => {
+      const [first, ...rest] = ids;
+      let next = [...now];
+      for (const other of rest) next = joinGames(next, first!, other, named, newGroupId());
+      return next;
+    }, null);
+    return done
+      ? { kind: 'joined', title: named }
+      : { kind: 'failed', message: 'The titles of your games could not be saved.' };
+  } catch (error) {
+    return { kind: 'failed', message: errorText(error) };
+  }
+}

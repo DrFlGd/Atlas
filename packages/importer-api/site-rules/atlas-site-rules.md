@@ -15,7 +15,7 @@ A site rules file is one JSON file that describes one site to the Atlas Importer
 
 **Words used here.** A _part_ is one map, wiki or guide of a site. A _reader_ is the piece of the Importer that reads a part. A _location_ is a point on a map, and each location has a _type_ (item, enemy, boss and so on). A _session_ is one run of reading pages.
 
-**State of this version.** The format, its JSON Schema and the check of a file's form are part of the Importer. The parts read by a built-in reader are read as this guide says, and so are the wiki and guide parts read by `rules`, the general reader. So are the map parts read by `rules`, whose data is read by the Importer itself. "Try on a saved page" under Settings, "Sites" tries a file on one page the owner saved, or a map part on a data file the owner saved: a file whose site one of the Importer's own readers reads can be tried as well as one read by `rules`, if the Importer can try it. The `layout` section of a wiki or guide part came later than the rest of version 1, without a new version: an Importer from before it refuses a file that has one, naming the field. The section "Checking the layout" came later still, and changes nothing in the format. `mapLinks` of a wiki or guide part (see "Links to a location of a map") came later, also without a new version: an Importer from before it refuses a file that has it, naming the field. So did `menu` and `pagesInOrder` of a wiki or guide part (see "The menu of a wiki"), then `keepOff` and `permission` of `reading` (see "Addresses the app keeps off, and a permission from the site"), then the map part of pictures listed on a page, with its piece `{system}`, and the list of its page's games (see "Maps that are whole pictures listed on a page"), and last `maps.picture.pattern`, the units `square` and `y` of `position`, and `games` and `gamePage` of a map part (see "The site's list of games, and each game's maps"). Later still came `{system}` in a wiki or guide part and a host written `{game}.` in `site.hosts` (see "One file for every game of a site" and "One host for each game"), and `except` of a refusal (see "A site that is not read"): an Importer from before them refuses such a file, naming the field. Where this guide and the released Importer differ, the guide that ships with that Importer wins (Settings, "Sites", "Save the guide…").
+**State of this version.** The format, its JSON Schema and the check of a file's form are part of the Importer. The parts read by a built-in reader are read as this guide says, and so are the wiki and guide parts read by `rules`, the general reader. So are the map parts read by `rules`, whose data is read by the Importer itself. "Try on a saved page" under Settings, "Sites" tries a file on one page the owner saved, or a map part on a data file the owner saved: a file whose site one of the Importer's own readers reads can be tried as well as one read by `rules`, if the Importer can try it. The `layout` section of a wiki or guide part came later than the rest of version 1, without a new version: an Importer from before it refuses a file that has one, naming the field. The section "Checking the layout" came later still, and changes nothing in the format. `mapLinks` of a wiki or guide part (see "Links to a location of a map") came later, also without a new version: an Importer from before it refuses a file that has it, naming the field. So did `menu` and `pagesInOrder` of a wiki or guide part (see "The menu of a wiki"), then `keepOff` and `permission` of `reading` (see "Addresses the app keeps off, and a permission from the site"), then the map part of pictures listed on a page, with its piece `{system}`, and the list of its page's games (see "Maps that are whole pictures listed on a page"), and last `maps.picture.pattern`, the units `square` and `y` of `position`, and `games` and `gamePage` of a map part (see "The site's list of games, and each game's maps"). Later still came `{system}` in a wiki or guide part and a host written `{game}.` in `site.hosts` (see "One file for every game of a site" and "One host for each game"), and `except` of a refusal (see "A site that is not read"): an Importer from before them refuses such a file, naming the field. Later still came `find`, how a game is found by its name (see "Finding a game by its name"), also without a new version: an Importer from before it refuses a file that has it, naming the field. Where this guide and the released Importer differ, the guide that ships with that Importer wins (Settings, "Sites", "Save the guide…").
 
 **Who decides.** The owner checks every file by hand before switching it on. A file states the site's limits: which pages, which ways of reading, which pause, which licence, or that the site is not read at all. The files that come with the Importer state the limits the owner has accepted so far, and a file of the owner's that is switched on wins over them for its site. Some things are no site's to decide and no file can change them: the app's honest name `Atlas/<version>`, the app's own shortest pause, stopping at the first refusal, never answering a check that asks whether the reader is a person, and never using a window's cookies. When the app reads by itself it follows the site's live `robots.txt`. A file can only add to that (`reading.keepOff`), except where the site itself told the owner that the app may read some addresses by itself: a file of the owner's then records who said so, when, and which addresses (`reading.permission`).
 
@@ -59,15 +59,16 @@ If the text of a page is not in its saved HTML source, the page is written by a 
 
 ## The file
 
-A rules file has one of three shapes: a site file (this section), a reader's defaults (see "A reader's defaults") and a refusal (see "A site that is not read"). A site file is one JSON object with five fields at its top level. It is plain JSON in UTF-8: no comments, no trailing commas, at most 64 KB.
+A rules file has one of three shapes: a site file (this section), a reader's defaults (see "A reader's defaults") and a refusal (see "A site that is not read"). A site file is one JSON object with these fields at its top level. It is plain JSON in UTF-8: no comments, no trailing commas, at most 64 KB.
 
-| Field     | Needed | Form                           | Meaning                                                                   |
-| --------- | ------ | ------------------------------ | ------------------------------------------------------------------------- |
-| `format`  | yes    | the text `atlas-site-rules`    | Says what the file is                                                     |
-| `version` | yes    | the number `1`                 | The version of this format                                                |
-| `site`    | yes    | object                         | The site as a whole (next table)                                          |
-| `parts`   | yes    | list of 1 to 6 objects         | One entry per map, wiki or guide                                          |
-| `notes`   | no     | text, at most 2,000 characters | Your own remarks. The Importer shows them and does nothing else with them |
+| Field     | Needed | Form                           | Meaning                                                                        |
+| --------- | ------ | ------------------------------ | ------------------------------------------------------------------------------ |
+| `format`  | yes    | the text `atlas-site-rules`    | Says what the file is                                                          |
+| `version` | yes    | the number `1`                 | The version of this format                                                     |
+| `site`    | yes    | object                         | The site as a whole (next table)                                               |
+| `parts`   | yes    | list of 1 to 6 objects         | One entry per map, wiki or guide                                               |
+| `find`    | no     | object                         | How a game is found on the site by its name (see "Finding a game by its name") |
+| `notes`   | no     | text, at most 2,000 characters | Your own remarks. The Importer shows them and does nothing else with them      |
 
 **`site`**
 
@@ -254,17 +255,18 @@ A second shape of the same format gives the defaults of one built-in reader: the
 }
 ```
 
-| Field                         | Needed | Form                           | Meaning                                                                              |
-| ----------------------------- | ------ | ------------------------------ | ------------------------------------------------------------------------------------ |
-| `readerDefaults.reader`       | yes    | a built-in reader's name       | The reader these defaults are for                                                    |
-| `readerDefaults.reading`      | yes    | object                         | The ways, the pause and the addresses kept off, as in `reading`. No `permission`     |
-| `readerDefaults.notice`       | no     | text, at most 500 characters   | The sentence the owner sees for every such site                                      |
-| `readerDefaults.pictures`     | no     | object with `hosts`            | Picture hosts every such site's pages use                                            |
-| `readerDefaults.licence`      | no     | object                         | The licence form for every such site, as in `licence`. Without it the owner is asked |
-| `readerDefaults.layout`       | no     | object                         | The layout section for every such site (see "The layout of the pages")               |
-| `readerDefaults.menu`         | no     | object                         | The menu section for every such site (see "The menu of a wiki")                      |
-| `readerDefaults.pagesInOrder` | no     | `true` or `false`              | Whether every such site's pages are a guide read in order (see "The menu of a wiki") |
-| `notes`                       | no     | text, at most 2,000 characters | Your remarks                                                                         |
+| Field                         | Needed | Form                           | Meaning                                                                               |
+| ----------------------------- | ------ | ------------------------------ | ------------------------------------------------------------------------------------- |
+| `readerDefaults.reader`       | yes    | a built-in reader's name       | The reader these defaults are for                                                     |
+| `readerDefaults.reading`      | yes    | object                         | The ways, the pause and the addresses kept off, as in `reading`. No `permission`      |
+| `readerDefaults.notice`       | no     | text, at most 500 characters   | The sentence the owner sees for every such site                                       |
+| `readerDefaults.pictures`     | no     | object with `hosts`            | Picture hosts every such site's pages use                                             |
+| `readerDefaults.licence`      | no     | object                         | The licence form for every such site, as in `licence`. Without it the owner is asked  |
+| `readerDefaults.layout`       | no     | object                         | The layout section for every such site (see "The layout of the pages")                |
+| `readerDefaults.menu`         | no     | object                         | The menu section for every such site (see "The menu of a wiki")                       |
+| `readerDefaults.pagesInOrder` | no     | `true` or `false`              | Whether every such site's pages are a guide read in order (see "The menu of a wiki")  |
+| `find`                        | no     | object                         | How a game is found on every such site by its name (see "Finding a game by its name") |
+| `notes`                       | no     | text, at most 2,000 characters | Your remarks                                                                          |
 
 ## The general reader for a wiki or a guide
 
@@ -1480,6 +1482,144 @@ It gives the map "Harbour" with two floors and one location, "Chest", at world x
 - A location's `flag` is kept as its flag in the game's save only when it is one text, or a list of exactly one, without `&`.
 - "Try on a saved page" takes a map's data file: it says which types and locations it reads, how many floors, and how many locations have one flag. The model is not asked for.
 
+## Finding a game by its name
+
+In the Importer the owner can type a game's name: every site the Importer has a rules file for answers with what it holds, a map, wiki or guide for that game, and the owner ticks what to add. A file says how its site is found in its `find` section, at the top of the file beside `site` and `parts` (or beside `readerDefaults` in a reader's defaults). The Importer's lists of games (see "The site's list of games, and each game's maps") are searched as they are, and need no `find`.
+
+**A file whose `site.game` names its game needs no `find`.** It is found by that name, at the start of each of its parts that is one address (not one with `{game}`, `{map}` or another piece), as what the part's type says. The checker refuses a `find` in such a file.
+
+Any other file may list one to six ways, in the order it prefers them. A way is data only: an address, how the name is written in it, and for a page of the site the selectors of its links. Nothing is ever run, and nothing in a page is pressed.
+
+| `from`   | What it is                                                                                                                                               | Asked for                                                                                 |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `name`   | An address made from the name alone, such as `/{name}/walkthrough`. The Importer shows it as unchecked: whether the game is there shows when it is added | Never: no page is read until the owner adds what it holds                                 |
+| `search` | The site's own search page, at an address made from the name, and on it the links to what the site holds                                                 | Only when the owner asks this site, one page                                              |
+| `list`   | A page that lists everything the site holds, and the link to its next page                                                                               | Only when the owner asks; the Importer keeps what it lists and searches that from then on |
+
+```json
+{
+  "format": "atlas-site-rules",
+  "version": 1,
+  "site": {
+    "id": "lantern-guides",
+    "name": "Lantern Guides",
+    "hosts": ["guides.example.org"]
+  },
+  "parts": [
+    {
+      "type": "guide",
+      "reader": "rules",
+      "start": "/{game}/walkthrough",
+      "pages": { "include": ["/{game}/*"] },
+      "contents": { "from": "menu", "links": "nav.guide-menu a" },
+      "order": { "from": "menu" },
+      "article": { "content": "main article", "title": "main h1" },
+      "reading": { "ways": ["fetch", "window", "browse"], "pause": 3 }
+    }
+  ],
+  "find": {
+    "ways": [
+      {
+        "from": "search",
+        "address": "/search?q={name}",
+        "holds": "guide",
+        "links": "ol.results a.result-link",
+        "name": ".result-title",
+        "include": ["/*/walkthrough"]
+      },
+      {
+        "from": "list",
+        "address": "/all-guides",
+        "holds": "guide",
+        "links": "ul.guide-list a",
+        "include": ["/*/walkthrough"],
+        "next": "a[rel='next']",
+        "pages": 5
+      },
+      {
+        "from": "name",
+        "address": "/{name}/walkthrough",
+        "holds": "guide",
+        "written": { "lower": true, "join": "-", "drop": "'’" }
+      }
+    ]
+  }
+}
+```
+
+The search page of this made-up site would hold this (shortened). The first link is kept as "Lantern Quest"; the second leads to a forum, which `include` leaves out.
+
+```text
+<ol class="results">
+  <li><a class="result-link" href="/lantern-quest/walkthrough"><span class="result-title">Lantern Quest</span> Walkthrough</a></li>
+  <li><a class="result-link" href="/forum/lantern-quest">Talk about Lantern Quest</a></li>
+</ol>
+```
+
+**`find`**
+
+| Field  | Needed                 | Form                         | Meaning                                                                                              |
+| ------ | ---------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `name` | in a reader's defaults | text, at most 100 characters | The name of the sites it finds, as the Importer says "on" and the name. A site file's is `site.name` |
+| `ways` | yes                    | list of 1 to 6 ways          | The ways, in the order the file prefers them. At most one `search` and one `list`                    |
+
+**A way**
+
+| Field     | Needed                        | Form                                                 | Meaning                                                                                                                                                                                  |
+| --------- | ----------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `from`    | yes                           | `name`, `search` or `list`                           | Which way it is (table above)                                                                                                                                                            |
+| `address` | yes                           | address                                              | With `{name}` once where the name goes, for `name` and `search`; without it for `list`. In a site file, a path from `/` or a full address on `site.hosts`, `{name}` in its path or query |
+| `holds`   | yes                           | `map`, `wiki` or `guide`                             | What each address found is. In a site file, the type of one of its parts                                                                                                                 |
+| `written` | with `name`: yes              | object (next table)                                  | How the name is written in the address. Without it a search's address holds the name as typed                                                                                            |
+| `links`   | with `search` and `list`: yes | selector                                             | The links of the page that lead to what the site holds, each one entry                                                                                                                   |
+| `name`    | no                            | selector, tried inside the link                      | The entry's name: the words of that element, or else the link's own words. A link without words is left out                                                                              |
+| `include` | no                            | list of 1 to 20 address patterns, without `{` or `}` | Keep only the links whose path fits one of them (see "Address patterns"). Without it, every link on `site.hosts` is kept                                                                 |
+| `next`    | no, `list` only               | selector                                             | The link to the list's next page                                                                                                                                                         |
+| `pages`   | with `next`: yes              | whole number, 1 to 20                                | How many pages of the list the Importer reads at most, the first counted                                                                                                                 |
+
+**`written`: how the name is written.** The Importer takes the name as the owner typed it, takes the accents off its letters (`é` is `e`), takes out every sign `drop` lists, and cuts the rest into words at every character that is no letter or digit. It leaves out the words of `leaveOut`, unless no word would be left, writes each word in lower case with `lower`, and joins the words with `join`. Any character an address cannot hold as it is, is written as an address writes it (`%` and two digits).
+
+| Field      | Needed | Form                                             | Meaning                                                                |
+| ---------- | ------ | ------------------------------------------------ | ---------------------------------------------------------------------- |
+| `join`     | yes    | `""`, `"-"`, `"_"`, `"+"` or `"%20"` (a space)   | What joins the words                                                   |
+| `lower`    | no     | `true` or `false`                                | Whether the words are written in lower case. Without it, as typed      |
+| `drop`     | no     | text of 1 to 40 signs, no letter, digit or space | Signs taken out of the name before it is cut into words, such as `'’:` |
+| `leaveOut` | no     | list of 1 to 20 words in lower case              | Words left out wherever they stand, such as `the`                      |
+
+With the example above, "Lantern Quest: Harbour's Edge" is written `lantern-quest-harbours-edge`. Look at the addresses the site gives its games before you choose: write the rule that most of them follow, and say in your report how many of those you looked at follow it.
+
+**How a page of a search or a list is read.** It is read as the file's first part of the type the way holds reads the site: in the ways its `reading.ways` offers, the first that reads one page (`fetch`, else `window`), with its pause and the addresses it keeps the app off. A way whose part offers only `browse` cannot be read, and the checker says so. Read by itself, the page's HTML is read with the file's selectors. Read in the app's window, a fixed reader takes, once the page has loaded, the links `links` finds (at most 2,000), each with its address as the browser resolves it and the words of `name` or of the link (at most 200 characters), and the address of the link `next` finds. It hands nothing over until it finds a link, or the page has been open for 15 seconds, so a search that found nothing answers with nothing. It presses nothing, asks for nothing and changes nothing in the page. Either way, an entry is kept only when its address is on `site.hosts`, fits `include`, and is an address the Importer reads; its fragment is left out.
+
+**A reader's defaults** may hold `find` too, with ways `from: "name"` only: one file then finds a whole family of sites, such as one wiki for each game at an address made from its name. Its address is a full `https://` address, and `{name}` may be the whole first part of its host. Where it is, `join` is `""` or `"-"`, as a host name holds only letters, digits and `-`. The Importer keeps only the addresses its reader reads.
+
+**A site with one host for each game** (`{game}.` in `site.hosts`, see "One host for each game") may make its address from the name in the same way: a way `from: "name"` whose address is a full `https://` address with `{name}` as the whole first part of that host, such as `https://{name}.wiki.example.org/` for `{game}.wiki.example.org`, with `join` `""` or `"-"`.
+
+```json
+{
+  "format": "atlas-site-rules",
+  "version": 1,
+  "readerDefaults": {
+    "reader": "example-engine",
+    "reading": { "ways": ["fetch", "window", "browse"], "pause": 3 }
+  },
+  "find": {
+    "name": "Example Wikis",
+    "ways": [
+      {
+        "from": "name",
+        "address": "https://{name}.wikis.example.net/",
+        "holds": "wiki",
+        "written": { "lower": true, "join": "", "leaveOut": ["the"] }
+      }
+    ]
+  }
+}
+```
+
+Here "The Lantern Quest" is found at `lanternquest.wikis.example.net`.
+
+**Write a search or a list only from a saved page.** Ask the owner for a saved copy of the site's search page for one game, or of its list page, and write `links`, `name`, `include` and `next` against it. Never guess the markup of a page you have not seen. "Try on a saved page" (see "Check the file") reads a saved search or list page with the file's way and lists the entries it finds, with the next page of a list and how many links it left out. An address made from the name needs no saved page, but say in your report which games' addresses you checked it against.
+
 ## Selectors, address patterns and data paths
 
 A file points at things in three ways, and each has one exact form. None of them is a regular expression or a script.
@@ -1546,7 +1686,7 @@ A file is checked three times: its form, its selectors against saved pages, and 
 | The hosts of the pictures in the content       | Each is in `site.hosts` or `pictures.hosts`                                                                        |
 | The list of pages from `contents`              | Its count fits what the site itself shows. Put the count in your report                                            |
 
-**3. One page in the Importer.** After "Add a rules file…", the owner presses "Try on a saved page…" on the file's row and picks one page saved from the site as an `.html` file. The Importer takes the page's address from its canonical link, or asks for it, reads the page with the file and shows what it understood, in plain words: for a part read by `rules`, what the page needs (see "What a page needs") and which of it is missing; which part or reader read it, the title, the game's name, the first words of the text, the numbers of headings, pictures (and how many have a full-size file), tables and chapters, the contents the page shows with their groups, the next page, the licence it would record, the layout it found (see "The layout of the pages"), and every selector that matched nothing. A file of a reader's defaults, or a site file with a part of a reader of the Importer's own, is tried by that reader, as a page kept from the app's window is read; a file the Importer cannot try (a refusal, or a file whose reader reads no pages) says why. Nothing is kept and nothing is downloaded. Tell the owner in your report which page to try and what they should see.
+**3. One page in the Importer.** After "Add a rules file…", the owner presses "Try on a saved page…" on the file's row and picks one page saved from the site as an `.html` file. The Importer takes the page's address from its canonical link, or asks for it, reads the page with the file and shows what it understood, in plain words: for a part read by `rules`, what the page needs (see "What a page needs") and which of it is missing; which part or reader read it, the title, the game's name, the first words of the text, the numbers of headings, pictures (and how many have a full-size file), tables and chapters, the contents the page shows with their groups, the next page, the licence it would record, the layout it found (see "The layout of the pages"), and every selector that matched nothing. A file of a reader's defaults, or a site file with a part of a reader of the Importer's own, is tried by that reader, as a page kept from the app's window is read; a file the Importer cannot try (a refusal, or a file whose reader reads no pages) says why. Nothing is kept and nothing is downloaded. Tell the owner in your report which page to try and what they should see. A saved search or list page of a file's `find` section is read with that way instead: the Importer lists the entries it finds there, with their names and addresses, the list's next page, and how many links it left out.
 
 **A map part** is tried on its data instead: the owner presses "Try on a saved page…" and picks the data file saved from the site as a `.json` file (for `"from": "page"`, the saved map page, or the element's JSON saved as a `.json` file). For `"from": "values"`, a saved page holds the values only when every one of them is an element of the page (`{ "element": … }`): the owner may then pick the saved map page itself, and the trial reads the JSON of those elements from it as the window reader would, with its bounds, without loading the page. For values of any other form, a saved page does not hold them: the owner opens the map page in a browser, waits until the map has loaded, pastes the console line the editor gives ("Copy the console line") in the browser's console, and picks the `.json` file it saves. That line is made from the file's own checked paths by the same reader the app runs in its window, so the file holds exactly what the app would take, and nothing else. The Importer first lists what the map page needs: the host, the address (the part's `start`) and the map's data, each done or missing. The Importer shows the maps it found (how many, their names and sizes, and which are floors of one group), the types (how many, the first few, and which of them can be ticked as found, with a word when the file does not say), the locations of each map (how many, and how many have a description, a link to a page and a picture), the first few locations with their positions, whether every position falls inside its map, the address of one image of each map as the template makes it, every data path that matched nothing, and every value of `types.found` that names no type in the data. Nothing is kept and nothing is downloaded. Tell the owner in your report what they should see.
 

@@ -9,7 +9,7 @@ import {
   type SiteLicence,
 } from '@atlas/importer-api';
 import { create } from 'zustand';
-import { DEFAULT_FOLLOW, isFollowLinks, type FollowLinks } from './followLinks';
+import { isFollowLinks, type FollowLinks } from './followLinks';
 import { SETTINGS, progressStore } from './services';
 
 /**
@@ -106,7 +106,8 @@ export interface WikiNotes {
   /** The address each other name (page key) of a page read leads to. */
   otherNames: Record<string, string>;
   leftOut: string[];
-  follow: FollowLinks;
+  /** How far a session follows links, as the person chose; null until they do (the default settings of adding count then). */
+  follow: FollowLinks | null;
   sites: Record<string, SiteChoices>;
 }
 
@@ -116,7 +117,7 @@ export const NO_WIKI_NOTES: WikiNotes = {
   links: {},
   otherNames: {},
   leftOut: [],
-  follow: DEFAULT_FOLLOW,
+  follow: null,
   sites: {},
 };
 
@@ -258,7 +259,7 @@ export function loadWikiNotes(importerId: string): Promise<WikiNotes> {
         links,
         otherNames: readOtherNames(otherNames),
         leftOut: readLeftOut(leftOut),
-        follow: isFollowLinks(follow) ? follow : DEFAULT_FOLLOW,
+        follow: isFollowLinks(follow) ? follow : null,
         sites: readSites(sites),
       };
       // The links of 0.6.1 move to a record per page, once, and their old record is emptied.

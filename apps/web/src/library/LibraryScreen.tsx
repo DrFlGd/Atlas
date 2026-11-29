@@ -177,7 +177,7 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
 }
 
 /**
- * "Add a map or a wiki", where this app has importers; in the desktop app
+ * "Add a map, wiki or guide for a game", where this app has importers; in the desktop app
  * without downloads, first the pack files it reads its games from.
  */
 function AddArea() {

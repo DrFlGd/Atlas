@@ -28,6 +28,7 @@ import { useAtlas } from '../state/store';
 import { RulesEditor } from './RulesEditor';
 import { RevertConfirm } from './RulesForm';
 import { AddedFile } from './SiteSwitchOn';
+import { FindingSites } from './AddingSettings';
 
 /**
  * Settings, "Sites", in Atlas Importer: the site rules files the importers
@@ -147,6 +148,7 @@ export function SitesSettings() {
           is on. “New rules file…” and “Edit…” open the file beside what the importer reads from a
           page you saved, so that you see each change at work.
         </p>
+        <FindingSites />
       </section>
       <RulesEditor />
     </>

@@ -26,6 +26,10 @@
  * - a refusal, `<id>.refused.atlas-site.json`: a site that is not read at
  *   all, by a domain and every host under it.
  *
+ * A site file or a reader's defaults may say how a game is found on its
+ * site by its name (`find`, read by `findRules.ts`): addresses made from
+ * the name, the site's search page, or its list page.
+ *
  * A file states a site's limits, and the person checks every file by hand
  * before switching it on: a file of theirs may widen what a file an
  * importer comes with says of the same site, and the importer says what it
@@ -1166,6 +1170,94 @@ function partSchemas<L extends z.ZodType>(licence: L) {
 }
 
 // ---------------------------------------------------------------------------
+// Finding a game by its name (`find`)
+
+/** The ways a file's `find` section names: an address made from the name, the site's search, or its list page. */
+export const FIND_FROM = ['name', 'search', 'list'] as const;
+export type FindFrom = (typeof FIND_FROM)[number];
+/** What may join the words of a name in an address (`written.join`); `%20` is a space. */
+export const FIND_JOINS = ['', '-', '_', '+', '%20'] as const;
+export type FindJoin = (typeof FIND_JOINS)[number];
+/** The mark an address of `find` holds where the game's name goes. */
+export const FIND_NAME_MARK = '{name}';
+/** Ways one `find` section lists at most. */
+export const MAX_FIND_WAYS = 6;
+/** Pages of a list (`pages`) a file may ask the app to read at most. */
+export const MAX_FIND_LIST_PAGES = 20;
+/** Words `written.leaveOut` lists at most. */
+export const MAX_FIND_LEAVE_OUT = 20;
+
+/** Why `text` cannot be `written.drop`, or null: signs only, no letter, digit or space. */
+function dropProblem(text: string): string | null {
+  return /[\p{L}\p{N}\s]/u.test(text)
+    ? 'must hold only signs, such as :’!, never a letter, digit or space: those are the name itself, and a space parts its words'
+    : null;
+}
+
+/**
+ * How the name is written in an address (`written`): the name as the
+ * person typed it, accents taken off its letters, the signs of `drop` taken
+ * out, then cut into words at every character that is no letter or digit;
+ * the words of `leaveOut` left out (unless no word would be left), each
+ * word in lower case with `lower`, and the words joined by `join`. Any
+ * character left that an address cannot hold as it is, is written as the
+ * address writes it (`%` and two digits).
+ */
+const findWrittenSchema = z.strictObject({
+  lower: z.boolean().optional(),
+  join: z.enum(FIND_JOINS),
+  drop: z.string().min(1).max(40).superRefine(checked(dropProblem)).optional(),
+  leaveOut: once(
+    z
+      .string()
+      .regex(/^[\p{Ll}\p{N}]{1,40}$/u, 'must be one word in lower case letters, such as the'),
+    'word',
+  )
+    .min(1)
+    .max(MAX_FIND_LEAVE_OUT)
+    .optional(),
+});
+
+/**
+ * One way of finding a game on the site (an entry of `find.ways`), in the
+ * file's order of preference:
+ *
+ * - `name`: an address made from the name alone (`address` with
+ *   `{name}`), never asked for until the person adds what it holds;
+ * - `search`: the site's own search page at an address made from the name,
+ *   and on it the links (`links`) that lead to what the site holds, each
+ *   named by the words of `name` inside it, or its own;
+ * - `list`: a page that lists everything the site holds (`address`, no
+ *   `{name}`), its links as for a search, and the link to its next page
+ *   (`next`), followed up to `pages` pages.
+ *
+ * `holds` is what each address found is: a map, a wiki or a guide. A page
+ * of a search or a list is read as the file's part of that type reads the
+ * site: in its ways, with its pause and the addresses it keeps the app off.
+ */
+const findWaySchema = z.strictObject({
+  from: z.enum(FIND_FROM),
+  address,
+  holds: partType,
+  written: findWrittenSchema.optional(),
+  links: selector.optional(),
+  name: selector.optional(),
+  include: once(pattern, 'pattern').min(1).max(20).optional(),
+  next: selector.optional(),
+  pages: z.int().min(1).max(MAX_FIND_LIST_PAGES).optional(),
+});
+
+/** The `find` section of a site file or a reader's defaults: how a game is found by its name. */
+const findSchema = z.strictObject({
+  name: text(100).optional(),
+  ways: z.array(findWaySchema).min(1).max(MAX_FIND_WAYS),
+});
+
+export type FindWritten = z.infer<typeof findWrittenSchema>;
+export type FindWay = z.infer<typeof findWaySchema>;
+export type SiteFind = z.infer<typeof findSchema>;
+
+// ---------------------------------------------------------------------------
 // Files
 
 function siteSchemaWith<L extends z.ZodType>(licence: L) {
@@ -1191,6 +1283,7 @@ function siteFileSchemaWith<L extends z.ZodType, P extends z.ZodType>(licence: L
     version: z.literal(SITE_RULES_VERSION),
     site: siteSchemaWith(licence),
     parts: z.array(part).min(1).max(MAX_SITE_PARTS),
+    find: findSchema.optional(),
     notes: text(2000).optional(),
   });
 }
@@ -1209,6 +1302,7 @@ function readerDefaultsFileSchemaWith<L extends z.ZodType>(licence: L) {
       menu: menuSchema.optional(),
       pagesInOrder: z.boolean().optional(),
     }),
+    find: findSchema.optional(),
     notes: text(2000).optional(),
   });
 }
@@ -2259,6 +2353,206 @@ function readingProblems(reading: SiteReading | undefined, at: Path): SiteRulesP
   return problems;
 }
 
+/**
+ * Why an address of `find` is not one, or null: with `{name}` once for an
+ * address made from the name or a search (`withName`), without it for a
+ * list, and no other `{` or `}`. In a site file (`hosts`) it is a path from
+ * `/` or a full address on the site's hosts, `{name}` in its path or query,
+ * or as the whole first part of a host that `site.hosts` writes `{game}.`;
+ * in a reader's defaults (`hosts` null) a full `https://` address, whose
+ * host may begin with `{name}` as its whole first part.
+ */
+export function findAddressProblem(
+  text: string,
+  withName: boolean,
+  hosts: readonly string[] | null,
+): string | null {
+  if (/\s|\\/u.test(text)) return 'must be an address without spaces or backslashes';
+  const marks = text.split(FIND_NAME_MARK).length - 1;
+  if (/[{}]/u.test(text.replaceAll(FIND_NAME_MARK, ''))) {
+    return withName
+      ? `may hold { and } only as ${FIND_NAME_MARK}, where the game’s name goes`
+      : 'must be one address, without { or }';
+  }
+  if (withName && marks !== 1) {
+    return marks === 0
+      ? `must hold ${FIND_NAME_MARK} where the game’s name goes, such as /search?q=${FIND_NAME_MARK}`
+      : `holds ${FIND_NAME_MARK} more than once; the name stands once in an address`;
+  }
+  if (!withName && marks > 0) {
+    return `must be one address, without ${FIND_NAME_MARK}: a list page is the same for every game`;
+  }
+  const full = text.startsWith('https://');
+  const host = full ? text.slice('https://'.length).split(/[/?#]/u)[0]! : '';
+  const plain = text.replace(FIND_NAME_MARK, 'name');
+  if (hosts !== null) {
+    if (host.includes(FIND_NAME_MARK)) {
+      // A site with one host per game: the name may stand where `{game}` does in `site.hosts`.
+      const rest = host.startsWith(`${FIND_NAME_MARK}.`)
+        ? host.slice(FIND_NAME_MARK.length + 1)
+        : '';
+      if (rest && hosts.includes(`${HOST_GAME_PIECE}${rest}`)) return null;
+      return `may hold ${FIND_NAME_MARK} in its host only where site.hosts names that host with ${HOST_GAME_PIECE} (https://${FIND_NAME_MARK}.wiki.example.org/ for ${HOST_GAME_PIECE}wiki.example.org); otherwise in its path or query only`;
+    }
+    if (hosts.some(isGameHost)) {
+      return `must be a full https:// address with ${FIND_NAME_MARK} as the first part of its host, where site.hosts has ${HOST_GAME_PIECE}: a site with one host for each game is found only by an address made from the name`;
+    }
+    return addressProblem(plain, hosts);
+  }
+  if (!full) {
+    return 'must be a full https:// address: a reader’s defaults name no host of their own';
+  }
+  if (host.includes(FIND_NAME_MARK)) {
+    const rest = host.startsWith(`${FIND_NAME_MARK}.`) ? host.slice(FIND_NAME_MARK.length + 1) : '';
+    if (!rest || hostProblem(rest) !== null) {
+      return `may hold ${FIND_NAME_MARK} in its host only as its whole first part, before a host name such as wikis.example.net: https://${FIND_NAME_MARK}.wikis.example.net/`;
+    }
+    return null;
+  }
+  return hostOfAddress(plain) === null
+    ? 'must be a full https:// address without a name, password or port'
+    : null;
+}
+
+/** Whether ways of reading offer one that reads a page by itself or in the app's window. */
+const readsPages = (ways: readonly ReadingWay[]) =>
+  ways.some((way) => way === 'fetch' || way === 'window');
+
+/**
+ * The part of a site file whose reading a way of `find` follows: the first
+ * part whose type is what the way holds; null when the file has none.
+ */
+export function findWayPart(file: SiteFile, way: Pick<FindWay, 'holds'>): number | null {
+  const index = file.parts.findIndex((part) => part.type === way.holds);
+  return index < 0 ? null : index;
+}
+
+/**
+ * The problems of a file's `find` section that its fields' forms alone do
+ * not show: the fields each form of a way takes, its address, at most one
+ * search and one list, a part of the type each way holds and that reads a
+ * page in a way a search or list can be read in; in a reader's defaults, a
+ * name for the sites and addresses made from the name only. A site file
+ * whose `site.game` names its game is found by it and takes no `find`.
+ */
+function findProblems(
+  find: SiteFind | undefined,
+  rules: SiteFile | ReaderDefaultsFile,
+): SiteRulesProblem[] {
+  const problems: SiteRulesProblem[] = [];
+  if (!find) return problems;
+  const add = (path: Path, message: string | null) => {
+    if (message) problems.push({ field: fieldPath(['find', ...path]), message });
+  };
+  const file = isSiteFile(rules) ? rules : null;
+  if (file?.site.game !== undefined) {
+    add(
+      [],
+      'is not needed: site.game names the game, so the file is found by that name, at the start of its parts',
+    );
+    return problems;
+  }
+  if (!file && find.name === undefined) {
+    add(
+      ['name'],
+      'is needed in a reader’s defaults: the name of the sites it finds, as the Importer says “on <name>”',
+    );
+  }
+  const seen = new Set<FindFrom>();
+  find.ways.forEach((way, index) => {
+    const at = ['ways', index] as const;
+    const { from } = way;
+    if (from !== 'name') {
+      if (seen.has(from)) {
+        add([...at, 'from'], `is a second "${from}": a file has at most one search and one list`);
+      }
+      seen.add(from);
+    }
+    if (!file && from !== 'name') {
+      add(
+        [...at, 'from'],
+        'must be "name" in a reader’s defaults: a search or a list page is a page of one site, which a site file describes',
+      );
+    }
+    if (from === 'name') {
+      if (way.written === undefined) {
+        add(
+          [...at, 'written'],
+          'is needed with "from": "name": how the name is written in the address',
+        );
+      }
+      for (const key of ['links', 'name', 'include'] as const) {
+        if (way[key] !== undefined) add([...at, key], 'is only for "from": "search" or "list"');
+      }
+    } else if (way.links === undefined) {
+      add(
+        [...at, 'links'],
+        `is needed with "from": "${from}": the links of the page that lead to what the site holds`,
+      );
+    }
+    if (from === 'list' && way.written !== undefined) {
+      add([...at, 'written'], 'is only for "from": "name" or "search"');
+    }
+    for (const key of ['next', 'pages'] as const) {
+      if (from !== 'list' && way[key] !== undefined)
+        add([...at, key], 'is only for "from": "list"');
+    }
+    if (from === 'list' && way.next !== undefined && way.pages === undefined) {
+      add(
+        [...at, 'pages'],
+        'is needed with next: how many pages of the list the app reads at most',
+      );
+    }
+    if (from === 'list' && way.next === undefined && way.pages !== undefined) {
+      add([...at, 'pages'], 'is only with next: without it the app reads the list’s one page');
+    }
+    const wrongAddress = findAddressProblem(way.address, from !== 'list', file?.site.hosts ?? null);
+    add(
+      [...at, 'address'],
+      wrongAddress === null &&
+        file &&
+        from !== 'name' &&
+        way.address.startsWith(`https://${FIND_NAME_MARK}.`)
+        ? `may hold ${FIND_NAME_MARK} in its host only in an address made from the name (from: "name")`
+        : wrongAddress,
+    );
+    (way.include ?? []).forEach((entry, n) => {
+      if (/[{}]/u.test(entry)) {
+        add(
+          [...at, 'include', n],
+          'must be a pattern without { or }: it is matched against each address found',
+        );
+      }
+    });
+    const written = way.written;
+    if (written && way.address.startsWith(`https://${FIND_NAME_MARK}.`)) {
+      if (written.join !== '' && written.join !== '-') {
+        add(
+          [...at, 'written', 'join'],
+          'must be "" or "-" where the name is a part of the host: a host name holds only letters, digits and -',
+        );
+      }
+    }
+    if (!file) return;
+    const partIndex = findWayPart(file, way);
+    if (partIndex === null) {
+      add(
+        [...at, 'holds'],
+        `is "${way.holds}", and the file has no ${way.holds} part: a way finds what one of the file’s parts reads`,
+      );
+      return;
+    }
+    const ways = file.parts[partIndex]!.reading?.ways;
+    if (from !== 'name' && ways !== undefined && !readsPages(ways)) {
+      add(
+        [...at, 'from'],
+        `is a page read as part ${partIndex + 1} reads the site, and its reading.ways offers neither "fetch" nor "window": the app reads a search or a list page by itself or in its window`,
+      );
+    }
+  });
+  return problems;
+}
+
 /** The problems of a whole site file that its fields' forms alone do not show. */
 function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
   const problems: SiteRulesProblem[] = [];
@@ -2495,6 +2789,7 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
     const whole = [
       ...layoutProblems(full.value.readerDefaults.layout, ['readerDefaults', 'layout']),
       ...menuProblems(full.value.readerDefaults.menu, ['readerDefaults', 'menu']),
+      ...findProblems(full.value.find, full.value),
     ];
     return whole.length > 0 ? fail(whole) : { ok: true, rules: full.value };
   }
@@ -2524,7 +2819,7 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
   if (problems.length > 0) return fail(problems);
   const full = checkAgainst(siteFileSchema, value, []);
   if (!full.value) return fail(full.problems);
-  const whole = siteFileProblems(full.value);
+  const whole = [...siteFileProblems(full.value), ...findProblems(full.value.find, full.value)];
   return whole.length > 0 ? fail(whole) : { ok: true, rules: full.value };
 }
 
@@ -2637,12 +2932,19 @@ export const partLicence = (file: SiteFile, part: SitePart): SiteRulesLicence | 
 
 /**
  * Every host a file names, each once, in the order it names them: the
- * site's hosts, then the hosts of pictures. The person sees these before
- * a file of theirs is switched on.
+ * site's hosts, then the hosts of pictures, and for a reader's defaults
+ * the host of an address of its `find` whose host is not made from the
+ * name. The person sees these before a file of theirs is switched on.
  */
 export function siteRulesHosts(rules: SiteRules): string[] {
+  // A reader's defaults name a host of their own only in an address of `find` whose host is fixed.
+  const findHosts = (find: SiteFind | undefined) =>
+    (find?.ways ?? []).flatMap((way) => {
+      const host = hostOfAddress(way.address.replace(FIND_NAME_MARK, 'name'));
+      return host && !way.address.startsWith(`https://${FIND_NAME_MARK}`) ? [host] : [];
+    });
   const hosts = isReaderDefaults(rules)
-    ? (rules.readerDefaults.pictures?.hosts ?? [])
+    ? [...(rules.readerDefaults.pictures?.hosts ?? []), ...findHosts(rules.find)]
     : isRefusal(rules)
       ? rules.refusal.domains
       : [...rules.site.hosts, ...rules.parts.flatMap((part) => part.pictures?.hosts ?? [])];

@@ -13,6 +13,7 @@
  */
 
 import { isPageWidth, isSiteWidth, type PageWidth } from '@atlas/schema';
+import { foundEntriesOf, type FoundEntry } from './finding';
 import type { PageLayoutRequest } from './layoutNotes';
 import { READER_NAME_PATTERN, type LayoutRead, type SiteRules } from './siteRules';
 
@@ -194,6 +195,11 @@ export interface SiteTrial {
   /** Optional: the layout the reader found on the page (see {@link SiteTrialLayout}). */
   layout?: SiteTrialLayout;
   /**
+   * Optional: for a saved search or list page of a file's `find` section,
+   * what the way found on it (see {@link SiteFindTrial}).
+   */
+  finding?: SiteFindTrial;
+  /**
    * What went wrong, in plain sentences: each selector or data path that
    * matched nothing, why nothing was read.
    */
@@ -344,6 +350,28 @@ export interface SiteMapTrialFound {
   byName: boolean;
 }
 
+/**
+ * What a way of a file's `find` section (a search or a list) found on a
+ * saved page of it: the entries the app would offer to add, as it would
+ * find them on the site.
+ */
+export interface SiteFindTrial {
+  /** The way, by its index in `find.ways`. */
+  way: number;
+  from: 'search' | 'list';
+  /** How many entries the page holds, and the first, at most {@link MAX_TRIAL_ENTRIES}. */
+  count: number;
+  entries: FoundEntry[];
+  /** The address of the list's next page, for a list that follows it, when the page has it. */
+  next?: string;
+  /**
+   * Links `links` found that are no entry: on another host, of a path
+   * `include` does not fit, of an address the importer does not read, or
+   * without words.
+   */
+  other: number;
+}
+
 /** Maps of a trial listed at most. */
 export const MAX_TRIAL_MAPS = 40;
 /** Types of a trial named at most in each of `found.can` and `found.cannot`. */
@@ -485,9 +513,31 @@ export function siteTrialOf(value: unknown): SiteTrial | null {
     ...optional('credit'),
     ...mapTrialOf(answer.map),
     ...layoutTrialOf(answer.layout),
+    ...findTrialOf(answer.finding),
     problems: list(answer.problems)
       .flatMap((problem) => words(problem, 500) ?? [])
       .slice(0, MAX_PROBLEMS),
+  };
+}
+
+/** What a way of `find` found on a saved page, in bounds; nothing when the answer does not say. */
+function findTrialOf(value: unknown): { finding?: SiteFindTrial } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  const given = value as Record<string, unknown>;
+  const way = given.way;
+  if (typeof way !== 'number' || !Number.isInteger(way) || way < 0 || way > 100) return {};
+  if (given.from !== 'search' && given.from !== 'list') return {};
+  const entries = foundEntriesOf(given.entries, MAX_TRIAL_ENTRIES);
+  const next = given.from === 'list' ? httpsText(given.next) : undefined;
+  return {
+    finding: {
+      way,
+      from: given.from,
+      count: Math.max(count(given.count), entries.length),
+      entries,
+      ...(next ? { next } : {}),
+      other: count(given.other),
+    },
   };
 }
 

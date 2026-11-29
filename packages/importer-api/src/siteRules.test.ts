@@ -82,8 +82,9 @@ describe('the guide', () => {
     // a map part of pictures listed on a page,
     // a map part with the address of its images in its data, counted in sides of the square,
     // a map part with the site’s list of games and the page of each game,
-    // a map part of 3D models, and a site with one host for each game.
-    expect(blocks.length).toBe(20);
+    // a map part of 3D models, a site with one host for each game,
+    // and the two examples of finding a game by its name.
+    expect(blocks.length).toBe(22);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {

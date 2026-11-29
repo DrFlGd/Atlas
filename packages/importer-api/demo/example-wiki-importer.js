@@ -308,6 +308,31 @@ const importer = {
     };
   },
 
+  // Finding it by a game's name: the wiki is for one made-up game, named
+  // here, with one of its pages as a guide. No request is made to find them.
+  finders: () => [
+    {
+      id: 'wiki',
+      site: NAME,
+      holds: ['wiki', 'guide'],
+      entries: [
+        {
+          name: 'Test Valley',
+          title: NAME,
+          address: `${SITE}/wiki/Contents`,
+          holds: 'wiki',
+          search: 'isle',
+        },
+        {
+          name: 'Test Valley',
+          title: 'Welcome to the isle',
+          address: `${SITE}/wiki/Welcome`,
+          holds: 'guide',
+        },
+      ],
+    },
+  ],
+
   games: {
     matches: isContents,
     fetch: { addresses: (url) => (isContents(url) ? [url.trim()] : []) },

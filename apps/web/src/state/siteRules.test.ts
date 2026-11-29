@@ -13,6 +13,7 @@ import {
   pageWidthInWords,
   readByInWords,
   SAVED_PAGE_LAYOUT_NOTE,
+  findTrialInWords,
   trialInWords,
   trialRead,
   trierFor,
@@ -515,5 +516,38 @@ describe('the console line of a map read in the window', () => {
     ).not.toBeNull();
     expect(consoleLineOf(file({ from: 'page', element: 'script#board' }, ['fetch']))).toBeNull();
     expect(consoleLineOf(null)).toBeNull();
+  });
+});
+
+describe('a saved search or list page tried with the file’s find section', () => {
+  it('says which way read it, what it found, the next page and what was left out', () => {
+    const lines = findTrialInWords({
+      way: 1,
+      from: 'list',
+      count: 12,
+      entries: [
+        {
+          name: 'Lantern Quest',
+          address: 'https://guides.example.org/lantern-quest',
+          holds: 'guide',
+        },
+      ],
+      next: 'https://guides.example.org/all?page=2',
+      other: 3,
+    });
+    expect(lines[0]).toBe(
+      'Way 2 of the file’s find section read it, as a page of the site’s list.',
+    );
+    expect(lines[1]).toBe('It found 12 entries to add.');
+    expect(lines[2]).toContain('Lantern Quest (a guide, https://guides.example.org/lantern-quest)');
+    expect(lines[3]).toBe('The list’s next page is https://guides.example.org/all?page=2.');
+    expect(lines[4]).toMatch(/^3 links were left out/u);
+  });
+
+  it('says so when a search page holds nothing to add', () => {
+    expect(findTrialInWords({ way: 0, from: 'search', count: 0, entries: [], other: 0 })).toEqual([
+      'Way 1 of the file’s find section read it, as a page of the site’s search.',
+      'It found nothing to add on this page.',
+    ]);
   });
 });

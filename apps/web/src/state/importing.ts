@@ -9,6 +9,7 @@ import {
   catalogueAt,
   cataloguesOf,
   checkCatalogue,
+  checkFoundPage,
   checkGameListing,
   checkOutcome,
   checkPictureTiles,
@@ -38,12 +39,17 @@ import {
   type RobotsRules,
   type SiteLimits,
   type Catalogue,
+  type CatalogueGame,
+  type FinderPage,
+  type FoundEntry,
+  type FoundPage,
   type GameListing,
   type ImportContext,
   type ImportFailure,
   type ImportSummary,
   type ListedPage,
   type ListingContext,
+  NO_LICENCE_RECORDED,
   type PageObservations,
   type PageStyles,
   type PictureSize,
@@ -77,6 +83,7 @@ import { create } from 'zustand';
 import type { ImporterEntry } from '../config';
 import {
   desktop,
+  packFolderOf,
   type ImportReport,
   type Listing,
   type ShellFetchedPage,
@@ -84,6 +91,7 @@ import {
 } from '../desktop';
 import { downloadsOffered } from '../features';
 import { AnchoredPages } from './anchoredPages';
+import { clearThisTime, followFor, loadAddingDefaults, usedAdding } from './addingDefaults';
 import { loadGame, notify } from './actions';
 import {
   ImportRun,
@@ -134,6 +142,7 @@ import {
 } from './pageStyles';
 import {
   choiceGame,
+  choicePageKeys,
   chosenToRead,
   keptCatalogue,
   newChoice,
@@ -313,8 +322,14 @@ export type ImportPhase =
     }
   /** Several pages, one after another; `shownPackId` is the game shown when it ended. */
   | { kind: 'run'; run: RunState; shownPackId: string | null; update: boolean }
-  /** Pages that list others (game pages, a list of games) being read, one at a time. */
-  | { kind: 'listing'; run: RunState; purpose: ListingPurpose }
+  /**
+   * Pages that list others (game pages, a list of games, a site's list or
+   * search for a game's name) being read, one at a time; `site` names the
+   * site whose list or search it is.
+   */
+  | { kind: 'listing'; run: RunState; purpose: ListingPurpose; site?: string }
+  /** Looking for a game by its name: what was found, and the sites not asked yet (see `findSources.ts`). */
+  | { kind: 'find' }
   /** A site's list of games, to tick the games to add. */
   | { kind: 'catalogue'; pick: GamePick }
   /** "Update all": the games to update, before anything opens. */
@@ -333,7 +348,8 @@ export type ImportPhase =
  * Why pages that list others are read: a game address the person pasted,
  * updating games, the site's list of games, or the games picked from it.
  */
-export type ListingPurpose = 'game' | 'update' | 'catalogue' | 'catalogue-games';
+export type ListingPurpose =
+  'game' | 'update' | 'catalogue' | 'catalogue-games' | 'finder-list' | 'finder-search';
 
 /** A game added from web pages, which "Update" reads again. */
 export interface UpdateGame {
@@ -351,10 +367,11 @@ export const useImport = create<{
   phase: ImportPhase;
   draft: string;
   /**
-   * "Measure the map picture from the page" is ticked: off at first and
-   * whenever the dialog closes, never remembered.
+   * "Measure the map picture from the page" is ticked or unticked for this
+   * time; null as the default settings of adding say (off unless changed),
+   * at first and whenever the steps of adding close.
    */
-  measureFromPage: boolean;
+  measureFromPage: boolean | null;
   /** Changes whenever pages kept for later change, for the list of them to read again. */
   queueVersion: number;
   /** A page read waits for the person to confirm its site's licence (see {@link LicenceAsk}). */
@@ -362,7 +379,7 @@ export const useImport = create<{
 }>()(() => ({
   phase: { kind: 'idle' },
   draft: '',
-  measureFromPage: false,
+  measureFromPage: null,
   queueVersion: 0,
   licenceAsk: null,
 }));
@@ -528,7 +545,9 @@ function readerFor(importer: AtlasImporter, reading: Reading, url: string) {
       ? importer.games
       : reading === 'catalogue'
         ? catalogueAt(importer, url)
-        : null;
+        : reading === 'finder'
+          ? (finderParts.get(url) ?? null)
+          : null;
   const own =
     reading === 'map'
       ? ownPageReaderOf(importer, url)
@@ -617,7 +636,9 @@ function fetcherFor(
       ? importer.games?.fetch
       : reading === 'catalogue'
         ? catalogueAt(importer, url)?.fetch
-        : importer.fetch) ?? null;
+        : reading === 'finder'
+          ? finderParts.get(url)?.fetch
+          : importer.fetch) ?? null;
   if (!fetch) return null;
   if (way !== undefined) return way === 'fetch' ? fetch : null;
   // A page its site shows only to a person is opened in a window, where the person answers.
@@ -1270,7 +1291,7 @@ async function fetchSheet(
  */
 function measureStep(importer: AtlasImporter, url: string): string | null {
   if (!__ATLAS_DOWNLOADS__ || !downloadsOffered(useAtlas.getState())) return null;
-  if (!useImport.getState().measureFromPage) return null;
+  if (!(useImport.getState().measureFromPage ?? usedAdding().measure)) return null;
   return pageMeasureStep(importer, url);
 }
 
@@ -1295,7 +1316,42 @@ export async function pageMeasureOffered(urls: readonly string[]): Promise<boole
 }
 
 /** Starts an import from a page address. */
-export async function startImport(text: string): Promise<void> {
+export function startImport(text: string): Promise<void> {
+  return counted(() => importOne(text));
+}
+
+/**
+ * Sessions and single pages being added now, counted, so that what adds
+ * one source after another (`foundAdding.ts`) waits until the steps of one
+ * are quite over, its last step shown, before it starts the next.
+ */
+let addingNow = 0;
+let quietListeners: (() => void)[] = [];
+
+async function counted<T>(work: () => Promise<T>): Promise<T> {
+  addingNow += 1;
+  try {
+    return await work();
+  } finally {
+    addingNow -= 1;
+    if (addingNow === 0) {
+      const listeners = quietListeners;
+      quietListeners = [];
+      for (const listener of listeners) listener();
+    }
+  }
+}
+
+/** Resolves once no session or single page is being added. */
+export function addingOver(): Promise<void> {
+  return addingNow === 0
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        quietListeners.push(resolve);
+      });
+}
+
+async function importOne(text: string): Promise<void> {
   const shell = desktop;
   if (!shell) return;
   const url = text.trim();
@@ -1387,6 +1443,8 @@ export async function startImport(text: string): Promise<void> {
     );
   }
   afterSessionStyles(shell, id, false);
+  // A map added: its images download at once, where the default settings of adding say so.
+  if (outcome.kind === 'done' && outcome.mapId) void downloadAddedImages([outcome.packId]);
   if (id !== session) return;
   setPhase(
     outcome.kind === 'failed' && outcome.refused
@@ -1502,6 +1560,8 @@ export function setDraft(draft: string): void {
 export async function submitAddresses(text: string): Promise<void> {
   const { addresses, tooMany } = parseAddresses(text);
   if (addresses.length === 0) return;
+  // The default settings as they are now: each add reads them again.
+  await loadAddingDefaults();
   const importers = await loadImporters();
   // A map page first; then a game's page, or a site's list of games: of an importer that
   // knows the address before one that would read it only as a general reader.
@@ -1518,11 +1578,17 @@ export async function submitAddresses(text: string): Promise<void> {
       setPhase({ kind: 'failed', message: refusal });
       return;
     }
-    // A site that can be read more than one way: the person chooses first, and again
-    // whenever no wiki of the site is in the Library (started again from the beginning).
+    // A site that can be read more than one way: where the person asked to be asked the first
+    // time (a default setting of adding), they choose first, and again whenever no wiki of the
+    // site is in the Library (started again from the beginning). Otherwise the default way is used.
     const reader = findReader(importers, url);
     const site = reader ? await readingOf(reader.importer, url) : undefined;
-    if (reader && site && asksHow(site, { inLibrary: inLibrary(reader.importer, site) })) {
+    if (
+      reader &&
+      site &&
+      usedAdding().askFirst &&
+      asksHow(site, { inLibrary: inLibrary(reader.importer, site) })
+    ) {
       setPhase({
         kind: 'how',
         url,
@@ -1692,7 +1758,11 @@ const outcomeOf = (
  * of the pages read are followed (see `followLinks.ts`): the pages found
  * are added to the go, after the others: a go has no page limit.
  */
-async function startRun(
+function startRun(...args: Parameters<typeof runPages>): ReturnType<typeof runPages> {
+  return counted(() => runPages(...args));
+}
+
+async function runPages(
   checked: readonly CheckedAddress<AtlasImporter>[],
   leftOut: number,
   {
@@ -1937,6 +2007,14 @@ async function startRun(
     ),
   );
   for (const packId of withPhotos) fetchMapPhotos(packId);
+  // The map images of the maps added, where the default settings of adding say so.
+  void downloadAddedImages(
+    new Set(
+      final.pages.flatMap(({ state }) =>
+        state.kind === 'added' && state.mapId ? [state.packId] : [],
+      ),
+    ),
+  );
   // The game shown, if the go added to it, takes in every page read: it is loaded again.
   const shownId = useAtlas.getState().game?.entry.id;
   const addedToShown = final.pages.some(
@@ -1980,6 +2058,35 @@ async function startRun(
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * "Download a map's images as soon as it is added" (a default setting of
+ * adding, off unless changed): starts the download of each game's map
+ * images at the detail the shell recommends, as "Download map images…"
+ * would, in an app that downloads. A game already downloading, or one
+ * with nothing to download, is left as it is; the shell queues the rest
+ * and paces them as it paces every download.
+ */
+async function downloadAddedImages(packIds: Iterable<string>): Promise<void> {
+  const shell = desktop;
+  if (!__ATLAS_DOWNLOADS__ || !shell || !downloadsOffered(useAtlas.getState())) return;
+  if (!usedAdding().downloadImages) return;
+  for (const packId of packIds) {
+    const entry = useAtlas.getState().catalog.find((one) => one.id === packId);
+    const folder = entry ? packFolderOf(entry.url) : null;
+    if (!folder) continue;
+    try {
+      const plan = await shell.tiles.plan(folder);
+      const state = plan.job?.state;
+      const going =
+        state === 'queued' || state === 'waiting' || state === 'running' || state === 'paused';
+      if (going || plan.options.every((option) => option.installed)) continue;
+      await shell.tiles.start(folder, plan.recommended);
+    } catch {
+      // Its images can be downloaded from its game in the Library, as always.
+    }
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Converting and saving
@@ -2369,6 +2476,25 @@ async function convertPage(
   };
   let outcome = await convert();
   // A site whose pages state no licence: the person confirms one, once, and the page is read with it.
+  // Unless the person chose, in the default settings of adding, to record none for such a site:
+  // then the page is read with no licence recorded, kept for their own use, and nothing is asked.
+  // This answer is not kept for the site, so the question comes back if they change the setting.
+  if (
+    !outcome.ok &&
+    outcome.askLicence &&
+    site &&
+    !context.confirmedLicence &&
+    usedAdding().licence === 'none'
+  ) {
+    context = noting(
+      contextWith({
+        basis: 'none',
+        name: NO_LICENCE_RECORDED,
+        confirmedAt: new Date().toISOString(),
+      }),
+    );
+    outcome = await convert();
+  }
   if (!outcome.ok && outcome.askLicence && site && !context.confirmedLicence) {
     const licence = await askLicence({
       importerId: importer.id,
@@ -2981,8 +3107,22 @@ export async function rebuildPack(
 export function closeAdding(): void {
   resetImport();
   setDraft('');
-  setMeasureFromPage(false);
+  // What was changed for this time only is forgotten; the default settings count again.
+  clearThisTime();
+  useImport.setState({ measureFromPage: null });
+  closeListeners.forEach((listener) => {
+    listener();
+  });
   showLibraryGame();
+}
+
+/** Called when the steps of adding close (see {@link onCloseAdding}). */
+const closeListeners = new Set<() => void>();
+
+/** Calls `listener` whenever the steps of adding close ("Done"); returns how to stop. */
+export function onCloseAdding(listener: () => void): () => void {
+  closeListeners.add(listener);
+  return () => closeListeners.delete(listener);
 }
 
 // ---------------------------------------------------------------------------
@@ -2992,11 +3132,24 @@ export function closeAdding(): void {
 interface ListingItem {
   url: string;
   importer: AtlasImporter;
-  reading: 'game' | 'catalogue';
+  reading: 'game' | 'catalogue' | 'finder';
+  /** For a finder's list: how many more of its pages may be followed after this one (`next`). */
+  more?: number;
 }
 
 type ListingResult =
-  ({ ok: true } & GameListing) | ({ ok: true } & Catalogue) | ImportFailure | undefined;
+  | ({ ok: true } & GameListing)
+  | ({ ok: true } & Catalogue)
+  | ({ ok: true } & FoundPage)
+  | ImportFailure
+  | undefined;
+
+/**
+ * How the pages of the finders being read now are read, by address: a
+ * site's list (each of its pages followed) or its search, as the importer
+ * gives it (`finding.ts`). Set only while they are read.
+ */
+const finderParts = new Map<string, FinderPage>();
 
 /**
  * The key of an address at one of its anchors: its page key with its
@@ -3077,6 +3230,12 @@ async function convertListing(
       const returned: unknown = await item.importer.games!.convert(parse(data), context);
       return checkGameListing(returned, item.url, item.importer);
     }
+    if (item.reading === 'finder') {
+      const part = finderParts.get(item.url);
+      if (!part) return { ok: false, message: 'The importer no longer offers this list.' };
+      const returned: unknown = await part.convert(parse(data), context);
+      return checkFoundPage(returned, item.url);
+    }
     const catalogue = catalogueAt(item.importer, item.url);
     if (!catalogue)
       return { ok: false, message: 'The importer no longer offers this list of games.' };
@@ -3095,6 +3254,9 @@ function reportListing(item: ListingItem, result: NonNullable<ListingResult>): v
   const base = { importerId: item.importer.id, pages: [item.url] };
   if (!result.ok) {
     report({ ...base, outcome: 'listing-failed', message: result.message });
+  } else if ('entries' in result) {
+    // A finder's list or search: how many entries, never which.
+    report({ ...base, outcome: 'catalogue-listed', games: result.entries.length, alreadyAdded: 0 });
   } else if ('pages' in result) {
     const kinds: Record<string, number> = {};
     for (const page of result.pages) kinds[page.kind] = (kinds[page.kind] ?? 0) + 1;
@@ -3124,25 +3286,46 @@ function reportListing(item: ListingItem, result: NonNullable<ListingResult>): v
  * cancelled or another import took over.
  */
 async function readListings(
-  items: readonly ListingItem[],
+  given: readonly ListingItem[],
   purpose: ListingPurpose,
+  /** The site whose list or search is read, for the person. */
+  siteName?: string,
 ): Promise<{ run: RunState; results: ListingResult[] } | null> {
   const shell = desktop;
   if (!shell) return null;
   const id = ++session;
   const results: ListingResult[] = [];
+  // A finder's list grows by its next pages as they are read.
+  const items = [...given];
   const run = new ImportRun(
     items.map((item) => item.url),
     0,
     {
       sleep,
       onChange: (state) => {
-        if (id === session) setPhase({ kind: 'listing', run: state, purpose });
+        if (id === session) {
+          setPhase({
+            kind: 'listing',
+            run: state,
+            purpose,
+            ...(siteName ? { site: siteName } : {}),
+          });
+        }
       },
       async importPage(index, url, update) {
         const item = items[index]!;
         currentImporter = item.importer.id;
         const site = await readingOf(item.importer, url);
+        const part = item.reading === 'finder' ? finderParts.get(url) : undefined;
+        // A finder's page is read in a way the person chose for its site only where the finder reads it so.
+        const way =
+          item.reading !== 'finder'
+            ? site?.way
+            : site?.way === 'fetch' && part?.fetch
+              ? 'fetch'
+              : site?.way === 'window' && part?.pageReader
+                ? 'window'
+                : undefined;
         const read = await readPage(
           shell,
           url,
@@ -3154,7 +3337,7 @@ async function readListings(
           item.reading,
           null,
           null,
-          site?.way,
+          way,
         );
         if (read.state !== 'ready') {
           if (read.state === 'cancelled') {
@@ -3173,7 +3356,29 @@ async function readListings(
         if (item.importer.fetch && result.ok && 'pages' in result) {
           await noteWikiContents(item.importer.id, url, result.game, result.pages);
         }
-        if (!result.ok) return { kind: 'failed', message: result.message };
+        if (!result.ok) {
+          // A finder's page that says the site refused stops, as a refusal does.
+          if (item.reading === 'finder' && result.stop) {
+            return { kind: 'refused', message: result.message };
+          }
+          return { kind: 'failed', message: result.message };
+        }
+        if ('entries' in result) {
+          // The list's next page, on the same site, while the finder allows more.
+          const next = result.next;
+          if (
+            next &&
+            part &&
+            (item.more ?? 0) > 0 &&
+            !items.some((other) => other.url === next) &&
+            safely(() => part.matches(next))
+          ) {
+            finderParts.set(next, part);
+            items.push({ ...item, url: next, more: (item.more ?? 0) - 1 });
+            run.add([{ url: next, foundOn: url }]);
+          }
+          return { kind: 'listed', game: '', count: result.entries.length, other: 0, found: true };
+        }
         if ('pages' in result) {
           const count = result.pages.filter((page) => canAdd(item.importer, page.url)).length;
           return {
@@ -3244,7 +3449,23 @@ async function startGameAddress(url: string, importer: AtlasImporter): Promise<v
       inWindow: readsInWindow(importer.fetch, url),
     }),
   );
-  setPhase({ kind: 'choose', choice: newChoice('add', [game], openedIn(read.run)) });
+  await chooseOrTakeAll(newChoice('add', [game], openedIn(read.run)));
+}
+
+/**
+ * Shows the pages to tick; or, where the default settings of adding say to
+ * add everything a source lists, ticks every page this app can add and adds
+ * them at once, unless that is more than one session opens (the person then
+ * unticks some, as always).
+ */
+async function chooseOrTakeAll(choice: Choice): Promise<void> {
+  if (usedAdding().take !== 'all') {
+    setPhase({ kind: 'choose', choice });
+    return;
+  }
+  const all = tickPages(choice, choicePageKeys(choice).shown, true);
+  setPhase({ kind: 'choose', choice: all });
+  if (chosenToRead(all).length > 0 && !overCap(all)) await confirmChoice();
 }
 
 /** The ids of the games in the maps folder, to mark them in a list of games. */
@@ -3279,22 +3500,25 @@ async function readKeptCatalogue(
 }
 
 /**
- * A site's list of games: reads it from the site, keeps it for next time,
- * then lists the games to tick (`ticked` stay ticked where still listed).
+ * Reads a site's list of games from the site and keeps it for next time:
+ * its games, or why there are none; null when it was cancelled.
  */
-async function startCatalogue(
+async function readCatalogue(
   url: string,
   importer: AtlasImporter,
-  ticked: readonly string[] = [],
-): Promise<void> {
-  const read = await readListings([{ url, importer, reading: 'catalogue' }], 'catalogue');
-  if (!read) return;
+  purpose: ListingPurpose = 'catalogue',
+): Promise<{ ok: true; games: CatalogueGame[] } | { ok: false; message: string } | null> {
+  const catalogue = catalogueAt(importer, url);
+  const read = await readListings(
+    [{ url, importer, reading: 'catalogue' }],
+    purpose,
+    purpose === 'catalogue' ? undefined : (catalogue?.site ?? importer.title),
+  );
+  if (!read) return null;
   const result = read.results[0];
   if (!result?.ok || !('games' in result)) {
-    setPhase({ kind: 'failed', message: listingFailure(read.run, result) });
-    return;
+    return { ok: false, message: listingFailure(read.run, result) };
   }
-  const catalogue = catalogueAt(importer, url);
   if (url === catalogue?.address && result.games.length > 0) {
     const kept: KeptCatalogue = { url, readAt: new Date().toISOString(), games: result.games };
     try {
@@ -3303,6 +3527,25 @@ async function startCatalogue(
       // Not kept: the list is read again next time.
     }
   }
+  return { ok: true, games: result.games };
+}
+
+/**
+ * A site's list of games: reads it from the site, keeps it for next time,
+ * then lists the games to tick (`ticked` stay ticked where still listed).
+ */
+async function startCatalogue(
+  url: string,
+  importer: AtlasImporter,
+  ticked: readonly string[] = [],
+): Promise<void> {
+  const result = await readCatalogue(url, importer);
+  if (!result) return;
+  if (!result.ok) {
+    setPhase({ kind: 'failed', message: result.message });
+    return;
+  }
+  const catalogue = catalogueAt(importer, url);
   setPhase({
     kind: 'catalogue',
     pick: newPick(importer, url, result.games, addedGames(), {
@@ -3310,6 +3553,129 @@ async function startCatalogue(
       ...(catalogue?.site ? { site: catalogue.site } : {}),
     }),
   });
+}
+
+// ---------------------------------------------------------------------------
+// Looking for a game by its name (see `findSources.ts`)
+
+/** What reading a site's list or search for a game's name came to; null when it was cancelled. */
+export type FinderRead =
+  | { ok: true; entries: FoundEntry[]; pages: number }
+  | { ok: false; message: string; refused?: boolean }
+  | null;
+
+/** Shows what was found for a game's name, and the sites not asked yet. */
+export function showFind(): void {
+  setPhase({ kind: 'find' });
+}
+
+/** The list of games this app kept of an importer's list at `address`, if it can be used. */
+export function keptCatalogueOf(
+  importer: AtlasImporter,
+  address: string,
+): Promise<KeptCatalogue | null> {
+  return readKeptCatalogue(importer, address);
+}
+
+/** Forgets the list of games this app kept of an importer's list at `address`. */
+export async function forgetKeptCatalogue(importer: AtlasImporter, address: string): Promise<void> {
+  await progressStore()
+    .putSetting(catalogueKey(importer, address), null)
+    .catch(() => undefined);
+}
+
+/**
+ * Reads an importer's list of games at `address` for a game's name, as
+ * "Browse games…" reads it, and keeps it; the steps go back to what was
+ * found afterwards (the caller shows them). Never a list an importer refuses.
+ */
+export async function readCatalogueToFind(
+  importer: AtlasImporter,
+  address: string,
+): Promise<FinderRead> {
+  const refusal = refusalFor(await loadImporters(), address);
+  if (refusal) return { ok: false, message: refusal, refused: true };
+  const result = await readCatalogue(address, importer, 'finder-list');
+  if (!result) return null;
+  if (!result.ok) return { ok: false, message: result.message };
+  return {
+    ok: true,
+    pages: 1,
+    entries: result.games.map((game) => ({
+      name: game.name,
+      address: game.address,
+      holds: 'map',
+      ...(game.search ? { search: game.search } : {}),
+      ...(game.system ? { system: game.system } : {}),
+    })),
+  };
+}
+
+/** Said when a site is read only as the person browses it: no list or search is read by itself. */
+export const FIND_BROWSE_ONLY =
+  'You chose to read this site only as you browse it, so this app does not read its list or its search by itself.';
+
+/**
+ * Reads a finder's page for a game's name: the site's list, with its next
+ * pages up to `maxPages`, or its search (one page). Read exactly as a
+ * site's list of games is, one page at a time with the pause, stopping at
+ * the first refusal; never an address an importer refuses, or a site the
+ * person chose to read only as they browse.
+ */
+export async function readFinderPages(
+  importer: AtlasImporter,
+  part: FinderPage,
+  address: string,
+  maxPages: number,
+  purpose: 'finder-list' | 'finder-search',
+  siteName: string,
+): Promise<FinderRead> {
+  const refusal = refusalFor(await loadImporters(), address);
+  if (refusal) return { ok: false, message: refusal, refused: true };
+  if ((await readingOf(importer, address))?.way === 'browse') {
+    return { ok: false, message: FIND_BROWSE_ONLY };
+  }
+  finderParts.set(address, part);
+  try {
+    const read = await readListings(
+      [{ url: address, importer, reading: 'finder', more: Math.max(0, maxPages - 1) }],
+      purpose,
+      siteName,
+    );
+    if (!read) return null;
+    const entries: FoundEntry[] = [];
+    const seen = new Set<string>();
+    let pages = 0;
+    for (const result of read.results) {
+      if (!result?.ok || !('entries' in result)) continue;
+      pages++;
+      for (const entry of result.entries) {
+        const key = `${entry.holds}\n${entry.address}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        entries.push(entry);
+      }
+    }
+    const first = read.results[0];
+    const stopped = read.run.stopReason;
+    if (pages === 0 || (stopped !== null && stopped !== 'stop')) {
+      const failed = read.results.find((result) => result && !result.ok);
+      const message =
+        stopped === 'closed'
+          ? closedMessage('finder')
+          : failed && !failed.ok
+            ? failed.message
+            : stopped
+              ? stopReasonText(stopped)
+              : first && !first.ok
+                ? first.message
+                : 'The page did not provide a list.';
+      return { ok: false, message, ...(stopped === 'refused' ? { refused: true } : {}) };
+    }
+    return { ok: true, entries, pages };
+  } finally {
+    for (const [url, kept] of finderParts) if (kept === part) finderParts.delete(url);
+  }
 }
 
 /**
@@ -3451,15 +3817,14 @@ export async function readPickedGames(): Promise<void> {
         : 'Its game page was not read, because this app stopped early.',
     });
   });
-  setPhase({
-    kind: 'choose',
-    choice: newChoice(
+  await chooseOrTakeAll(
+    newChoice(
       'add',
       games,
       pickOpened(pick) + (read.run ? openedIn(read.run) : 0),
       plan.leftOut.map((game) => game.name),
     ),
-  });
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -3484,6 +3849,22 @@ export function sitePauseMs(importer: AtlasImporter, url: string): number {
     return (siteInfoOf(importer, url).pause ?? 0) * 1000;
   } catch {
     return 0;
+  }
+}
+
+/**
+ * What an importer says about reading the site of `url` (`SiteInfo.notice`,
+ * what the site's terms say, for example), or null: shown where the person
+ * ticks what to add from it, since no step asks how the site is read unless
+ * they turned that question on. Reads nothing.
+ */
+export async function siteNoticeOf(importerId: string, url: string): Promise<string | null> {
+  try {
+    const importer = (await loadImporters()).find((one) => one.id === importerId);
+    const notice = importer ? siteInfoOf(importer, url).notice : undefined;
+    return notice === undefined || notice.trim() === '' ? null : notice;
+  } catch {
+    return null;
   }
 }
 
@@ -4165,9 +4546,13 @@ export async function continueQueue(importerId: string, key: string): Promise<vo
   await readChosen(importer, key, game.game, now, await followOf(importerId));
 }
 
-/** How far a go follows links for an importer's wikis, as the person last chose. */
+/**
+ * How far a go follows links for an importer's wikis, as the person last
+ * chose, else as the default settings of adding say.
+ */
 async function followOf(importerId: string): Promise<FollowLinks> {
-  return (await loadWikiNotes(importerId).catch(() => NO_WIKI_NOTES)).follow;
+  const chosen = (await loadWikiNotes(importerId).catch(() => NO_WIKI_NOTES)).follow;
+  return followFor(chosen, usedAdding().follow);
 }
 
 /** Reads pages of a game that keeps pages for later, as one go; those it did not read are kept. */
