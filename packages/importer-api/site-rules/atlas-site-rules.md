@@ -231,9 +231,10 @@ The licence block has exactly one of five forms. **Write the first form unless t
 - With `ask`, a part read by `rules` may add `"stated": "<selector>"`, the element in which a page states its licence. The Importer then offers that licence first.
 - `known` takes one of these names exactly: `CC BY-SA 4.0`, `CC BY-SA 3.0`, `CC BY-NC-SA 4.0`, `CC BY-NC-SA 3.0`, `CC BY 4.0`, `CC BY 3.0`, `CC BY-NC 4.0`, `CC0 1.0`.
 - Fill in takes `permission` (the words shown under each page, at most 200 characters) and, if known, `from`, `on` (a date), `address` (where the terms can be read) and `note`.
-- Every form may add `"credit"`, the name to credit under each page, when it is not the site's name.
+- Every form may add `"credit"`, the name to credit under each page, when it is not the site's name. It is shown as written, after "By the contributors of": write `the` before it where the name takes one (`"the Lantern Wiki"`, but `"Lantern Guides"`).
+- `known`, fill in and blank may add `"overridesPage": true`: the licence a page states is then never read, and the file's own answer counts for every page. Use it only for a site whose visible terms contradict the licence link in its pages' head, such as pages whose `<head>` holds a `<link rel="license">` to a Creative Commons deed while the footer every reader sees says the text is under the site's own terms: `{ "blank": true, "overridesPage": true }`. Never use it to keep a site's stated licence out because you prefer another, and quote in your report the owner's words and what the pages' footer says.
 - Fill in and blank mark the game as kept for personal use.
-- A licence a page states always wins. `known`, fill in and blank count for a page that states none, and only while the owner has not answered for the site on its screen: the owner's own answer wins over the file's, and the site's screen says when the answer comes from its rules file.
+- A licence a page states wins, unless the block has `"overridesPage": true`. `known`, fill in and blank count for a page that states none (or for every page, with `overridesPage`), and only while the owner has not answered for the site on its screen: the owner's own answer wins over the file's, and the site's screen says when the answer comes from its rules file.
 
 The licence is the owner's statement, not yours. If you write anything other than `ask`, quote in your report the owner's words that told you to.
 

@@ -282,12 +282,18 @@ const rulesPicturesSchema = z.strictObject({
 });
 
 const credit = text(120).optional();
+/** With a form that answers for the licence: the licence a page states is not read, the file's answer counts. */
+const overridesPage = z.literal(true).optional();
 
 /** The five forms of a licence block, by the field that names each. */
 const licenceForms = {
   ask: z.strictObject({ ask: z.literal(true), stated: selector.optional(), credit }),
   stated: z.strictObject({ ask: z.literal(false), credit }),
-  known: z.strictObject({ known: z.enum(KNOWN_LICENCE_NAMES as [string, ...string[]]), credit }),
+  known: z.strictObject({
+    known: z.enum(KNOWN_LICENCE_NAMES as [string, ...string[]]),
+    credit,
+    overridesPage,
+  }),
   permission: z.strictObject({
     permission: text(200),
     from: text(200).optional(),
@@ -295,8 +301,9 @@ const licenceForms = {
     address: termsAddress.optional(),
     note: text(1000).optional(),
     credit,
+    overridesPage,
   }),
-  blank: z.strictObject({ blank: z.literal(true), credit }),
+  blank: z.strictObject({ blank: z.literal(true), credit, overridesPage }),
 };
 
 /** A form of a licence block: `ask`, `stated` (`{ "ask": false }`), `known`, `permission` or `blank`. */
@@ -1694,6 +1701,18 @@ function licenceProblems(value: unknown, at: Path, inRulesPart: boolean): SiteRu
   const problems: SiteRulesProblem[] = [
     ...checkAgainst(licenceForms[form] as z.ZodType, value, at).problems,
   ];
+  // Only a form that answers for the licence can count over the licence a page states.
+  if ((form === 'ask' || form === 'stated') && Object.hasOwn(value as object, 'overridesPage')) {
+    const field = fieldPath([...at, 'overridesPage']);
+    return [
+      ...problems.filter((problem) => problem.field !== field),
+      {
+        field,
+        message:
+          'is only for known, permission or blank: with ask the licence a page states is the one read',
+      },
+    ];
+  }
   if (
     !inRulesPart &&
     form === 'ask' &&

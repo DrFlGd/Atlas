@@ -1688,6 +1688,23 @@ describe('the additions of the general reader', () => {
   it('takes the full-size picture from an attribute, which it then needs', () => {
     ok(file({ pictures: { full: 'attribute', fullAttribute: 'data-large' } }));
     ok(file({ pictures: { full: 'thumb' } }));
+    // A file's answer that counts over the licence a page states: only a form that answers.
+    ok(file({}, { licence: { blank: true, overridesPage: true } }));
+    ok(file({}, { licence: { known: 'CC BY-SA 4.0', overridesPage: true } }));
+    ok(file({ licence: { permission: 'Permission for personal use', overridesPage: true } }));
+    expect(problems(file({}, { licence: { ask: true, overridesPage: true } }))).toEqual([
+      {
+        field: 'site.licence.overridesPage',
+        message:
+          'is only for known, permission or blank: with ask the licence a page states is the one read',
+      },
+    ]);
+    expect(fields(file({}, { licence: { ask: false, overridesPage: true } }))).toEqual([
+      'site.licence.overridesPage',
+    ]);
+    expect(fields(file({}, { licence: { blank: true, overridesPage: false } }))).toEqual([
+      'site.licence.overridesPage',
+    ]);
     ok(file({ article: { content: '#text', joinPre: true } }));
     expect(fields(file({ article: { content: '#text', joinPre: 'yes' } }))).toEqual([
       'parts[0].article.joinPre',
