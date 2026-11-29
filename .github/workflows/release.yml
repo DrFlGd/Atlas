@@ -185,9 +185,9 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
-          ## New in 0.37.1
+          ## New in 0.37.2
 
-          - **A site's own search can lead to a game's guide** (Atlas Importer 0.37.1): where a site's search lists each game's own page, a site rules file can now say how the address of the game's guide is made from it. The Importer shows such an address as not checked.
+          - **A site's own search can lead to a game's guide** (Atlas Importer 0.37.2): where a site's search lists each game's own page, a site rules file can now say how the address of the game's guide is made from it. The Importer shows such an address as not checked.
           - Nothing changes in how this app shows a game.
 
           This version has passed the automatic checks only.
