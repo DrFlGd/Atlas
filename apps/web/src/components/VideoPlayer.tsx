@@ -1,5 +1,13 @@
 import { chapterAt, clockText } from '@atlas/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  captionKey,
+  captionName,
+  chooseCaptions,
+  loadCaptionChoice,
+  shownCaption,
+  useCaptionChoice,
+} from '../state/captionChoice';
 import type { ShownVideo } from '../state/guides';
 import { takeSeek, usePlayerTimes, useVideoSeek } from '../state/videoPlayer';
 import { UiIcon } from './icons';
@@ -7,8 +15,10 @@ import '../styles/videos.css';
 
 /**
  * The player of a page of a video guide: the video, a bar with its
- * chapters marked on it, play and pause, its chapters as a list to jump
- * to, and its credit with a way to its own page on the web. A video whose
+ * chapters marked on it, play and pause, its captions (CC, with a menu of
+ * their languages when it has several; see `captionChoice.ts`), its
+ * chapters as a list to jump to, and its credit with a way to its own
+ * page on the web. A video whose
  * file was not kept, or that this app cannot play, is a tile that opens
  * it on the web instead.
  */
@@ -31,12 +41,29 @@ function Player({ shown }: { shown: ShownVideo }) {
   const request = useVideoSeek((s) => s.request);
   const chapters = video.chapters ?? [];
   const current = chapterAt(chapters, time);
+  const captionChoice = useCaptionChoice();
+  const captionShown = shownCaption(shown.subtitles, captionChoice);
 
-  // A link to a moment of this video: start there.
+  useEffect(() => {
+    void loadCaptionChoice();
+  }, []);
+
+  // The captions chosen are shown, the others not.
+  useEffect(() => {
+    const tracks = ref.current?.textTracks;
+    if (!tracks) return;
+    for (let i = 0; i < tracks.length; i++) {
+      tracks[i]!.mode = i === captionShown ? 'showing' : 'disabled';
+    }
+  }, [captionShown, shown.subtitles]);
+
+  // A link to a moment of this video, or a search: start there. The time
+  // shown says where it starts at once, before the file says how long it is.
   useEffect(() => {
     const element = ref.current;
     const asked = takeSeek(video.id);
     if (!element || !asked) return;
+    setTime(asked.at);
     const go = () => {
       element.currentTime = asked.at;
       setTime(asked.at);
@@ -103,7 +130,7 @@ function Player({ shown }: { shown: ShownVideo }) {
               kind="subtitles"
               src={subtitle.url}
               srcLang={subtitle.language}
-              label={subtitle.label ?? subtitle.language}
+              label={captionName(subtitle)}
             />
           ))}
         </video>
@@ -149,6 +176,7 @@ function Player({ shown }: { shown: ShownVideo }) {
             </span>
           ) : null}
         </div>
+        {shown.subtitles.length > 0 ? <CaptionsButton shown={shown} index={captionShown} /> : null}
         <button
           type="button"
           className="touch-button video-full"
@@ -197,6 +225,108 @@ function Player({ shown }: { shown: ShownVideo }) {
       ) : null}
       <VideoCredit shown={shown} />
     </section>
+  );
+}
+
+/**
+ * CC: turns the video's captions on and off; with captions in several
+ * languages, a menu to choose them, or none.
+ */
+function CaptionsButton({ shown, index }: { shown: ShownVideo; index: number }) {
+  const tracks = shown.subtitles;
+  const [open, setOpen] = useState(false);
+  const menu = useId();
+  const root = useRef<HTMLSpanElement>(null);
+  const items = useRef<(HTMLButtonElement | null)[]>([]);
+  const several = tracks.length > 1;
+  useEffect(() => {
+    if (!open) return;
+    items.current[index + 1]?.focus();
+    const onDown = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+    };
+    // Focus the captions shown only when the menu opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const label = index >= 0 ? `Captions: ${captionName(tracks[index]!)}` : 'Captions: off';
+  const choices = [null, ...tracks];
+  return (
+    <span
+      ref={root}
+      className="video-captions"
+      onKeyDown={(event) => {
+        if (!open) return;
+        const at = items.current.findIndex((item) => item === document.activeElement);
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          setOpen(false);
+          root.current?.querySelector<HTMLButtonElement>('button')?.focus();
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const step = event.key === 'ArrowDown' ? 1 : choices.length - 1;
+          items.current[(Math.max(at, 0) + step) % choices.length]?.focus();
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="touch-button video-cc"
+        aria-label={label}
+        title={label}
+        data-testid="video-captions"
+        aria-pressed={several ? undefined : index >= 0}
+        aria-haspopup={several ? 'menu' : undefined}
+        aria-expanded={several ? open : undefined}
+        aria-controls={several && open ? menu : undefined}
+        data-on={index >= 0 ? 'true' : 'false'}
+        onClick={() => {
+          if (several) setOpen(!open);
+          else chooseCaptions(index < 0, captionKey(tracks[0]!));
+        }}
+      >
+        <UiIcon name="captions" size={18} />
+      </button>
+      {several && open ? (
+        <div
+          id={menu}
+          className="video-captions-menu"
+          role="menu"
+          aria-label="Captions"
+          data-testid="video-captions-menu"
+        >
+          {choices.map((track, n) => {
+            const checked = track === null ? index < 0 : n - 1 === index;
+            return (
+              <button
+                key={track ? track.url : 'off'}
+                ref={(button) => {
+                  items.current[n] = button;
+                }}
+                type="button"
+                role="menuitemradio"
+                aria-checked={checked}
+                className="video-captions-item"
+                data-testid="video-captions-choice"
+                onClick={() => {
+                  if (track) chooseCaptions(true, captionKey(track));
+                  else chooseCaptions(false);
+                  setOpen(false);
+                }}
+              >
+                <span className="video-captions-check" aria-hidden="true">
+                  {checked ? <UiIcon name="check" size={16} /> : null}
+                </span>
+                {track ? captionName(track) : 'Off'}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </span>
   );
 }
 

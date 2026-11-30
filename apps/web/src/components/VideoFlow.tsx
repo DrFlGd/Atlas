@@ -1,15 +1,24 @@
 import { useId } from 'react';
-import { VIDEO_QUALITY_LABELS, type VideoQuality } from '../state/addingDefaults';
+import {
+  VIDEO_CAPTIONS_LABELS,
+  VIDEO_QUALITY_LABELS,
+  type VideoCaptions,
+  type VideoQuality,
+} from '../state/addingDefaults';
 import { openLibraryGame } from '../state/libraryView';
 import { useAtlas } from '../state/store';
 import { lengthWords, sizeWords } from '../state/videoInfo';
 import {
+  captionLimits,
+  captionsFor,
   getVideoTools,
   goVideos,
   qualitiesFor,
   readAddress,
   rowWords,
+  setCaptionLanguages,
   setReadWith,
+  setVideoCaptions,
   setVideoQuality,
   stopVideos,
   tickAllVideos,
@@ -18,6 +27,7 @@ import {
   useVideoImport,
   type VideoRow,
 } from '../state/videoImport';
+import { CaptionLanguagesField } from './AddingChoices';
 import { VideoToolsList } from './VideoTools';
 import '../styles/videos.css';
 
@@ -25,8 +35,8 @@ import '../styles/videos.css';
  * The steps of adding a video guide, on the right of the Library (see
  * `state/videoImport.ts`): the video tools when they are not here yet, the
  * videos found at the address with a tick box and a size each, the quality
- * of this import and the game the guide is read with, then each video as
- * it downloads, and what was added.
+ * and the captions of this import and the game the guide is read with,
+ * then each video as it downloads, and what was added.
  */
 export function VideoFlow() {
   const step = useVideoImport((s) => s.step);
@@ -130,6 +140,7 @@ function VideosFound() {
             ))}
           </select>
         </div>
+        <CaptionsChoice choosing={choosing} />
         <p className="muted small" data-testid="videos-total">
           {ticked.length === 0
             ? 'Nothing is ticked.'
@@ -202,6 +213,58 @@ function VideosFound() {
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The captions kept in this import, and their languages: never more than the site's file allows. */
+function CaptionsChoice({ choosing }: { choosing: boolean }) {
+  const site = useVideoImport((s) => s.site);
+  const captions = useVideoImport((s) => s.captions);
+  const languages = useVideoImport((s) => s.captionLanguages);
+  const captionsId = useId();
+  const offered = captionsFor(site);
+  const allowed = site?.limits.subtitles ?? [];
+  const asked = site ? (captionLimits(site, captions, languages).subtitles ?? []) : [];
+  const note =
+    allowed.length === 0
+      ? 'The site’s file keeps no captions.'
+      : captions !== 'none' && asked.length === 0
+        ? `The site’s file keeps captions in ${allowed.join(', ')} only, so none of these languages is kept.`
+        : `The site’s file keeps captions in ${allowed.join(', ')}${site?.limits.autoSubtitles === true ? ', its automatic ones too' : ', the maker’s own only'}.`;
+  return (
+    <div className="video-captions-choice" data-testid="videos-captions-choice">
+      <div className="settings-grid">
+        <label htmlFor={captionsId}>Captions</label>
+        <select
+          id={captionsId}
+          className="select"
+          data-testid="videos-captions"
+          value={captions}
+          disabled={!choosing || offered.length < 2}
+          onChange={(event) => {
+            setVideoCaptions(event.target.value as VideoCaptions);
+          }}
+        >
+          {offered.map((one) => (
+            <option key={one} value={one}>
+              {VIDEO_CAPTIONS_LABELS[one]}
+            </option>
+          ))}
+        </select>
+        {captions !== 'none' ? (
+          <CaptionLanguagesField
+            label="Languages"
+            value={languages}
+            testId="videos-caption-languages"
+            disabled={!choosing}
+            onChange={setCaptionLanguages}
+          />
+        ) : null}
+      </div>
+      <p className="muted small" data-testid="videos-captions-note">
+        {note}
+      </p>
     </div>
   );
 }

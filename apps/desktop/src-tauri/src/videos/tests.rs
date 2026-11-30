@@ -97,6 +97,22 @@ fn downloads_a_video_with_its_details_into_a_folder_of_its_own() {
         got.files.subtitles,
         vec![("video.en.vtt".to_owned(), "en".to_owned())]
     );
+    // The site's automatic captions too, where the maker made none.
+    let auto = SiteLimits {
+        subtitles: vec!["en".to_owned(), "de".to_owned()],
+        auto_subtitles: true,
+        ..SiteLimits::default()
+    };
+    let both = videos
+        .download(&fake(), &auto, "https://clips.example/watch/both", &staging)
+        .unwrap();
+    assert_eq!(
+        both.files.subtitles,
+        vec![
+            ("video.de.vtt".to_owned(), "de".to_owned()),
+            ("video.en.vtt".to_owned(), "en".to_owned())
+        ]
+    );
     assert!(got.files.bytes > 0);
     assert!(got.info.unwrap().contains("Made-up Maker"));
     let asked = fs::read_to_string(&log).unwrap();
@@ -129,7 +145,14 @@ fn downloads_a_video_with_its_details_into_a_folder_of_its_own() {
         members.problem.map(|problem| problem.trouble),
         Some(Trouble::SignIn)
     );
-    super::discard(&staging, &[got.staged.clone(), "../outside".to_owned()]);
+    super::discard(
+        &staging,
+        &[
+            got.staged.clone(),
+            both.staged.clone(),
+            "../outside".to_owned(),
+        ],
+    );
     assert!(!staging.join(&got.staged).exists());
     std::env::remove_var("FAKE_YT_DLP_LOG");
     let _ = fs::remove_dir_all(&staging);

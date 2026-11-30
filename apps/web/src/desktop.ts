@@ -1678,7 +1678,10 @@ export interface VideoLimits {
   rateKilobytes?: number;
   maxBytes?: number;
   thumbnail?: boolean;
+  /** The languages of the captions kept; none for none. */
   subtitles?: string[];
+  /** The site's automatic captions of those languages too, where the maker made none. */
+  autoSubtitles?: boolean;
 }
 
 /** What one video's download left, waiting for its guide to be saved. */
