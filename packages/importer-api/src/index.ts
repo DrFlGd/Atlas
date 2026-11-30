@@ -82,6 +82,7 @@ export * from './siteRules';
 export * from './siteTrial';
 export * from './sites';
 export * from './styles';
+export * from './wikiLook';
 
 /**
  * Writing the layout forms of a page's Markdown (blocks side by side, a
@@ -281,6 +282,19 @@ export interface ImportContext {
    * when this is true.
    */
   keepsPageWidth?: boolean;
+  /**
+   * Optional: true when the app keeps a wiki's own look, the pack's
+   * `look.json` (see `wikiLook.ts` in `@atlas/schema` and in this package):
+   * `look` of {@link PackData}. An app that does not say so refuses a pack
+   * that has it, as any field it does not know, so an importer writes it
+   * only when this is true, and only for a site whose rules file turns it
+   * on (`look.keep`). The app then fetches the files the look lists
+   * (`remote`) after the pack is saved, as it fetches pages: the site's
+   * rules file, its `robots.txt`, the pause and the app's own name, from
+   * the wiki's own host or the hosts its importer names only, and never
+   * for pages read as the person browsed.
+   */
+  keepsWikiLook?: boolean;
   /**
    * Optional: true when the app keeps the manifest's `siteWidth`, the width
    * of the site's own pages in CSS pixels (measured on the pages laid out

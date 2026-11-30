@@ -24,7 +24,7 @@ use std::{
 
 use atlas_pack::{
     is_video_file_name, MAX_GUIDEBOOK_TEXT_BYTES, MAX_SUBTITLE_BYTES, MAX_VIDEO_BYTES,
-    VERSION_WITH_VIDEOS, VIDEOS_FILE,
+    VERSION_WITH_LOOK, VERSION_WITH_VIDEOS, VIDEOS_FILE,
 };
 use serde_json::Value;
 use zip::ZipArchive;
@@ -224,7 +224,8 @@ pub(crate) fn import_with_record(
         | Kind::Scene
         | Kind::Guidebook
         | Kind::GuidebookText
-        | Kind::Video => 0,
+        | Kind::Video
+        | Kind::Look => 0,
         Kind::Status(_) => 1,
         Kind::PackFile | Kind::Mine(_) | Kind::MinePicture | Kind::Preview => 2,
     };
@@ -461,6 +462,9 @@ pub(crate) enum Kind {
     /// A video's file or its subtitles, as `videos.json` names them
     /// (`videos/…`, version 12).
     Video,
+    /// A picture or font of the wiki's own look, as `look.json` names it
+    /// (`look/…`, version 13).
+    Look,
 }
 
 struct Checked {
@@ -555,6 +559,9 @@ pub(crate) struct Rules {
     /// The files of the videos `videos.json` names, and their subtitles,
     /// the only ones it may hold, and only from the version that has them.
     videos: HashSet<String>,
+    /// The pictures and fonts `look.json` names, the only ones of its look
+    /// it may hold, and only from the version that has them.
+    looks: HashSet<String>,
     /// The manifest says the game was made in the app (`madeInApp`).
     pub(crate) made_in_app: bool,
 }
@@ -631,6 +638,19 @@ impl Rules {
         } else {
             HashSet::new()
         };
+        // The files of the wiki's own look, likewise.
+        let looks =
+            if header.version >= VERSION_WITH_LOOK && entries.has(crate::wikilook::LOOK_FILE) {
+                let text = text_of(entries, crate::wikilook::LOOK_FILE)?;
+                crate::wikilook::named_look_files(&text).ok_or_else(|| {
+                    refuse(format!(
+                        "The {} in this pack file is not a wiki's look.",
+                        crate::wikilook::LOOK_FILE
+                    ))
+                })?
+            } else {
+                HashSet::new()
+            };
         // The small pictures of the maps the header lists, the only ones it
         // may hold, and only from the version that has them.
         let previews: HashSet<String> = if header.version >= VERSION_WITH_PREVIEWS {
@@ -679,6 +699,7 @@ impl Rules {
             previews,
             guidebooks,
             videos,
+            looks,
             made_in_app,
         })
     }
@@ -821,6 +842,12 @@ pub(crate) fn check_entry(
             {
                 return Err(too_large());
             }
+        }
+        Kind::Look => {
+            if size > crate::wikilook::MAX_LOOK_FILE_BYTES {
+                return Err(too_large());
+            }
+            tally.bytes = tally.bytes.saturating_add(size);
         }
         Kind::Video => {
             // Stored, so a player reads any part of it.
@@ -978,6 +1005,15 @@ fn check_entries<R: Read + io::Seek>(
             | Kind::Guidebook
             | Kind::GuidebookText
             | Kind::Video => {}
+            Kind::Look => {
+                // A picture of a look is a PNG and a font starts as its type does; nothing else is taken.
+                let data = read_entry(archive, index, &name, crate::wikilook::MAX_LOOK_FILE_BYTES)?;
+                if !crate::wikilook::is_look_bytes(&name, &data) {
+                    return Err(refuse(format!(
+                        "{shown} in this pack file is not the file of a wiki's look it says it is."
+                    )));
+                }
+            }
         }
         let json = match kind {
             Kind::PackFile | Kind::Status(_) => {
@@ -1035,6 +1071,7 @@ fn classify(name: &str, rules: &Rules) -> Option<Kind> {
         previews,
         guidebooks,
         videos,
+        looks,
         ..
     } = rules;
     // A plain relative path: no `..`, nothing absolute, no drive letter, no
@@ -1065,6 +1102,9 @@ fn classify(name: &str, rules: &Rules) -> Option<Kind> {
     }
     if videos.contains(name) {
         return Some(Kind::Video);
+    }
+    if looks.contains(name) {
+        return Some(Kind::Look);
     }
     if let Some(size) = guidebooks.get(name) {
         return Some(if size.is_some() {

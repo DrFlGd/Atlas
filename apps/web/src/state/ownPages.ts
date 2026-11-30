@@ -16,6 +16,7 @@ import {
   shownPageWidth,
   writeOwnPagesFile,
   type OwnPages,
+  type LookChoice,
   type PageWidth,
   type PagesLayout,
   type Picture,
@@ -504,6 +505,9 @@ export function mergeOwnPages(here: OwnPages, incoming: OwnPages): OwnPages {
   // Whether the pages are read in order, when the file says.
   const pagesInOrder = incoming.pagesInOrder ?? here.pagesInOrder;
   if (pagesInOrder !== undefined) merged.pagesInOrder = pagesInOrder;
+  // The look the file's pages were shown in, when it says one.
+  const look = incoming.look ?? here.look;
+  if (look) merged.look = look;
   return merged;
 }
 
@@ -540,6 +544,32 @@ export function pageWidthOf(
  */
 export function choosePageWidth(width: PageWidth): boolean {
   return changeOwnPages((own) => (own.pageWidth === width ? own : { ...own, pageWidth: width }));
+}
+
+/**
+ * Whether a game's guide pages are shown in the wiki's own look (`wiki`)
+ * or the app's (`atlas`): the person's own choice, kept with their own
+ * pages; else the pack's look's, as the site's rules file gave it; else
+ * the wiki's. `offered` is false for a pack without a look, which always
+ * shows the app's.
+ */
+export function lookOf(
+  game: LoadedGame,
+  state: OwnPagesState = get(),
+): { look: LookChoice; chosen: boolean; site: LookChoice; offered: boolean } {
+  const pack = game.pack.data.look;
+  const site: LookChoice = pack?.shown ?? 'wiki';
+  const own = ownPagesOf(game.pack.manifest.gameId, state).look;
+  if (!pack) return { look: 'atlas', chosen: false, site, offered: false };
+  return { look: own ?? site, chosen: own !== undefined, site, offered: true };
+}
+
+/**
+ * Shows the game's pages in the wiki's look or the app's, kept with the
+ * person's own pages; false when the own pages cannot be changed here.
+ */
+export function chooseLook(look: LookChoice): boolean {
+  return changeOwnPages((own) => (own.look === look ? own : { ...own, look }));
 }
 
 /**

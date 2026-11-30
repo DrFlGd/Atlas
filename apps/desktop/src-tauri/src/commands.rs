@@ -1746,6 +1746,53 @@ pub async fn library_keep_styles(
     .await
 }
 
+/// What a game keeps of its wiki's own look (see `wikilook.rs`): whether
+/// it has one, and its pictures and fonts here; nothing for a game without
+/// one.
+#[tauri::command]
+pub async fn library_look(
+    library: LibraryState<'_>,
+    pack_id: String,
+) -> Result<crate::wikilook::LookHere, String> {
+    let library = Arc::clone(&library);
+    blocking(move || {
+        Ok(library
+            .pack_folder(&pack_id)
+            .map(|dir| crate::wikilook::look_here(&dir))
+            .unwrap_or_default())
+    })
+    .await
+}
+
+/// Fetches one picture or font file of a game's wiki's own look as the app
+/// (see `wikilook.rs`) and keeps it in the game's `look/` folder when it is
+/// what its name says, within `most` bytes. The web app asks for it as it
+/// asks for pages (see `lookFiles.ts`).
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn import_fetch_look_file<R: Runtime>(
+    window: WebviewWindow<R>,
+    library: LibraryState<'_>,
+    pack_id: String,
+    url: String,
+    file: String,
+    most: u64,
+) -> Result<crate::wikilook::LookFetched, String> {
+    if window.label() != crate::MAIN_WINDOW {
+        return Err("Only the app's own window can read pages.".to_owned());
+    }
+    library.check_changeable(&pack_id)?;
+    let Some(dir) = library.pack_folder(&pack_id) else {
+        return Err("The game is not in the Library.".to_owned());
+    };
+    crate::keep::reading();
+    let fetched = crate::wikilook::fetch(&url, &dir, &file, most).await;
+    if matches!(&fetched, Ok(answer) if answer.kept.is_some()) {
+        crate::keep::changed(&pack_id);
+    }
+    fetched
+}
+
 // ---------------------------------------------------------------------------
 // Pack files
 
@@ -1910,7 +1957,10 @@ fn progress_file_beside(pack_file: &std::path::Path) -> PathBuf {
 /// the file are made smaller as they are written (see
 /// `packfile::smaller`); the files on this computer stay as they are.
 /// With `include_videos` ("Include videos"), the files of the game's videos
-/// go in too; without it the file lists them without their files.
+/// go in too; without it the file lists them without their files. With
+/// `include_look` ("Include the wiki's own look"), the game's `look.json`
+/// and the pictures and fonts of its look go in too; without it, nothing of
+/// the look.
 /// `None` when the person closes the
 /// dialog. `packfile_progress` reports how far it is and `packfile_cancel`
 /// stops it.
@@ -1930,6 +1980,7 @@ pub async fn packfile_export<R: Runtime>(
     include_type_pictures: Option<bool>,
     smaller_pictures: Option<bool>,
     include_videos: Option<bool>,
+    include_look: Option<bool>,
 ) -> Result<Option<PackFileExported>, String> {
     desktop_only()?;
     listed(&library, &id)?;
@@ -1985,6 +2036,7 @@ pub async fn packfile_export<R: Runtime>(
             include_type_pictures.unwrap_or(false),
             smaller_pictures.unwrap_or(false),
             include_videos.unwrap_or(false),
+            include_look.unwrap_or(false),
             &mut |done| turn.update(done),
             &|| turn.cancelled(),
         );

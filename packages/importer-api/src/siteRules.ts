@@ -48,6 +48,8 @@ import {
   MAP_LINK_ID_MARK,
   MAP_LINK_QUERY_PATTERN,
   MAX_SITE_WIDTH,
+  LOOK_CHOICES,
+  LOOK_FONT_NAME,
   MIN_SITE_WIDTH,
   PAGE_WIDTHS,
   ROUTE_TYPES,
@@ -442,6 +444,73 @@ function layoutProblems(layout: SiteLayout | undefined, at: Path): SiteRulesProb
 }
 
 // ---------------------------------------------------------------------------
+// The look of a wiki's or a guide's pages
+
+/** The most font names a list of the look section holds. */
+export const MAX_LOOK_FONT_NAMES = 6;
+
+const lookColour = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/u, 'must be # and six hexadecimal digits, such as #1f2a44');
+const lookFonts = z
+  .array(
+    z
+      .string()
+      .regex(
+        LOOK_FONT_NAME,
+        'must be the name of a font: letters, digits, spaces, dots, dashes and underscores',
+      ),
+  )
+  .min(1)
+  .max(MAX_LOOK_FONT_NAMES);
+
+/**
+ * The `look` section of a wiki or guide part, and of a reader's defaults:
+ * whether an importer keeps the site's own look for the person's own use
+ * (see `wikiLook.ts` in `@atlas/schema`). Off unless `keep` is true. With
+ * it: `shown`, whether the pages are shown in the site's look (`wiki`, the
+ * default) or the app's (`atlas`) until the person chooses; `content`, the
+ * element of a page whose look is the page's own (its background, words
+ * and font), when it is not the article itself; `leaveOut`, parts of a
+ * page whose look is not read (advertising, the site's own bars), besides
+ * those any page's advertising is known by; and `colours` and `fonts`,
+ * which win over those read.
+ */
+const lookSchema = z.strictObject({
+  keep: z.boolean().optional(),
+  shown: z.enum(LOOK_CHOICES).optional(),
+  content: selector.optional(),
+  leaveOut: layoutSelectors(MAX_LAYOUT_LEAVE_OUT).optional(),
+  colours: z
+    .strictObject({
+      page: lookColour.optional(),
+      text: lookColour.optional(),
+      links: lookColour.optional(),
+      headings: lookColour.optional(),
+    })
+    .optional(),
+  fonts: z
+    .strictObject({
+      text: lookFonts.optional(),
+      headings: lookFonts.optional(),
+    })
+    .optional(),
+});
+
+export type SiteLook = z.infer<typeof lookSchema>;
+
+/** The problems of a look section that its fields' forms alone do not show. */
+function lookProblems(look: SiteLook | undefined, at: Path): SiteRulesProblem[] {
+  if (!look || look.keep === true) return [];
+  return (['shown', 'content', 'leaveOut', 'colours', 'fonts'] as const)
+    .filter((key) => look[key] !== undefined)
+    .map((key) => ({
+      field: fieldPath([...at, key]),
+      message: 'is used only with "keep": true, which keeps the site\'s own look',
+    }));
+}
+
+// ---------------------------------------------------------------------------
 // The menu (contents) of a wiki
 
 /**
@@ -575,6 +644,7 @@ function builtInPartSchema<L extends z.ZodType>(licence: L) {
     pictures: pictureHostsSchema.optional(),
     options: z.record(z.string(), z.unknown()).optional(),
     layout: layoutSchema.optional(),
+    look: lookSchema.optional(),
     menu: menuSchema.optional(),
     pagesInOrder: z.boolean().optional(),
     mapLinks: mapLinkRulesSchema.optional(),
@@ -650,6 +720,7 @@ function rulesWikiPartSchema<L extends z.ZodType>(licence: L) {
     contents: contentsSchema,
     article: articleSchema,
     layout: layoutSchema.optional(),
+    look: lookSchema.optional(),
     menu: menuSchema.optional(),
     pagesInOrder: z.boolean().optional(),
     mapLinks: mapLinkRulesSchema.optional(),
@@ -665,6 +736,7 @@ function rulesGuidePartSchema<L extends z.ZodType>(licence: L) {
     article: articleSchema,
     order: orderSchema,
     layout: layoutSchema.optional(),
+    look: lookSchema.optional(),
     menu: menuSchema.optional(),
     pagesInOrder: z.boolean().optional(),
     mapLinks: mapLinkRulesSchema.optional(),
@@ -1221,6 +1293,7 @@ function videoPartSchema<L extends z.ZodType>(licence: L) {
     reading: notForVideos,
     pictures: notForVideos,
     layout: notForVideos,
+    look: notForVideos,
     menu: notForVideos,
   });
 }
@@ -1416,6 +1489,7 @@ function readerDefaultsFileSchemaWith<L extends z.ZodType>(licence: L) {
       pictures: pictureHostsSchema.optional(),
       licence: licence.optional(),
       layout: layoutSchema.optional(),
+      look: lookSchema.optional(),
       menu: menuSchema.optional(),
       pagesInOrder: z.boolean().optional(),
     }),
@@ -1640,6 +1714,7 @@ const FIELDS_ELSEWHERE: Record<string, string> = {
   options: 'a part with a built-in reader',
   pack: 'a part with a built-in reader',
   layout: 'a wiki or guide part',
+  look: 'a wiki or guide part',
   menu: 'a wiki or guide part',
   pagesInOrder: 'a wiki or guide part',
   mapLinks: 'a wiki or guide part',
@@ -2792,10 +2867,14 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     }
     if (part.type !== 'map') {
       problems.push(...layoutProblems(part.layout, [...at, 'layout']));
+      problems.push(...lookProblems('look' in part ? part.look : undefined, [...at, 'look']));
       problems.push(...menuProblems('menu' in part ? part.menu : undefined, [...at, 'menu']));
     } else {
       if (!readByRules(part) && part.layout !== undefined) {
         add([...at, 'layout'], 'is only for a wiki or guide part');
+      }
+      if ('look' in part && part.look !== undefined) {
+        add([...at, 'look'], 'is only for a wiki or guide part');
       }
       if ('menu' in part && part.menu !== undefined) {
         add([...at, 'menu'], 'is only for a wiki or guide part');
@@ -2935,6 +3014,7 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
     if (!full.value) return fail(full.problems);
     const whole = [
       ...layoutProblems(full.value.readerDefaults.layout, ['readerDefaults', 'layout']),
+      ...lookProblems(full.value.readerDefaults.look, ['readerDefaults', 'look']),
       ...menuProblems(full.value.readerDefaults.menu, ['readerDefaults', 'menu']),
       ...findProblems(full.value.find, full.value),
     ];

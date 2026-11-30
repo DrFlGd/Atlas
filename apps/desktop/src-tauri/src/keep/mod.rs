@@ -1789,6 +1789,7 @@ impl GameFacts {
             type_pictures: false,
             smaller_pictures: false,
             videos: false,
+            look: false,
             group: None,
         })?;
         if crate::packfile::refusal(&analysis).is_some() {

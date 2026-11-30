@@ -44,6 +44,7 @@ import {
   packKind,
   photosHint,
   iconsHint,
+  lookHint,
   photosLabel,
   PICTURES_IN_FILE_LABELS,
   picturesInFileText,
@@ -308,6 +309,9 @@ function ExportView({
   const iconsId = useId();
   const [withVideos, setWithVideos] = useState(false);
   const videosId = useId();
+  // The wiki's own look: off until asked for, as the map's icons are.
+  const [withLook, setWithLook] = useState(false);
+  const lookId = useId();
   // Full size until asked otherwise: the file is then as large as the pictures here.
   const [picturesInFile, setPicturesInFile] = useState<PicturesInFile>('full');
   const sizeName = useId();
@@ -359,6 +363,7 @@ function ExportView({
   const ownUse = options?.ownUsePictures ?? 0;
   const icons = options?.typePictures ?? 0;
   const videos = options?.videos ?? 0;
+  const lookFiles = options?.lookFiles ?? 0;
   // The pictures the file would carry, and their bytes at full size.
   const carried = (options?.pictures ?? 0) + (withPhotos ? ownUse : 0) + (withIcons ? icons : 0);
   const carriedBytes =
@@ -382,6 +387,7 @@ function ExportView({
       sizeOffered && carried > 0 && picturesInFile === 'smaller',
       withIcons && icons > 0,
       withVideos && videos > 0,
+      withLook && lookFiles > 0,
     )
       .then(setResult, (reason: unknown) => {
         setError(errorText(reason));
@@ -434,6 +440,29 @@ function ExportView({
           <span id={`${iconsId}-name`}>Include this map’s icons</span>
           <span id={`${iconsId}-hint`} className="muted small pack-file-hint">
             {iconsHint(icons, formatBytes(options.typePictureBytes ?? 0))}
+          </span>
+        </span>
+      </label>
+    ) : null;
+  // The wiki's own look stays out of a file unless the person ticks it: it is for their own use.
+  const lookBox =
+    options && kind && lookFiles > 0 ? (
+      <label className="checkbox-row pack-file-check">
+        <input
+          type="checkbox"
+          data-testid="export-with-look"
+          aria-labelledby={`${lookId}-name`}
+          aria-describedby={`${lookId}-hint`}
+          checked={withLook}
+          disabled={running}
+          onChange={(event) => {
+            setWithLook(event.target.checked);
+          }}
+        />
+        <span>
+          <span id={`${lookId}-name`}>Include the wiki’s own look</span>
+          <span id={`${lookId}-hint`} className="muted small pack-file-hint">
+            {lookHint(Math.max(0, lookFiles - 1), formatBytes(options.lookBytes ?? 0))}
           </span>
         </span>
       </label>
@@ -592,6 +621,7 @@ function ExportView({
           </label>
           {pages ? null : photosBox}
           {iconsBox}
+          {lookBox}
           {videosBox}
           {sizeOffered ? (
             <fieldset

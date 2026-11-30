@@ -66,6 +66,29 @@
  *   frame always {@link LAYOUT_FRAME_WIDTH}, in a reader's window as wide as
  *   that window then was.
  *
+ * The look of a page (a step of its own, {@link LAYOUT_LOOK_SCRIPT}, that
+ * a caller runs after the measuring step on the same copy, only when it
+ * wants them; see `wikiLook.ts`): what the browser made of the look of the
+ * article, for an importer that keeps a wiki's own look.
+ *
+ * - `data-atlas-styles` on the copy of the article: a JSON object
+ *   ({@link LayoutStylesNote}) with `page`, the look of the page around the
+ *   article (its text colour and font, the colour behind it and the
+ *   picture of the nearest element around it with one), `s`, the page's
+ *   table of looks, each look once, and `fonts`, the font files the
+ *   page's own sheets name for the families those looks use (`@font-face`,
+ *   as far as the page can read its sheets).
+ * - `data-atlas-style="3"` on an element whose look is noted: its number
+ *   in that table. Noted are the article, headings, tables (with the
+ *   first heading cell and the first cell of each), quotes, lists and
+ *   their first items, code, every element framed or laid out other than
+ *   one under another, and the first few links.
+ *
+ * Each look holds computed values as the browser gives them (colours as
+ * `rgb()`, lengths in pixels, pictures as `url()`), only of a closed list
+ * of properties: they are notes, never style. An importer turns them into
+ * the checked values of a wiki's look; nothing of them is applied as CSS.
+ *
  * An app or importer without notes reads a page as before, and one that
  * does not know them sees attributes it does not use. `faint` and the
  * window's width came after the version 1 notes, without a new version: a
@@ -90,6 +113,8 @@ export const LAYOUT_NOTE_ATTRIBUTES = {
   flow: 'data-atlas-flow',
   look: 'data-atlas-look',
   window: 'data-atlas-window',
+  style: 'data-atlas-style',
+  styles: 'data-atlas-styles',
 } as const;
 
 /** An element's box, relative to the article's top left, in CSS pixels. */
@@ -244,6 +269,179 @@ export function layoutNoteAttributes(note: LayoutNote): Record<string, string> {
   return out;
 }
 
+/**
+ * One look in a page's table of looks (`data-atlas-styles`), each value as
+ * the browser computed it, absent where it says nothing: `c` colour, `bg`
+ * background colour, `bi` its pictures (`br` repeat, `bp` position, `bs`
+ * size), `ff` font family, `fs` size, `fw` weight, `fi` style, `lh` line
+ * height, `ls` letter spacing, `tt` text transform, `ta` text alignment,
+ * `td` text decoration, `p` padding (four), `m` margin (top and bottom),
+ * `bw`, `bst` and `bc` border widths, styles and colours (four each, the
+ * colours split by `|`), `r` radii (four), `sh` shadow, `li` and `lt` a
+ * list's picture and type, and `i` the picture before it (`::before`),
+ * with its width and height.
+ */
+export interface LayoutStyle {
+  c?: string;
+  bg?: string;
+  bi?: string;
+  br?: string;
+  bp?: string;
+  bs?: string;
+  ff?: string;
+  fs?: string;
+  fw?: string;
+  fi?: string;
+  lh?: string;
+  ls?: string;
+  tt?: string;
+  ta?: string;
+  td?: string;
+  p?: string;
+  m?: string;
+  bw?: string;
+  bst?: string;
+  bc?: string;
+  r?: string;
+  sh?: string;
+  li?: string;
+  lt?: string;
+  i?: { bi?: string; w?: string; h?: string; bs?: string };
+}
+
+/** A font file a page's sheets name: its family, weight, style and characters, and its sources in order. */
+export interface LayoutFont {
+  family: string;
+  weight?: string;
+  style?: string;
+  /** The characters the file is for (`unicode-range`), as the sheet says: a site's fonts are often split so. */
+  range?: string;
+  src: { url: string; format?: string }[];
+}
+
+/** What `data-atlas-styles` holds (see the top of this file). */
+export interface LayoutStylesNote {
+  version: number;
+  page: LayoutStyle;
+  styles: LayoutStyle[];
+  fonts: LayoutFont[];
+}
+
+const STYLE_KEYS = [
+  'c',
+  'bg',
+  'bi',
+  'br',
+  'bp',
+  'bs',
+  'ff',
+  'fs',
+  'fw',
+  'fi',
+  'lh',
+  'ls',
+  'tt',
+  'ta',
+  'td',
+  'p',
+  'm',
+  'bw',
+  'bst',
+  'bc',
+  'r',
+  'sh',
+  'li',
+  'lt',
+] as const;
+
+/** A look of the table as read: only its known keys, each a string of at most 800 characters. */
+function layoutStyleOf(value: unknown): LayoutStyle {
+  const out: LayoutStyle = {};
+  if (typeof value !== 'object' || value === null) return out;
+  const raw = value as Record<string, unknown>;
+  for (const key of STYLE_KEYS) {
+    const entry = raw[key];
+    if (typeof entry === 'string' && entry.length <= 800) out[key] = entry;
+  }
+  const icon = raw.i;
+  if (typeof icon === 'object' && icon !== null) {
+    const given = icon as Record<string, unknown>;
+    const i: NonNullable<LayoutStyle['i']> = {};
+    for (const key of ['bi', 'w', 'h', 'bs'] as const) {
+      const entry = given[key];
+      if (typeof entry === 'string' && entry.length <= 800) i[key] = entry;
+    }
+    if (i.bi) out.i = i;
+  }
+  return out;
+}
+
+/** The most looks one page's table holds. */
+export const MAX_PAGE_LOOKS = 400;
+
+/**
+ * What a page's `data-atlas-styles` says, read: null for none, or one not
+ * in its form. Every entry is read on its own; one not in its form is an
+ * empty look. Never throws.
+ */
+export function readLayoutStyles(value: string | undefined): LayoutStylesNote | null {
+  if (!value || value.length > 400_000) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const raw = parsed as Record<string, unknown>;
+  // Notes of a later form are not read: the page is then without its look.
+  if (raw.v !== 1 || !Array.isArray(raw.s)) return null;
+  const fonts: LayoutFont[] = [];
+  for (const entry of Array.isArray(raw.fonts) ? (raw.fonts as unknown[]) : []) {
+    if (fonts.length >= 40 || typeof entry !== 'object' || entry === null) continue;
+    const font = entry as Record<string, unknown>;
+    if (typeof font.family !== 'string' || font.family.length > 200) continue;
+    const src = (Array.isArray(font.src) ? (font.src as unknown[]) : []).flatMap((item) => {
+      const given = item as { url?: unknown; format?: unknown } | null;
+      if (typeof given?.url !== 'string' || given.url.length > 2048) return [];
+      return [
+        {
+          url: given.url,
+          ...(typeof given.format === 'string' && given.format
+            ? { format: given.format.slice(0, 40) }
+            : {}),
+        },
+      ];
+    });
+    if (src.length === 0) continue;
+    fonts.push({
+      family: font.family,
+      ...(typeof font.weight === 'string' && font.weight
+        ? { weight: font.weight.slice(0, 40) }
+        : {}),
+      ...(typeof font.style === 'string' && font.style ? { style: font.style.slice(0, 40) } : {}),
+      ...(typeof font.range === 'string' && font.range && font.range.length <= 2000
+        ? { range: font.range }
+        : {}),
+      src: src.slice(0, 8),
+    });
+  }
+  return {
+    version: raw.v,
+    page: layoutStyleOf(raw.page),
+    styles: (raw.s as unknown[]).slice(0, MAX_PAGE_LOOKS).map(layoutStyleOf),
+    fonts,
+  };
+}
+
+/** An element's number in its page's table of looks (`data-atlas-style`); null for none. */
+export function readLayoutStyleIndex(value: string | undefined): number | null {
+  const match = /^(\d{1,3})$/u.exec(value?.trim() ?? '');
+  if (!match) return null;
+  const index = Number(match[1]);
+  return index < MAX_PAGE_LOOKS ? index : null;
+}
+
 /** The narrowest and the widest window a page's notes say it was laid out in, in CSS pixels. */
 const WINDOW = /^(\d{3,5})$/u;
 
@@ -289,7 +487,7 @@ export interface LayoutNotesLimits {
  * first. It never throws.
  */
 export const LAYOUT_NOTES_SCRIPT = String.raw`(article, given, limits) => {
-  const NAMES = ['data-atlas-layout', 'data-atlas-box', 'data-atlas-hidden', 'data-atlas-flow', 'data-atlas-look', 'data-atlas-window'];
+  const NAMES = ['data-atlas-layout', 'data-atlas-box', 'data-atlas-hidden', 'data-atlas-flow', 'data-atlas-look', 'data-atlas-window', 'data-atlas-style', 'data-atlas-styles'];
   const clear = (root) => {
     for (const el of [root, ...Array.from(root.querySelectorAll(NAMES.map((name) => '[' + name + ']').join(',')))]) {
       for (const name of NAMES) el.removeAttribute(name);
@@ -565,6 +763,229 @@ export const LAYOUT_NOTES_SCRIPT = String.raw`(article, given, limits) => {
   return copy;
 }`;
 
+/**
+ * The look step, as plain JavaScript text (the source of a function), run
+ * after {@link LAYOUT_NOTES_SCRIPT} on the same copy, only by a caller that
+ * wants the page's look: `(<LAYOUT_LOOK_SCRIPT>)(article, copy, limits?)`.
+ *
+ * `copy` is the copy the measuring step returned, with its notes; the step
+ * reads them (hidden parts are passed over, framed and laid out ones are
+ * noted) and matches the article's elements to the copy's one for one, as
+ * the measuring step does. It writes `data-atlas-styles` and
+ * `data-atlas-style` (see "The look of a page" at the top of this file)
+ * and returns the copy; a copy without the measuring step's mark, or any
+ * error, leaves it as it was. Like the measuring step it reads only
+ * computed style (of the elements, their `::before`, and the `@font-face`
+ * rules of the sheets the page can read), changes nothing in the page,
+ * makes no requests and stores nothing. Bounded by `limits` as that step
+ * is. It never throws.
+ */
+export const LAYOUT_LOOK_SCRIPT = String.raw`(article, copy, limits) => {
+  try {
+    if (!copy || !/^1 /.test(String(copy.getAttribute('data-atlas-layout') || ''))) return copy;
+    for (const el of [copy, ...Array.from(copy.querySelectorAll('[data-atlas-style], [data-atlas-styles]'))]) {
+      el.removeAttribute('data-atlas-style');
+      el.removeAttribute('data-atlas-styles');
+    }
+    const doc = article.ownerDocument;
+    const view = doc && doc.defaultView;
+    if (!view) return copy;
+    const clock = view.performance && typeof view.performance.now === 'function' ? () => view.performance.now() : () => Date.now();
+    const most = Math.min(${MAX_LAYOUT_NOTES}, Math.max(1, Math.floor(Number(limits && limits.elements) || ${MAX_LAYOUT_NOTES})));
+    const budget = Math.min(${LAYOUT_NOTES_MS}, Math.max(1, Number(limits && limits.ms) || ${LAYOUT_NOTES_MS}));
+    const started = clock();
+    const SKIP = /^(?:script|style|template|noscript|link|meta|br|wbr|head|title)$/;
+    const LEAF = /^(?:svg|math|canvas|iframe|frame|object|embed|video|audio|img|picture|select|textarea|input|button)$/;
+    const BLOCK = /^(?:h[1-6]|table|caption|blockquote|pre|ul|ol|dl)$/;
+    const alpha = (colour) => {
+      const parts = /^rgba?\(([^)]*)\)$/.exec(String(colour || '').trim());
+      if (!parts) return String(colour || '') === 'transparent' ? 0 : 1;
+      const values = parts[1].split(/[\s,\/]+/).filter(Boolean);
+      return values.length < 4 ? 1 : /%$/.test(values[3]) ? parseFloat(values[3]) / 100 : parseFloat(values[3]);
+    };
+    const backdrop = (el) => {
+      for (let at = el; at && at.nodeType === 1; at = at.parentElement) {
+        const colour = view.getComputedStyle(at).backgroundColor;
+        if (alpha(colour) > 0.05) return colour;
+      }
+      return 'rgb(255, 255, 255)';
+    };
+    const table = [];
+    const index = new Map();
+    const marks = [];
+    let links = 0;
+    const firsts = new Map();
+    const record = (el, style, lists) => {
+      const out = {};
+      const put = (key, value) => {
+        if (value !== undefined && value !== null && String(value) !== '') out[key] = String(value).slice(0, 800);
+      };
+      put('c', style.color);
+      if (alpha(style.backgroundColor) > 0.02) put('bg', style.backgroundColor);
+      if (style.backgroundImage && style.backgroundImage !== 'none') {
+        put('bi', style.backgroundImage);
+        put('br', style.backgroundRepeat);
+        put('bp', style.backgroundPosition);
+        put('bs', style.backgroundSize);
+      }
+      put('ff', style.fontFamily);
+      put('fs', style.fontSize);
+      put('fw', style.fontWeight);
+      if (style.fontStyle && style.fontStyle !== 'normal') put('fi', style.fontStyle);
+      put('lh', style.lineHeight);
+      if (style.letterSpacing && style.letterSpacing !== 'normal') put('ls', style.letterSpacing);
+      if (style.textTransform && style.textTransform !== 'none') put('tt', style.textTransform);
+      put('ta', style.textAlign);
+      put('td', style.textDecorationLine);
+      put('p', [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].join(' '));
+      put('m', [style.marginTop, style.marginBottom].join(' '));
+      const sides = ['Top', 'Right', 'Bottom', 'Left'];
+      const edge = (side) => parseFloat(style['border' + side + 'Width']) > 0 && !/^(?:none|hidden)$/.test(style['border' + side + 'Style']) && alpha(style['border' + side + 'Color']) > 0.05;
+      if (sides.some(edge)) {
+        put('bw', sides.map((side) => style['border' + side + 'Width']).join(' '));
+        put('bst', sides.map((side) => style['border' + side + 'Style']).join(' '));
+        put('bc', sides.map((side) => style['border' + side + 'Color']).join('|'));
+      }
+      const radii = [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius];
+      if (radii.some((radius) => parseFloat(radius) > 0)) put('r', radii.join(' '));
+      if (style.boxShadow && style.boxShadow !== 'none') put('sh', style.boxShadow);
+      if (lists) {
+        if (style.listStyleImage && style.listStyleImage !== 'none') put('li', style.listStyleImage);
+        put('lt', style.listStyleType);
+      }
+      const before = view.getComputedStyle(el, '::before');
+      const content = String((before && before.content) || '');
+      if (content && content !== 'none' && content !== 'normal') {
+        const image = before.backgroundImage && before.backgroundImage !== 'none' ? before.backgroundImage : /^(?:url|linear-gradient)\(/.test(content) ? content : '';
+        if (image) out.i = { bi: String(image).slice(0, 800), w: before.width, h: before.height, bs: before.backgroundSize };
+      }
+      return out;
+    };
+    const note = (el, twin, style, lists) => {
+      if (table.length >= 400) return;
+      const look = record(el, style, lists);
+      const key = JSON.stringify(look);
+      let at = index.get(key);
+      if (at === undefined) {
+        at = table.length;
+        table.push(look);
+        index.set(key, at);
+      }
+      marks.push([twin, at]);
+    };
+    const first = (el, name) => {
+      const holder = el.closest('table');
+      if (!holder) return false;
+      const seen = firsts.get(holder) || new Set();
+      firsts.set(holder, seen);
+      if (seen.has(name)) return false;
+      seen.add(name);
+      return true;
+    };
+    const queue = [[article, copy]];
+    for (let at = 0; at < queue.length; at += 1) {
+      if (at >= most || ((at & 31) === 0 && clock() - started > budget)) break;
+      const el = queue[at][0];
+      const twin = queue[at][1];
+      if (twin.hasAttribute('data-atlas-hidden')) continue;
+      const name = el.localName;
+      const style = view.getComputedStyle(el);
+      if (style.display === 'inline' || style.display === 'contents') {
+        if (name === 'a' && links < 8 && el.hasAttribute('href') && !el.closest('h1, h2, h3, h4, h5, h6')) {
+          links += 1;
+          note(el, twin, style, false);
+        }
+      } else if (
+        !LEAF.test(name) &&
+        (el === article ||
+          BLOCK.test(name) ||
+          twin.hasAttribute('data-atlas-flow') ||
+          /(?:^| )framed(?: |$)/.test(String(twin.getAttribute('data-atlas-look') || '')) ||
+          ((name === 'th' || name === 'td') && first(el, name)) ||
+          (name === 'li' && el.parentElement && el.parentElement.firstElementChild === el))
+      ) {
+        note(el, twin, style, /^(?:ul|ol|li)$/.test(name));
+      }
+      if (LEAF.test(name)) continue;
+      const kids = el.children;
+      const twins = twin.children;
+      if (kids.length !== twins.length) continue;
+      for (let i = 0; i < kids.length && queue.length < most * 4; i += 1) {
+        if (!SKIP.test(kids[i].localName) && kids[i].localName === twins[i].localName) queue.push([kids[i], twins[i]]);
+      }
+    }
+    if (table.length === 0) return copy;
+    const own = view.getComputedStyle(article);
+    const page = { c: own.color, bg: backdrop(article), ff: own.fontFamily, fs: own.fontSize, lh: own.lineHeight };
+    // The picture behind the article: its own, or that of the nearest element around it with one.
+    for (let at = article; at && at.nodeType === 1; at = at.parentElement) {
+      const around = view.getComputedStyle(at);
+      if (around.backgroundImage && around.backgroundImage !== 'none') {
+        page.bi = String(around.backgroundImage).slice(0, 800);
+        page.br = around.backgroundRepeat;
+        page.bp = around.backgroundPosition;
+        page.bs = around.backgroundSize;
+        break;
+      }
+    }
+    // The font files of the families the looks use, as the sheets the page can read name them.
+    const used = new Set();
+    for (const look of [page, ...table]) {
+      for (const family of String(look.ff || '').split(',')) {
+        const bare = family.trim().replace(/^["']|["']$/g, '').toLowerCase();
+        if (bare) used.add(bare);
+      }
+    }
+    const fonts = [];
+    const URL_IN = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)\s*(?:format\(\s*["']?([\w-]+)["']?\s*\))?/g;
+    const visit = (rules, base) => {
+      for (const rule of Array.from(rules || [])) {
+        if (fonts.length >= 40) return;
+        if (rule.cssRules) {
+          visit(rule.cssRules, base);
+          continue;
+        }
+        if (!rule.style || !/font-face/i.test(String(rule.cssText || '').slice(0, 12))) continue;
+        const family = String(rule.style.getPropertyValue('font-family') || '').trim().replace(/^["']|["']$/g, '');
+        if (!family || !used.has(family.toLowerCase())) continue;
+        const src = [];
+        const text = String(rule.style.getPropertyValue('src') || '');
+        URL_IN.lastIndex = 0;
+        for (let match = URL_IN.exec(text); match && src.length < 8; match = URL_IN.exec(text)) {
+          const given = match[1] || match[2] || match[3] || '';
+          if (!given || /^data:/i.test(given)) continue;
+          try {
+            const url = new URL(given, base);
+            if (/^https?:$/.test(url.protocol)) src.push({ url: url.href, format: (match[4] || '').toLowerCase() });
+          } catch (error) {
+            // Not an address.
+          }
+        }
+        if (src.length > 0) fonts.push({ family, weight: String(rule.style.getPropertyValue('font-weight') || ''), style: String(rule.style.getPropertyValue('font-style') || ''), range: String(rule.style.getPropertyValue('unicode-range') || ''), src });
+      }
+    };
+    for (const sheet of [...Array.from(doc.styleSheets || []), ...Array.from(doc.adoptedStyleSheets || [])]) {
+      try {
+        visit(sheet.cssRules, sheet.href || doc.baseURI);
+      } catch (error) {
+        // A sheet of another address: the page cannot read it.
+      }
+    }
+    const written = JSON.stringify({ v: 1, page, s: table, fonts });
+    if (written.length > 400000) return copy;
+    copy.setAttribute('data-atlas-styles', written);
+    for (const [twin, at] of marks) twin.setAttribute('data-atlas-style', String(at));
+  } catch (error) {
+    try {
+      copy.removeAttribute('data-atlas-styles');
+      for (const el of Array.from(copy.querySelectorAll('[data-atlas-style]'))) el.removeAttribute('data-atlas-style');
+    } catch (again) {
+      // The copy stays as it is.
+    }
+  }
+  return copy;
+}`;
+
 // ---------------------------------------------------------------------------
 // Laying a page out in the app (optional)
 //
@@ -603,6 +1024,23 @@ export interface PageLayoutRequest {
    * selectors: nothing of the importer runs in the app.
    */
   article?: string[];
+  /**
+   * Optional: also note the page's look ({@link LAYOUT_LOOK_SCRIPT}),
+   * for an importer that keeps a wiki's own look. The app then lays the
+   * page out with the pictures its sheets name made marks it can tell
+   * apart, still loading none of them, and gives the addresses they stand
+   * for in the notes of the look, resolved against each sheet's address.
+   * An app that does not know it lays the page out as before, with no
+   * notes of its look.
+   */
+  look?: boolean;
+  /**
+   * Optional, with `look`: the page carries notes of its layout already
+   * (one a reader measured in the app's window, kept before readers noted
+   * looks), so the app keeps them as they are and adds the notes of its
+   * look only.
+   */
+  lookOnly?: boolean;
 }
 
 /**
@@ -629,5 +1067,12 @@ export function pageLayoutRequestOf(value: unknown): PageLayoutRequest | null {
         )
         .slice(0, MAX_ARTICLE_SELECTORS)
     : [];
-  return { html, url, ...(selectors.length > 0 ? { article: selectors } : {}) };
+  const { look, lookOnly } = value as Record<string, unknown>;
+  return {
+    html,
+    url,
+    ...(selectors.length > 0 ? { article: selectors } : {}),
+    ...(look === true ? { look: true } : {}),
+    ...(look === true && lookOnly === true ? { lookOnly: true } : {}),
+  };
 }

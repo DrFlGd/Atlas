@@ -17,6 +17,7 @@ import {
 import { holdMovingPicture, readMotion } from '../movingPictures';
 import { enhanceTables, sortTableAt, type PageSorts } from '../tableSort';
 import { showTextColours } from '../textColour';
+import { applyLook, type PageLook } from '../guideLook';
 import { followAppLink, markdownOptionsFor } from '../state/checklists';
 import { useGuideLinks } from '../state/guideLinks';
 import { entryLocations, mapEntryOptions, putEntryOnMap, useMapEntries } from '../state/mapEntries';
@@ -65,6 +66,7 @@ export function MarkdownBody({
   pageId,
   entries = true,
   onAddRow,
+  look = null,
 }: {
   source: string;
   className: string;
@@ -74,6 +76,8 @@ export function MarkdownBody({
   /** Whether a page's entries on the map are marked: not for a page of a game not shown. */
   entries?: boolean;
   onAddRow?: ((row: RowThing, button: HTMLElement) => void) | undefined;
+  /** The wiki's own look the page is shown in (see `guideLook.ts`); null for the app's. */
+  look?: PageLook | null;
 }) {
   const game = useAtlas((s) => s.game);
   // Pages of other games read with this one can be linked to, once loaded.
@@ -111,6 +115,8 @@ export function MarkdownBody({
         }
       }
     }
+    // The wiki's own look, set again after every render (taken off for the app's).
+    if (ref.current) applyLook(ref.current, look);
   });
   useEffect(() => {
     const root = ref.current;

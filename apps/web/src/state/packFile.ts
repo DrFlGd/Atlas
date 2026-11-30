@@ -147,6 +147,8 @@ export async function exportPackFile(
   withTypePictures = false,
   /** "Include videos": the files of the pack's videos go in the file. */
   withVideos = false,
+  /** "Include the wiki's own look": the pack's `look.json` and its pictures and fonts go in the file. */
+  withLook = false,
 ): Promise<PackFileExported | null> {
   const progress = withProgress
     ? `${JSON.stringify(await exportProgress({ scope: 'all' }), null, 2)}\n`
@@ -170,6 +172,7 @@ export async function exportPackFile(
     smallerPictures,
     withTypePictures,
     withVideos,
+    withLook,
   );
 }
 

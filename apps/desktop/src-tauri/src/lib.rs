@@ -77,6 +77,8 @@ pub mod sites;
 pub mod steam;
 pub mod styles;
 pub mod tiles;
+// A wiki's own look: `look.json` and its pictures and fonts (see `wikilook.rs`).
+pub mod wikilook;
 // Updating the viewer itself (on Windows and Linux, without downloads).
 pub mod updates;
 // Video guides: the programs that read videos, and running them (the app
@@ -137,6 +139,7 @@ macro_rules! viewer_commands {
             commands::library_save_import,
             commands::library_styles,
             commands::library_keep_styles,
+            commands::library_look,
             commands::import_open,
             commands::import_poll,
             commands::import_close,
@@ -284,6 +287,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         gamefolders::commands::import_files_download,
         gamefolders::commands::import_keep_model,
         commands::library_style_texts,
+        commands::import_fetch_look_file,
         commands::download_settings_get,
         commands::download_settings_set,
         pageview::view_pages,

@@ -52,6 +52,7 @@ pub fn source_for(
         type_pictures: false,
         smaller_pictures: false,
         videos: false,
+        look: false,
         group: None,
         root,
         images,
@@ -93,6 +94,7 @@ pub fn export_pack(
         false,
         false,
         false,
+        false,
         progress,
         cancelled,
     )
@@ -104,8 +106,9 @@ pub fn export_pack(
 /// person's own use (location photos, pictures of guide pages) when
 /// `own_use_pictures` is set, with the pictures of its types (the map's
 /// icons) when `type_pictures` is set, and the pictures made smaller as
-/// they are written when `smaller_pictures` is set, and the files of its
-/// videos when `videos` is set.
+/// they are written when `smaller_pictures` is set, the files of its
+/// videos when `videos` is set, and the wiki's own look with its files
+/// when `look` is set.
 #[allow(clippy::too_many_arguments)]
 pub fn export_pack_with_mine(
     library: &Library,
@@ -119,6 +122,7 @@ pub fn export_pack_with_mine(
     type_pictures: bool,
     smaller_pictures: bool,
     videos: bool,
+    look: bool,
     progress: &mut dyn FnMut(Progress),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Exported, Stop> {
@@ -133,6 +137,7 @@ pub fn export_pack_with_mine(
         type_pictures,
         smaller_pictures,
         videos,
+        look,
         group,
         ..source_for(library, downloads, id)?
     };

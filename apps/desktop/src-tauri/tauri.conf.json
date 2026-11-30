@@ -33,7 +33,7 @@
         "img-src": "'self' data: blob: atlas-pack: http://atlas-pack.localhost",
         "media-src": "'self' blob: atlas-pack: http://atlas-pack.localhost",
         "connect-src": "'self' blob: ipc: http://ipc.localhost atlas-pack: http://atlas-pack.localhost",
-        "font-src": "'self'",
+        "font-src": "'self' atlas-pack: http://atlas-pack.localhost",
         "object-src": "'none'",
         "base-uri": "'self'",
         "form-action": "'none'",

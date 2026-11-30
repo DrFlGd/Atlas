@@ -18,7 +18,8 @@ The entries come in this order:
 6. From version 11, the model files of the pack's 3D maps, `scene/…/<name>.glb`: the levels of detail the file's `detail` picks, and each map's `neighbours` model (see "3D maps"). They are stored.
 7. The pictures the pages show, in `pictures/`, that may be passed on, and those kept for the person's own use that they asked for: their downloaded photos, and from version 9 the map's icons (the pictures the pack's types name, see "The map's icons").
 8. From version 12, only when the person asked for it ("Include videos"), the files of the pack's videos, `videos/<name>.mp4`, and their subtitles, `videos/<name>.<language>.vtt` (see "Video guides"). They are stored.
-9. Only when the person asked for it: their own lists, locations, pages, notes, routes (from version 9, `mine/my-routes.json`) and photos, and the title the game is shown under with other games, under `mine/`.
+9. From version 13, only when the person asked for it ("Include the wiki's own look"), the wiki's own look: `look.json` (deflated) and the pictures and fonts it names, `look/<id>.png`, `.woff2`, `.woff`, `.ttf` or `.otf` (stored; see "The wiki's own look").
+10. Only when the person asked for it: their own lists, locations, pages, notes, routes (from version 9, `mine/my-routes.json`) and photos, and the title the game is shown under with other games, under `mine/`.
 
 A pack of guidebooks (version 8, see "Guidebooks") holds, after the description, `manifest.json` and `guidebooks.json` (deflated), then each guidebook's text file and its file (both stored). It holds nothing else.
 
@@ -180,8 +181,9 @@ A file is written at the lowest version that can hold what it carries. So an old
 | 10      | Magazines: the issues of one magazine (`magazines/`, `magazines.json`, and the `magazine` and `issues` fields).                                                                                                                                                                  |
 | 11      | 3D maps: a map with a model (`scene` in `maps.json`, its files under `scene/`, and `scene` in the description's `maps`); heights of locations and floors (see "3D maps").                                                                                                        |
 | 12      | Video guides: the pack's `videos.json`, and with "Include videos" the files of its videos under `videos/` (see "Video guides").                                                                                                                                                  |
+| 13      | The wiki's own look: `look.json` and, with "Include the wiki's own look", its pictures and fonts under `look/` (see "The wiki's own look").                                                                                                                                      |
 
-The fields `game`, `personalUse`, `maps`, `guides`, `cover`, `source.name` and `source.origin` are optional and need no new version, and so are the counts `contents.videos` and `contents.videoFiles`, like `contents.typePictures` (a file made before them has none, and an older reader ignores them): a file without small pictures stays at the version of what else it carries. An older reader ignores them. Only a pack of guidebooks is version 8, only a file that carries routes or the map's icons is version 9, only a pack of magazines is version 10, only a file that carries a 3D map's model is version 11, and only a file with videos (`videos.json`) is version 12; every other file stays at the version of what it carries, so the apps that read version 7 read it. A pack whose `routes.json` is empty is written without it, at the version of what else it carries.
+The fields `game`, `personalUse`, `maps`, `guides`, `cover`, `source.name` and `source.origin` are optional and need no new version, and so are the counts `contents.videos` and `contents.videoFiles`, like `contents.typePictures` (a file made before them has none, and an older reader ignores them): a file without small pictures stays at the version of what else it carries. An older reader ignores them. Only a pack of guidebooks is version 8, only a file that carries routes or the map's icons is version 9, only a pack of magazines is version 10, only a file that carries a 3D map's model is version 11, only a file with videos (`videos.json`) is version 12, and only a file with the wiki's own look (`look.json`) is version 13; every other file stays at the version of what it carries, so the apps that read version 7 read it. A pack whose `routes.json` is empty is written without it, at the version of what else it carries.
 
 ## 3D maps
 
@@ -418,12 +420,64 @@ A page of a video guide names its video in `guides.json` (`video`); one video is
 
 **Reading them from another app.** The `atlas-pack` crate (see "Reading and writing pack files from another Rust app") reads the list without unpacking the file: `read_videos(path)` or `read_videos_from(reader)` checks the description as `read_header` does (a file in a newer format is refused the same way), then reads only `videos.json`, at most `MAX_VIDEOS_BYTES` (16 MB), and gives one `VideoFacts` per video: `id`, `title`, `duration` (seconds), `file` and `bytes` when its file is inside (`kept()`), `notKept`, its `chapters` (`title`, `start`, `end`), its `subtitles` inside the file (`file`, `language`) and its `source` (`url`, `site`, `credit`, `publishedOn`, `readAt`). A file without videos, or made before version 12, gives an empty list; an entry without a text `id` and `title` is left out, and fields it does not know are ignored. To play a video, an app reads its `file` entry from the ZIP itself, or opens `source.url` on the web when it has none.
 
+## The wiki's own look
+
+A pack read from a wiki whose site rules file keeps the wiki's look (`look.keep`, see the guide to site rules files) may hold `look.json`: as close a recreation of how the wiki shows its pages as the app can show, for the person's own use. Guides shows it when the person chooses **Wiki's look** in the head of Guides (beside **Page width**; the default is the rules file's `look.shown`, else the wiki's look), and the app's own look with **Atlas look**. The file is version 1:
+
+```json
+{
+  "version": 1,
+  "parts": {
+    "page": {
+      "colour": "#2b2118",
+      "background": "#f2e8d0",
+      "picture": "p-paper",
+      "font": ["Parchment Serif", "serif"],
+      "fontSize": 16
+    },
+    "link": { "colour": "#7a3b12", "underline": true },
+    "h2": { "colour": "#5a2a0a", "fontWeight": 700 }
+  },
+  "forms": {
+    "card": {
+      "box": { "background": "#e8dcc0", "radius": [6, 6, 6, 6] },
+      "title": { "fontWeight": 700 }
+    }
+  },
+  "blocks": { "look-1": { "box": { "background": "#dce8c0" } } },
+  "pages": { "demo:guide:caves": { "forms": [null, "look-1"], "tables": [] } },
+  "files": [
+    {
+      "id": "p-paper",
+      "type": "picture",
+      "file": "look/p-paper.png",
+      "remote": "https://wiki.example.org/paper.png"
+    },
+    {
+      "id": "f-serif",
+      "type": "font",
+      "file": "look/f-serif.woff2",
+      "remote": "https://wiki.example.org/serif.woff2",
+      "family": "Parchment Serif",
+      "weight": 400,
+      "range": "U+0-FF"
+    }
+  ]
+}
+```
+
+- `parts` is the look of every page's own text (`page`), its links, headings (`h1` to `h6`), quotes, lists and code; `forms` the commonest look of each form of a page (`card`, `side`, `row`, `columns`, `centred`, `table`), with a card's `title` and a table's `head` and `cell`; `blocks` named looks of the blocks unlike the commonest of their form, which `pages` gives each form and table of a page, in the page's order. A page is shown with its named blocks only while it has as many forms and tables as the look says, and the person has not changed it.
+- A look holds values only: colours as `#` and six or eight hex digits, sizes in pixels within bounds, font names, border types, and pictures by an id of `files`. It never holds a style sheet, a selector or an address of a page; the app sets the values on Guides alone, through the page's own properties, and keeps text readable against its background (4.5 to 1), in a dark theme and a light one alike.
+- `files` are the pictures (`look/<id>.png`, always PNG: any other picture is drawn again as one, an SVG drawing without anything in it run) and fonts (`.woff2`, `.woff`, `.ttf`, `.otf`, with the family, weight, style and characters, `range`, they are for) the look uses, at most 80, 16 of them fonts, each at most 2 MB and all at most 24 MB. `remote` is where the app fetches a file that is not here yet, as it fetches pages: only from the wiki's own host and the hosts its importer names for its files, never for a page read as the person browsed it. A file not here is left out of the look, which shows without it.
+- The pack's manifest says it keeps a look (`"look": true`), so an app asks for `look.json` only then; a file without the look has no such field. An app that does not know the look ignores both. A look of a later version is not shown.
+
 ## What is never in a pack file
 
 - The person's progress: found marks, ticks, profiles, presets and settings. They live in the app's own storage, never in the pack folder.
 - The page data and style sheets kept by "Add a map", and the original models of its 3D maps (`import/`).
 - The app's lock and download records (`.atlas/`).
 - The files of the pack's videos, unless the person ticked "Include videos" (see "Video guides").
+- The wiki's own look (`look.json` and `look/`), unless the person ticked "Include the wiki's own look" (see "The wiki's own look").
 - A picture kept for the person's own use (`shareable: false`), unless the person chose to include such pictures. The file is then for their own devices only. The map's icons go in only with their own choice (see "The map's icons").
 - A smaller copy of a picture made for pages (`pageCopy`).
 - The person's own things under `mine/`, unless the person chose to include them.
@@ -442,6 +496,7 @@ Treat every pack file as untrusted.
 - Read only stored or deflated entries.
 - From version 11, take a model file (`scene/`) only as "3D maps" says: named by `maps.json`, and at most 256 MB.
 - From version 12, take a video's file or its subtitles (`videos/`) only when `videos.json` names it, stored, and at most 64 GB or 16 MB.
+- From version 13, take `look.json` only as a look (see "The wiki's own look"), and a file under `look/` only when `look.json` names it, at most 2 MB, and a PNG picture or a font that starts as its extension says (`wOF2`, `wOFF`, `\0\1\0\0` or `true`, `OTTO`).
 - Never load anything from a web address because a file names it.
 
 ## Reading a pack file where it lies

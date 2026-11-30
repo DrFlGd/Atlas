@@ -263,7 +263,17 @@ pub fn write_part(
     });
     let pack_entries = pack_file_entries(&source.root)?;
     let with_routes = pack_entries.iter().any(|entry| entry.name == ROUTES_FILE);
+    // The wiki's own look: only when the person ticked it, with its files.
+    let look = if source.look {
+        crate::wikilook::look_entries(&source.root)
+    } else {
+        None
+    };
+    let with_look = look.is_some();
     for entry in pack_entries {
+        if entry.name == crate::wikilook::LOOK_FILE && !with_look {
+            continue;
+        }
         if entry.name == PICTURES_FILE {
             if let Some(pictures) = &pictures {
                 let list = pictures.list_bytes();
@@ -303,6 +313,11 @@ pub fn write_part(
             let bytes =
                 fs::read(path).map_err(|error| format!("Could not read manifest.json: {error}"))?;
             let bytes = manifest_for_export(&bytes, &layer_facts, &exported_at);
+            let bytes = if with_look {
+                bytes
+            } else {
+                manifest_without_look(bytes)
+            };
             entries.push(Entry {
                 name: entry.name,
                 size: bytes.len() as u64,
@@ -337,6 +352,13 @@ pub fn write_part(
     entries.extend(scenes.files);
     entries.extend(pictures.map(|pictures| pictures.files).unwrap_or_default());
     entries.extend(videos.map(|videos| videos.files).unwrap_or_default());
+    for (name, path, size) in look.map(|(_, _, files)| files).unwrap_or_default() {
+        entries.push(Entry {
+            name,
+            size,
+            data: EntryData::File(path),
+        });
+    }
     for (name, _, text) in mine.files() {
         entries.push(Entry {
             name: name.to_owned(),
@@ -361,7 +383,9 @@ pub fn write_part(
         format: FORMAT.to_owned(),
         // The lowest version that holds what the file carries, so an older
         // app reads every file it can.
-        version: if with_videos {
+        version: if with_look {
+            carried.max(atlas_pack::VERSION_WITH_LOOK)
+        } else if with_videos {
             carried.max(atlas_pack::VERSION_WITH_VIDEOS)
         } else if with_scenes {
             carried.max(VERSION_WITH_SCENES)
@@ -607,6 +631,24 @@ impl<W: Write + Seek> PackWriter<W> {
     pub fn finish(self) -> io::Result<W> {
         self.zip.finish().map_err(io::Error::other)
     }
+}
+
+/// The manifest of a file without the wiki's own look: without `look`,
+/// which says the pack keeps one, so the app that reads it asks for none.
+/// A manifest without it, or that is not JSON, is left as it is.
+fn manifest_without_look(bytes: Vec<u8>) -> Vec<u8> {
+    let Ok(mut manifest) = serde_json::from_slice::<Value>(&bytes) else {
+        return bytes;
+    };
+    let Some(object) = manifest.as_object_mut() else {
+        return bytes;
+    };
+    if object.remove("look").is_none() {
+        return bytes;
+    }
+    let mut out = serde_json::to_vec_pretty(&manifest).expect("the manifest serialises");
+    out.push(b'\n');
+    out
 }
 
 /// The manifest as exported: a version 2 manifest's image summary of each

@@ -1,6 +1,6 @@
 import { NO_OWN_PAGES, type OwnPages } from '@atlas/schema';
 import { describe, expect, it } from 'vitest';
-import { mergeOwnPages, pageWidthOf, useOwnPages, type OwnPagesState } from './ownPages';
+import { lookOf, mergeOwnPages, pageWidthOf, useOwnPages, type OwnPagesState } from './ownPages';
 import type { LoadedGame } from './store';
 
 /** A game of the demo pack whose manifest gives the pages a width, or none, and the site's own width. */
@@ -84,5 +84,41 @@ describe('whether a game’s pages are read in order', () => {
     expect(mergeOwnPages(here, { ...NO_OWN_PAGES, pagesInOrder: false }).pagesInOrder).toBe(false);
     expect(mergeOwnPages(here, NO_OWN_PAGES).pagesInOrder).toBe(true);
     expect(mergeOwnPages(NO_OWN_PAGES, NO_OWN_PAGES)).not.toHaveProperty('pagesInOrder');
+  });
+});
+
+describe('the look of a game’s pages', () => {
+  const withLook = (shown?: 'wiki' | 'atlas') =>
+    ({
+      pack: {
+        manifest: { gameId: 'demo' },
+        data: { look: { version: 1, parts: {}, ...(shown ? { shown } : {}) } },
+      },
+    }) as unknown as LoadedGame;
+  const without = { pack: { manifest: { gameId: 'demo' }, data: {} } } as unknown as LoadedGame;
+
+  it('is the person’s choice, else the rules file’s, else the wiki’s; the app’s for a pack without one', () => {
+    expect(lookOf(withLook(), state(NO_OWN_PAGES))).toEqual({
+      look: 'wiki',
+      chosen: false,
+      site: 'wiki',
+      offered: true,
+    });
+    expect(lookOf(withLook('atlas'), state(NO_OWN_PAGES)).look).toBe('atlas');
+    expect(lookOf(withLook('atlas'), state({ ...NO_OWN_PAGES, look: 'wiki' }))).toMatchObject({
+      look: 'wiki',
+      chosen: true,
+    });
+    expect(lookOf(without, state({ ...NO_OWN_PAGES, look: 'wiki' }))).toMatchObject({
+      look: 'atlas',
+      offered: false,
+    });
+  });
+
+  it('comes with own pages added from a pack file, when the file says', () => {
+    const here: OwnPages = { ...NO_OWN_PAGES, look: 'atlas' };
+    expect(mergeOwnPages(here, { ...NO_OWN_PAGES, look: 'wiki' }).look).toBe('wiki');
+    expect(mergeOwnPages(here, NO_OWN_PAGES).look).toBe('atlas');
+    expect(mergeOwnPages(NO_OWN_PAGES, NO_OWN_PAGES)).not.toHaveProperty('look');
   });
 });

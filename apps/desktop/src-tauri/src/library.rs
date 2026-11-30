@@ -169,6 +169,9 @@ pub const PACK_FILES: &[&str] = &[
     // Videos: the pages of a video guide, and clips pages show (see
     // `videos.json` in the schema package, and `videos.rs`).
     "videos.json",
+    // A wiki's own look (see `wikilook.rs`): a pack file carries it only
+    // when the person ticks "Include the wiki's own look".
+    "look.json",
 ];
 pub const MAX_PACK_FILE_BYTES: usize = 64 << 20;
 pub const MAX_PACK_BYTES: usize = 256 << 20;
@@ -2074,6 +2077,13 @@ impl Library {
             self.stage_images(&request.pack_id, &dir, after.as_ref(), Area::Import)?
         };
         let written = Self::write_import_files(&dir, request, manifest, &pictures);
+        if written.is_ok() {
+            // A look the importer wrote no more goes, and so do files its look names no more.
+            crate::wikilook::tidy_after_import(
+                &dir,
+                request.files.contains_key(crate::wikilook::LOOK_FILE),
+            );
+        }
         #[cfg(feature = "downloads")]
         for layer in self.settle_images(&request.pack_id, &dir, &image_roots, Area::Import) {
             // Its shrunk levels were built again with its new numbers.
@@ -4076,6 +4086,7 @@ mod tests {
             type_pictures: false,
             smaller_pictures: false,
             videos: false,
+            look: false,
             group: None,
         })
         .unwrap();

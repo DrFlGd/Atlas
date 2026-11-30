@@ -146,6 +146,30 @@ export function readableColour(colour: string, theme: ThemeName): string {
   return theme === 'dark' ? '#ffffff' : '#000000';
 }
 
+/**
+ * `colour` (`#rrggbb`) shown on `background` (`#rrggbb`): as it is when
+ * the two have the contrast WCAG asks of text, or else made lighter (on a
+ * dark background) or darker (on a light one) until they do, its hue
+ * kept; for a wiki's own look (see `guideLook.ts`), whose page has its
+ * own background whatever the app's theme.
+ */
+export function readableOn(colour: string, background: string): string {
+  if (contrast(colour, background) >= TEXT_CONTRAST) return colour;
+  const dark = isDarkColour(background);
+  const [h, s, l] = toHsl(rgbOf(colour));
+  const step = dark ? 0.01 : -0.01;
+  for (let lightness = l + step; lightness >= 0 && lightness <= 1; lightness += step) {
+    const shown = hexOf(fromHsl(h, s, lightness));
+    if (contrast(shown, background) >= TEXT_CONTRAST) return shown;
+  }
+  return dark ? '#ffffff' : '#000000';
+}
+
+/** Whether a background (`#rrggbb`) is dark: light text reads on it better than dark. */
+export function isDarkColour(background: string): boolean {
+  return contrast('#ffffff', background) >= contrast('#000000', background);
+}
+
 const shownColours = new Map<string, { dark: string; light: string }>();
 
 /**
