@@ -474,6 +474,7 @@ impl Fetch for HttpFetch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::collections::HashMap;
 
     #[test]
@@ -521,8 +522,11 @@ mod tests {
         );
     }
 
+    // Only the tests that run a made-up program (Unix only) use these.
+    #[cfg(unix)]
     struct Stand(HashMap<String, Vec<u8>>);
 
+    #[cfg(unix)]
     impl Fetch for Stand {
         fn fetch_to(
             &self,
@@ -538,6 +542,8 @@ mod tests {
         }
     }
 
+    // Only the tests that run a made-up program (Unix only) use these.
+    #[cfg(unix)]
     fn sha(bytes: &[u8]) -> String {
         Sha256::digest(bytes)
             .iter()
@@ -545,6 +551,8 @@ mod tests {
             .collect()
     }
 
+    // Only the tests that run a made-up program (Unix only) use these.
+    #[cfg(unix)]
     fn spec(unpack: Vec<String>, asset: &str) -> ToolSpec {
         let mut builds = std::collections::BTreeMap::new();
         builds.insert(
