@@ -127,6 +127,28 @@ describe('loadPack', () => {
     expect(loaded.data.presets).toEqual([]);
   });
 
+  it('reads the wiki’s own look of a pack of pages leniently', async () => {
+    const pack = makeGuidesFixturePack();
+    const files = packFiles(pack);
+    files['look.json'] = {
+      version: 1,
+      parts: {
+        page: { background: '#faf4e6', colour: 'not a colour' },
+        link: { colour: '#146e3c' },
+      },
+    };
+    const { fetchFn } = servePack(files);
+    const loaded = await loadPack(BASE, { fetch: fetchFn });
+    expect(loaded.data.look).toEqual({
+      version: 1,
+      parts: { page: undefined, link: { colour: '#146e3c' } },
+    });
+    // A look of a later version, or none, is no look.
+    files['look.json'] = { version: 9, parts: {} };
+    const later = await loadPack(BASE, { fetch: servePack(files).fetchFn });
+    expect(later.data.look).toBeUndefined();
+  });
+
   it('fails when a required file is missing', async () => {
     const files = packFiles(makeFixturePack());
     delete files['locations.json'];

@@ -3,6 +3,7 @@ import { ownRecordWriteSchemas, packReadSchemas, type Picture, type SchemaMode }
 import { gameIdSchema, idOf, isOwnId, parseId } from './ids';
 import { MAX_OWN_PICTURES, ownPictureFile } from './ownPictures';
 import { PAGE_WIDTHS, type PageWidth } from './pageWidth';
+import { LOOK_CHOICES, type LookChoice } from './wikiLook';
 
 /**
  * A person's own changes to the guide pages of one game, kept apart from
@@ -44,6 +45,10 @@ import { PAGE_WIDTHS, type PageWidth } from './pageWidth';
  *   continue where it was left), or a wiki read as a collection. It wins
  *   over the pack's say. Absent where the person never chose. Apps before
  *   it ignore the field, and drop it when they write the file again.
+ * - `look`: whether the game's pages are shown in the wiki's own look
+ *   (`wiki`, see `wikiLook.ts`) or in the app's (`atlas`), whatever the
+ *   pack's look says. Absent where the person never chose. Apps before it
+ *   ignore the field, and drop it when they write the file again.
  *
  * In the desktop app it is a file beside the game's folder in the maps
  * folder (`<game id>.my-pages.json`); elsewhere it is kept where progress
@@ -174,6 +179,9 @@ function ownPageSchemas(mode: SchemaMode) {
       ? z.enum(PAGE_WIDTHS).optional().catch(undefined)
       : z.enum(PAGE_WIDTHS).optional(),
     pagesInOrder: reading ? z.boolean().optional().catch(undefined) : z.boolean().optional(),
+    look: reading
+      ? z.enum(LOOK_CHOICES).optional().catch(undefined)
+      : z.enum(LOOK_CHOICES).optional(),
   });
 
   return { ownPageSchema, ownSectionSchema, contentsSchema, ownPictureSchema, ownPagesFileSchema };
@@ -233,6 +241,8 @@ export interface OwnPages {
    * the person never chose.
    */
   pagesInOrder?: boolean;
+  /** Whether the pages are shown in the wiki's own look or the app's; absent when the person never chose. */
+  look?: LookChoice;
 }
 
 /** No changes. */
@@ -329,6 +339,7 @@ export function readOwnPagesFile(
   if (Object.keys(listPages).length > 0) own.listPages = listPages;
   if (parsed.data.pageWidth) own.pageWidth = parsed.data.pageWidth;
   if (parsed.data.pagesInOrder !== undefined) own.pagesInOrder = parsed.data.pagesInOrder;
+  if (parsed.data.look) own.look = parsed.data.look;
   return { ok: true, file: { gameId, version: parsed.data.version, own, skipped } };
 }
 
@@ -381,13 +392,14 @@ export function writeOwnPagesFile(gameId: string, own: OwnPages, now: Date): str
     ...(own.listPages && Object.keys(own.listPages).length > 0 ? { listPages: own.listPages } : {}),
     ...(own.pageWidth ? { pageWidth: own.pageWidth } : {}),
     ...(own.pagesInOrder !== undefined ? { pagesInOrder: own.pagesInOrder } : {}),
+    ...(own.look ? { look: own.look } : {}),
   });
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
 /**
  * Whether there is nothing in them: no page, section, contents, picture,
- * say on a list page, width or say on reading in order.
+ * say on a list page, width, say on reading in order or choice of look.
  */
 export function noOwnPages(own: OwnPages): boolean {
   return (
@@ -397,6 +409,7 @@ export function noOwnPages(own: OwnPages): boolean {
     (own.pictures ?? []).length === 0 &&
     Object.keys(own.listPages ?? {}).length === 0 &&
     own.pageWidth === undefined &&
-    own.pagesInOrder === undefined
+    own.pagesInOrder === undefined &&
+    own.look === undefined
   );
 }

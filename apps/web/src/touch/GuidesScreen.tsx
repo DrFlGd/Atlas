@@ -65,7 +65,10 @@ import { keyLabel, keysOf as bindingKeys } from '../input/bindings';
 import { GuidesFromGames, TitleMaps } from './GuidesFromGames';
 import { ContinueReading, PreviousNext, SourceSwitcher } from './GuideSources';
 import { typingOrDialog, withKey } from './keys';
+import { PageLookMenu } from './PageLookMenu';
 import { PageWidthMenu } from './PageWidthMenu';
+import { applyLook, type PageLook } from '../guideLook';
+import { refreshLookHere, useShownLook, type ShownLook } from '../state/lookShown';
 import { showPageOnMap } from './listViews';
 import {
   arrivedAtSection,
@@ -501,6 +504,16 @@ function Reader({
   const place = currentPlace(reader);
   const body = useRef<HTMLDivElement>(null);
   const { contents } = guidesOf(game);
+  // The wiki's own look, on the pages of the game itself (not those of another game read with it).
+  const look = useShownLook(game);
+  const ownSource = !view.shown || view.shown.gameId === game.pack.manifest.gameId;
+  const shownLook = ownSource ? look : null;
+  const packId = game.entry.id;
+  const hasLook = game.pack.data.look !== undefined;
+  useEffect(() => {
+    if (hasLook) void refreshLookHere(packId);
+  }, [packId, hasLook]);
+  useLookArea(body, shownLook);
 
   // Each place opens where it was scrolled to when it was left; a page
   // opened at a section, at that section's heading (its top when no
@@ -593,6 +606,7 @@ function Reader({
             </button>
           </div>
         ) : null}
+        <PageLookMenu game={game} />
         {wide ? <PageWidthMenu game={game} /> : null}
         {wide ? null : menu ? (
           <button
@@ -663,6 +677,7 @@ function Reader({
               wide={wide}
               view={view}
               beside={bar.beside}
+              look={shownLook}
             />
           ) : place.kind === 'links' ? (
             <GuideLinksReview game={game} />
@@ -679,6 +694,28 @@ function Reader({
       </div>
     </section>
   );
+}
+
+/**
+ * The wiki's own look on the page area of Guides (see `guideLook.ts`):
+ * its background, words and font, and the app's theme colours worked out
+ * from them, set through the element's style object; taken off again for
+ * the app's look.
+ */
+function useLookArea(area: RefObject<HTMLDivElement | null>, look: ShownLook | null) {
+  useLayoutEffect(() => {
+    const element = area.current;
+    if (!element || !look) return;
+    const properties = Object.entries(look.tokens.properties);
+    for (const [property, value] of properties) element.style.setProperty(property, value);
+    element.classList.add('guide-look');
+    element.setAttribute('data-look-theme', look.tokens.dark ? 'dark' : 'light');
+    return () => {
+      for (const [property] of properties) element.style.removeProperty(property);
+      element.classList.remove('guide-look');
+      element.removeAttribute('data-look-theme');
+    };
+  }, [area, look]);
 }
 
 const LINKS_TITLE = 'Link pages to the map';
@@ -1822,6 +1859,7 @@ function Page({
   view,
   beside,
   home,
+  look = null,
 }: {
   game: LoadedGame;
   guide: GuideEntry | undefined;
@@ -1829,6 +1867,8 @@ function Page({
   view: SourceView;
   /** Whether the bar is beside the page: a source with a menu, wide, the bar not folded away. */
   beside: boolean;
+  /** The wiki's own look the page is shown in; null for the app's. */
+  look?: ShownLook | null;
   /**
    * The game's name, for the home page shown as the landing page: its
    * heading, with nothing of a page in the contents (the way to the map,
@@ -1839,12 +1879,19 @@ function Page({
   const own = useOwnPages((s) => s.own);
   const [showWiki, setShowWiki] = useState(false);
   const build = useAddToBuild(game);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const pack = guide ? packPage(game, guide.id) : undefined;
+  const change = pageChange(pack, guide ? own.pages.find((p) => p.id === guide.id) : undefined);
+  // The look of the page: its named blocks only while it is as the wiki wrote it.
+  const asWritten = !change.own && (showWiki || change.showsWiki || !change.changed);
+  const pageLook: PageLook | null =
+    look && guide
+      ? { ...look, names: asWritten ? (look.look.pages?.[guide.id] ?? null) : null }
+      : null;
+  useLayoutEffect(() => {
+    if (titleRef.current) applyLook(titleRef.current, pageLook, titleRef.current);
+  });
   if (!guide) return <p className="touch-empty">This page is not in this game any more.</p>;
-  const pack = packPage(game, guide.id);
-  const change = pageChange(
-    pack,
-    own.pages.find((p) => p.id === guide.id),
-  );
   const shown = showWiki && pack ? pack : guide;
   // A page of a guide, read in order: the pages before and after it.
   const sequence = sequenceOf(game, view, guide.id);
@@ -1858,7 +1905,9 @@ function Page({
       data-home={home !== undefined ? 'true' : undefined}
     >
       <div className="guides-page-head">
-        <h1 className="guides-title">{home ?? shown.title}</h1>
+        <h1 ref={titleRef} className="guides-title">
+          {home ?? shown.title}
+        </h1>
         {/* A page of another game read with this one is changed in that game. */}
         {parseId(guide.id)?.gameId === game.pack.manifest.gameId ? (
           <EditPagesButton label="Edit the page" guideId={guide.id} />
@@ -1890,6 +1939,7 @@ function Page({
           className="guide-body guides-page-body"
           page
           pageId={guide.source ? guide.id : undefined}
+          look={pageLook}
           onAddRow={
             build.offered
               ? (row, button) => {

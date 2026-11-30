@@ -1,5 +1,8 @@
 import type { Plugin } from 'vite';
-import { LAYOUT_NOTES_SCRIPT } from '../../../packages/importer-api/src/layoutNotes.ts';
+import {
+  LAYOUT_LOOK_SCRIPT,
+  LAYOUT_NOTES_SCRIPT,
+} from '../../../packages/importer-api/src/layoutNotes.ts';
 
 /**
  * The measuring step of `@atlas/importer-api` (`LAYOUT_NOTES_SCRIPT`) as a
@@ -15,8 +18,12 @@ import { LAYOUT_NOTES_SCRIPT } from '../../../packages/importer-api/src/layoutNo
 export const LAYOUT_NOTES_MODULE = 'virtual:atlas-layout-notes';
 const RESOLVED = `\0${LAYOUT_NOTES_MODULE}`;
 
-/** The module's code: the step's function, as its default export. */
-export const layoutNotesModule = (): string => `export default (${LAYOUT_NOTES_SCRIPT});\n`;
+/**
+ * The module's code: the step's function, as its default export, and the
+ * look step (`LAYOUT_LOOK_SCRIPT`) as `look`.
+ */
+export const layoutNotesModule = (): string =>
+  `export default (${LAYOUT_NOTES_SCRIPT});\nexport const look = (${LAYOUT_LOOK_SCRIPT});\n`;
 
 export function layoutNotesPlugin(): Plugin {
   return {

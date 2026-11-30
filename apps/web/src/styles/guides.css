@@ -2037,3 +2037,41 @@ img[data-opens-large]:focus-visible {
   outline: 2px solid var(--atlas-accent);
   outline-offset: 2px;
 }
+
+/*
+ * A wiki's own look (guideLook.ts): the page area takes the wiki's
+ * background, words, font and the theme colours worked out from them
+ * through its style object; these rules only read what it sets.
+ */
+
+/* The colours mixed from the theme's (touch.css), mixed again from the wiki's. */
+.guide-look {
+  --touch-float: var(--atlas-surface);
+  --touch-tick-border: color-mix(in srgb, var(--atlas-muted) 65%, var(--atlas-border-strong));
+  --touch-text-soft: color-mix(in srgb, var(--atlas-text) 82%, var(--atlas-muted));
+}
+
+/* Coloured words of a guide, made readable for the wiki's page, dark or light, whatever the app's theme. */
+.guide-look[data-look-theme='dark'] .text-colour {
+  color: var(--text-colour-dark, currentColor);
+}
+
+.guide-look[data-look-theme='light'] .text-colour {
+  color: var(--text-colour-light, currentColor);
+}
+
+/* A small picture before a part, as the wiki shows one before a heading or a box's title. */
+.look-icon::before {
+  content: '';
+  display: inline-block;
+  width: var(--look-icon-width, 16px);
+  height: var(--look-icon-height, 16px);
+  margin-right: 0.35em;
+  vertical-align: middle;
+  background: var(--look-icon) center / contain no-repeat;
+}
+
+/* A table in the wiki's look is as wide as its cells, as on the wiki, so its own background ends with it. */
+.guide-look .guides-page-body table {
+  width: fit-content;
+}

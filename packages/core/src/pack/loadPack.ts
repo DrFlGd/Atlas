@@ -5,7 +5,9 @@ import {
   MAP_COLLECTIONS,
   PACK_COLLECTIONS,
   SUPPORTED_SCHEMA_VERSIONS,
+  WIKI_LOOK_FILE,
   checkPackIntegrity,
+  readWikiLook,
   packReadSchemas,
   type CollectionName,
   type PackData,
@@ -160,6 +162,11 @@ export async function loadPack(
   const items = read('checklistItems');
   const types = read('categories');
   const hasGuides = guides.then((raw) => Array.isArray(raw) && raw.length > 0);
+  // The wiki's own look (see `wikiLook.ts` in the schema package): only for a
+  // pack of pages, and read leniently, so a look that cannot be read is none.
+  const look = hasGuides.then((yes) =>
+    yes ? readJson(WIKI_LOOK_FILE, false).then(readWikiLook, () => null) : null,
+  );
   const raws = await Promise.all(
     COLLECTION_NAMES.map((name) => {
       if (name === 'guides') return guides;
@@ -193,10 +200,12 @@ export async function loadPack(
     return [name, parsed] as const;
   });
   const collections = Object.fromEntries(entries) as { [K in CollectionName]: PackData[K] };
+  const wikiLook = await look;
   const data: PackData = cleanRoutes({
     manifest: withoutLostHomePage(manifest, collections.guides),
     ...collections,
     categories: withoutLostPictures(collections.categories, collections.pictures),
+    ...(wikiLook ? { look: wikiLook } : {}),
   });
 
   const issues = checkPackIntegrity(data);

@@ -242,7 +242,7 @@ const ADDRESS_FUNCTIONS: Record<string, string> = {
  * is never taken for a rule. What is left is the sheet as it was. The frame
  * also removes, once a sheet is read, any value that still names an address.
  */
-export function defangSheet(css: string): string {
+export function defangSheet(css: string, picture?: (address: string) => string | null): string {
   let out = '';
   let i = 0;
   let previous = '';
@@ -277,8 +277,14 @@ export function defangSheet(css: string): string {
       const { name, end } = nameAt(css, i);
       const replacement = ADDRESS_FUNCTIONS[name.toLowerCase()];
       if (replacement !== undefined && css[end] === '(') {
-        out += replacement;
-        i = bracketsEnd(css, end);
+        const close = bracketsEnd(css, end);
+        // Noting a page's look: a picture's address becomes a mark that loads nothing.
+        const marked =
+          picture && replacement === 'url()'
+            ? picture(addressIn(css.slice(end + 1, close - 1)))
+            : null;
+        out += marked ?? replacement;
+        i = close;
         previous = ')';
         continue;
       }
@@ -296,6 +302,158 @@ export function defangSheet(css: string): string {
   return out;
 }
 
+/** The address written inside `url(…)`: without its quotes and spaces, its escapes read. */
+export function addressIn(inner: string): string {
+  let text = inner.trim();
+  const quote = text[0];
+  if ((quote === '"' || quote === "'") && text.endsWith(quote) && text.length >= 2) {
+    text = text.slice(1, -1);
+  }
+  return text.replace(/\\([0-9a-fA-F]{1,6}\s?|[\s\S])/gu, (_whole, escaped: string) => {
+    const hex = /^[0-9a-fA-F]{1,6}\s?$/u.test(escaped) ? parseInt(escaped, 16) : NaN;
+    return Number.isNaN(hex)
+      ? escaped
+      : hex > 0 && hex <= 0x10ffff
+        ? String.fromCodePoint(hex)
+        : '';
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The look of a page (see `LAYOUT_LOOK_SCRIPT` in the importer contract)
+
+/** The most pictures the frame marks for one pass. */
+export const MAX_PICTURE_MARKS = 65_536;
+
+/**
+ * The mark the frame lays out in place of the picture at `index` of its
+ * table: a gradient of two colours no page uses, which loads nothing and
+ * which the browser gives back as it is in a computed style.
+ */
+export const pictureMark = (index: number): string =>
+  `linear-gradient(rgb(1, 254, ${(index >> 8) & 255}), rgb(2, 253, ${index & 255}))`;
+
+const MARKED =
+  /linear-gradient\(\s*rgb\(\s*1,\s*254,\s*(\d{1,3})\s*\),\s*rgb\(\s*2,\s*253,\s*(\d{1,3})\s*\)\s*\)/gu;
+
+/**
+ * A computed value with each mark of a picture (see {@link pictureMark])
+ * made the address it stands for again, `url("…")`, or `none` for a mark
+ * with no address.
+ */
+export function unmarkPictures(value: string, addresses: readonly string[]): string {
+  return value.replace(MARKED, (_whole, high: string, low: string) => {
+    const address = addresses[Number(high) * 256 + Number(low)];
+    return address ? `url(${JSON.stringify(address)})` : 'none';
+  });
+}
+
+/** A font file a sheet names (`@font-face`): its family, weight and style, and its sources. */
+export interface SheetFont {
+  family: string;
+  weight?: string;
+  style?: string;
+  src: { url: string; format?: string }[];
+}
+
+/** The declarations of a block's text, by lowercase name: strings and brackets read as such. */
+function declarationsOf(block: string): Map<string, string> {
+  const out = new Map<string, string>();
+  let start = 0;
+  let i = 0;
+  const take = (end: number) => {
+    const text = block.slice(start, end);
+    const colon = text.indexOf(':');
+    if (colon > 0) out.set(text.slice(0, colon).trim().toLowerCase(), text.slice(colon + 1).trim());
+    start = end + 1;
+  };
+  while (i < block.length) {
+    const c = block[i]!;
+    if (c === '"' || c === "'") i = stringEnd(block, i);
+    else if (c === '(') i = bracketsEnd(block, i);
+    else if (c === '/' && block[i + 1] === '*') {
+      const close = block.indexOf('*/', i + 2);
+      i = close < 0 ? block.length : close + 2;
+    } else if (c === ';') {
+      take(i);
+      i++;
+    } else i++;
+  }
+  take(block.length);
+  return out;
+}
+
+/**
+ * The font files a sheet's text names, `@font-face` by `@font-face`, at
+ * any depth (inside `@media` too): their family, weight, style and the
+ * `https` addresses of their sources with their formats, each resolved
+ * against `base` (the sheet's address, or the page's for a block). Data
+ * addresses and others are left out, and so is a face with no source
+ * left. Read as text, as {@link defangSheet} reads a sheet: nothing is
+ * loaded. At most `most` faces.
+ */
+export function fontFacesOf(css: string, base: string, most = 40): SheetFont[] {
+  const out: SheetFont[] = [];
+  let i = 0;
+  while (i < css.length && out.length < most) {
+    const c = css[i]!;
+    if (c === '/' && css[i + 1] === '*') {
+      const close = css.indexOf('*/', i + 2);
+      i = close < 0 ? css.length : close + 2;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      i = stringEnd(css, i);
+      continue;
+    }
+    if (c !== '@') {
+      i++;
+      continue;
+    }
+    const { name, end } = nameAt(css, i + 1);
+    i = end;
+    if (name.toLowerCase() !== 'font-face') continue;
+    const open = statementEnd(css, end);
+    if (css[open] !== '{') continue;
+    let depth = 0;
+    let close = open;
+    for (; close < css.length; close++) {
+      const d = css[close]!;
+      if (d === '"' || d === "'") {
+        close = stringEnd(css, close) - 1;
+        continue;
+      }
+      if (d === '{') depth++;
+      else if (d === '}' && --depth === 0) break;
+    }
+    const declarations = declarationsOf(css.slice(open + 1, close));
+    i = close + 1;
+    const family = addressIn(declarations.get('font-family') ?? '').trim();
+    if (!family) continue;
+    const src: SheetFont['src'] = [];
+    const text = declarations.get('src') ?? '';
+    for (const match of text.matchAll(
+      /url\(\s*("[^"]*"|'[^']*'|[^)\s]*)\s*\)\s*(?:format\(\s*["']?([\w-]+)["']?\s*\))?/giu,
+    )) {
+      const address = addressIn(match[1] ?? '');
+      if (!address || /^data:/iu.test(address)) continue;
+      try {
+        const url = new URL(address, base);
+        if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
+        src.push({ url: url.href, ...(match[2] ? { format: match[2].toLowerCase() } : {}) });
+      } catch {
+        // Not an address.
+      }
+      if (src.length >= 8) break;
+    }
+    if (src.length === 0) continue;
+    const weight = declarations.get('font-weight');
+    const style = declarations.get('font-style');
+    out.push({ family, ...(weight ? { weight } : {}), ...(style ? { style } : {}), src });
+  }
+  return out;
+}
+
 /** A style sheet the page names, in its order: one it links to, by address, or a block of its own. */
 export type PageSheet = { address: string; media?: string } | { text: string; media?: string };
 
@@ -305,10 +463,11 @@ export interface KeptSheetText {
   text: string;
 }
 
-/** A sheet the frame is given, in order. */
+/** A sheet the frame is given, in order: with its address, for a sheet kept by it. */
 export interface FrameSheet {
   text: string;
   media?: string;
+  address?: string;
 }
 
 /**
@@ -332,10 +491,10 @@ export function sheetsFor(
   const linked = page.filter((sheet) => 'address' in sheet);
   const out: FrameSheet[] = [];
   const given = new Set<string>();
-  const give = (text: string, media?: string) => {
+  const give = (text: string, media?: string, address?: string) => {
     if (given.has(text) || !text.trim()) return;
     given.add(text);
-    out.push({ text, ...(media ? { media } : {}) });
+    out.push({ text, ...(media ? { media } : {}), ...(address ? { address } : {}) });
   };
   if (linked.length > 0) {
     let found = 0;
@@ -344,14 +503,14 @@ export function sheetsFor(
         const text = byAddress.get(sheet.address);
         if (text === undefined) continue;
         found++;
-        give(text, sheet.media);
+        give(text, sheet.media, sheet.address);
       } else {
         give(sheet.text, sheet.media);
       }
     }
     return found > 0 ? out : null;
   }
-  for (const sheet of kept) give(sheet.text);
+  for (const sheet of kept) give(sheet.text, undefined, sheet.address);
   for (const sheet of page) if ('text' in sheet) give(sheet.text, sheet.media);
   return out.length > 0 ? out : null;
 }

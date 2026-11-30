@@ -1313,6 +1313,11 @@ pub struct PackSource {
     /// videos without their files, each a tile that opens it on the web
     /// (`notKept: "leftOut"`).
     pub videos: bool,
+    /// The person ticked "Include the wiki's own look": the pack's
+    /// `look.json` and the pictures and fonts of its `look/` folder go in
+    /// the file (see `wikilook.rs`). Without it the file holds nothing of
+    /// the look.
+    pub look: bool,
     /// The title the game is shown under with other games, when it is in a
     /// group: the text `gamegroups::carried` gives, read whether or not the
     /// person's own files go in the file, as the description's game title
@@ -1633,6 +1638,11 @@ pub struct ExportOptions {
     /// the bytes of their files and subtitles; 0 when there are none.
     pub videos: u64,
     pub video_bytes: u64,
+    /// The files of the wiki's own look here (`look.json` and its pictures
+    /// and fonts), which "Include the wiki's own look" would add, and their
+    /// bytes; 0 when the pack has no look.
+    pub look_files: u64,
+    pub look_bytes: u64,
 }
 
 /// The default file name of an export.
@@ -1656,6 +1666,7 @@ pub fn export_options(source: &PackSource) -> Result<ExportOptions, String> {
     let reason = refusal(&analysis);
     let json_bytes: u64 = pack_file_entries(&source.root)?
         .iter()
+        .filter(|entry| entry.name != crate::wikilook::LOOK_FILE)
         .map(|entry| entry.size)
         .sum();
     let mut images = DirCache::new(&source.images);
@@ -1689,9 +1700,13 @@ pub fn export_options(source: &PackSource) -> Result<ExportOptions, String> {
     let shared = shared_pictures(&source.root, &source.images, false)?
         .map_or(Vec::new(), |shared| shared.files);
     let (videos, video_bytes) = videos_here(&source.root)?;
+    let (look_files, look_bytes) = crate::wikilook::look_entries(&source.root)
+        .map_or((0, 0), |(files, bytes, _)| (files, bytes));
     Ok(ExportOptions {
         videos,
         video_bytes,
+        look_files,
+        look_bytes,
         own_use_pictures,
         own_use_picture_bytes,
         type_pictures,
@@ -1765,6 +1780,10 @@ pub struct PackDetails {
     /// `styles.rs`), when there are any. Never in a pack file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub styles: Option<crate::styles::StylesFacts>,
+    /// The wiki's own look it keeps (see `wikilook.rs`), when it has one:
+    /// its pictures and fonts here. Never in a pack file's description.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub look: Option<crate::wikilook::LookFacts>,
 }
 
 /// The facts about an installed pack.
@@ -1819,6 +1838,7 @@ pub fn pack_details(source: &PackSource) -> Result<PackDetails, String> {
         pack_file: read_imported_record(&source.root),
         read_from: None,
         styles: crate::styles::facts(&source.root),
+        look: crate::wikilook::facts(&source.root),
     })
 }
 
@@ -1873,6 +1893,7 @@ pub fn pack_file_details(path: &Path, header: &Header) -> PackDetails {
             header: header.clone(),
         }),
         styles: None,
+        look: None,
     }
 }
 

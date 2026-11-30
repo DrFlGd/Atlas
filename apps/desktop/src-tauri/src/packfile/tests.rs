@@ -247,6 +247,7 @@ fn folder_source(dir: &Path) -> PackSource {
         type_pictures: false,
         smaller_pictures: false,
         videos: false,
+        look: false,
         group: None,
     }
 }
@@ -621,6 +622,7 @@ fn exports_images_from_the_overlay_of_a_pack_that_comes_with_the_app() {
         type_pictures: false,
         smaller_pictures: false,
         videos: false,
+        look: false,
         group: None,
     };
     let options = export_options(&source).unwrap();
@@ -1559,6 +1561,7 @@ fn exports_the_own_files_beside_the_game() {
             false,
             false,
             false,
+            false,
             &mut |_| {},
             &|| false,
         )
@@ -1598,6 +1601,7 @@ fn the_game_goes_by_its_group_title_with_or_without_own_files() {
             Detail::Overview,
             &dir.0.join(name),
             include,
+            false,
             false,
             false,
             false,
@@ -4402,6 +4406,65 @@ fn leaves_the_maps_icons_out_unless_asked_and_then_writes_version_9() {
         0
     );
     assert_eq!(categories_without_pictures(&plain).unwrap(), None);
+}
+
+#[test]
+fn leaves_the_wikis_look_out_unless_asked_and_then_writes_version_13() {
+    let dir = TempDir::new("packfile-look");
+    let pack = dir.0.join("pack");
+    write_pack(&pack, "1.0.0");
+    put_json(
+        &pack.join(crate::wikilook::LOOK_FILE),
+        &json!({"version": 1, "parts": {"page": {"background": "#203040", "picture": "p-sky"}},
+                "files": [{"id": "p-sky", "type": "picture", "file": "look/p-sky.png",
+                           "remote": "https://wiki.example.org/sky.png"},
+                          {"id": "f-reed", "type": "font", "file": "look/f-reed.woff2",
+                           "remote": "https://wiki.example.org/reed.woff2", "family": "Reed"}]}),
+    );
+    let sky = b"\x89PNG\r\n\x1a\nmade-up sky";
+    put(&pack.join("look/p-sky.png"), sky);
+    put(&pack.join("look/stray.png"), b"not named");
+    let options = export_options(&folder_source(&pack)).unwrap();
+    assert_eq!(options.look_files, 2);
+    assert!(options.look_bytes > sky.len() as u64);
+
+    // Not ticked: nothing of the look, and the file keeps its version.
+    let file = dir.0.join("plain.atlaspack");
+    let exported = run_export(&folder_source(&pack), Detail::Overview, &file).unwrap();
+    assert_eq!(exported.header.version, VERSION_WITHOUT_MINE);
+    let names = entry_names(&file);
+    assert!(!names.contains_key("look.json"), "{names:?}");
+    assert!(
+        !names.keys().any(|name| name.starts_with("look/")),
+        "{names:?}"
+    );
+
+    // Ticked: the look and its files here go in; version 13, and it comes back.
+    let file = dir.0.join("look.atlaspack");
+    let source = PackSource {
+        look: true,
+        ..folder_source(&pack)
+    };
+    let exported = run_export(&source, Detail::Overview, &file).unwrap();
+    assert_eq!(exported.header.version, atlas_pack::VERSION_WITH_LOOK);
+    let names = entry_names(&file);
+    assert!(names.contains_key("look.json"), "{names:?}");
+    assert!(names.contains_key("look/p-sky.png"), "{names:?}");
+    assert!(!names.contains_key("look/stray.png"), "{names:?}");
+    let imported = run_import(&file, &dir.0.join("maps")).unwrap();
+    let files = files_under(&imported.folder);
+    assert_eq!(files["look/p-sky.png"], sky);
+    assert!(files.contains_key("look.json"));
+
+    // A file of the look that is not what its name says: the pack file is refused.
+    put(&pack.join("look/p-sky.png"), b"<svg onload=\"x\"/>");
+    let file = dir.0.join("odd.atlaspack");
+    run_export(&source, Detail::Overview, &file).unwrap();
+    let refused = run_import(&file, &dir.0.join("odd-maps")).unwrap_err();
+    assert!(
+        format!("{refused:?}").contains("wiki's look"),
+        "{refused:?}"
+    );
 }
 
 /// A pack whose east map has a 3D model: two cells at levels 0 to 2, one

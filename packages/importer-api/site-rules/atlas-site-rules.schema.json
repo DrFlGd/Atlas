@@ -556,6 +556,76 @@
                     },
                     "additionalProperties": false
                   },
+                  "look": {
+                    "type": "object",
+                    "properties": {
+                      "keep": {
+                        "type": "boolean"
+                      },
+                      "shown": {
+                        "type": "string",
+                        "enum": ["wiki", "atlas"]
+                      },
+                      "content": {
+                        "type": "string"
+                      },
+                      "leaveOut": {
+                        "minItems": 1,
+                        "maxItems": 40,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "colours": {
+                        "type": "object",
+                        "properties": {
+                          "page": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "text": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "links": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "headings": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "fonts": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "minItems": 1,
+                            "maxItems": 6,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,62}$"
+                            }
+                          },
+                          "headings": {
+                            "minItems": 1,
+                            "maxItems": 6,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,62}$"
+                            }
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "additionalProperties": false
+                  },
                   "menu": {
                     "type": "object",
                     "properties": {
@@ -1122,6 +1192,76 @@
                         "items": {
                           "type": "string"
                         }
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "look": {
+                    "type": "object",
+                    "properties": {
+                      "keep": {
+                        "type": "boolean"
+                      },
+                      "shown": {
+                        "type": "string",
+                        "enum": ["wiki", "atlas"]
+                      },
+                      "content": {
+                        "type": "string"
+                      },
+                      "leaveOut": {
+                        "minItems": 1,
+                        "maxItems": 40,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "colours": {
+                        "type": "object",
+                        "properties": {
+                          "page": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "text": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "links": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "headings": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "fonts": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "minItems": 1,
+                            "maxItems": 6,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,62}$"
+                            }
+                          },
+                          "headings": {
+                            "minItems": 1,
+                            "maxItems": 6,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,62}$"
+                            }
+                          }
+                        },
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": false
@@ -1701,6 +1841,76 @@
                         "items": {
                           "type": "string"
                         }
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "look": {
+                    "type": "object",
+                    "properties": {
+                      "keep": {
+                        "type": "boolean"
+                      },
+                      "shown": {
+                        "type": "string",
+                        "enum": ["wiki", "atlas"]
+                      },
+                      "content": {
+                        "type": "string"
+                      },
+                      "leaveOut": {
+                        "minItems": 1,
+                        "maxItems": 40,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "colours": {
+                        "type": "object",
+                        "properties": {
+                          "page": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "text": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "links": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          "headings": {
+                            "type": "string",
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "fonts": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "minItems": 1,
+                            "maxItems": 6,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,62}$"
+                            }
+                          },
+                          "headings": {
+                            "minItems": 1,
+                            "maxItems": 6,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,62}$"
+                            }
+                          }
+                        },
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": false
@@ -3799,6 +4009,9 @@
                   "layout": {
                     "not": {}
                   },
+                  "look": {
+                    "not": {}
+                  },
                   "menu": {
                     "not": {}
                   }
@@ -4220,6 +4433,76 @@
                   "items": {
                     "type": "string"
                   }
+                }
+              },
+              "additionalProperties": false
+            },
+            "look": {
+              "type": "object",
+              "properties": {
+                "keep": {
+                  "type": "boolean"
+                },
+                "shown": {
+                  "type": "string",
+                  "enum": ["wiki", "atlas"]
+                },
+                "content": {
+                  "type": "string"
+                },
+                "leaveOut": {
+                  "minItems": 1,
+                  "maxItems": 40,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "colours": {
+                  "type": "object",
+                  "properties": {
+                    "page": {
+                      "type": "string",
+                      "pattern": "^#[0-9a-fA-F]{6}$"
+                    },
+                    "text": {
+                      "type": "string",
+                      "pattern": "^#[0-9a-fA-F]{6}$"
+                    },
+                    "links": {
+                      "type": "string",
+                      "pattern": "^#[0-9a-fA-F]{6}$"
+                    },
+                    "headings": {
+                      "type": "string",
+                      "pattern": "^#[0-9a-fA-F]{6}$"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "fonts": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "minItems": 1,
+                      "maxItems": 6,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,62}$"
+                      }
+                    },
+                    "headings": {
+                      "minItems": 1,
+                      "maxItems": 6,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,62}$"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
                 }
               },
               "additionalProperties": false

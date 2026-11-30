@@ -204,6 +204,21 @@ describe('own pages file', () => {
     expect(back.ok && back.file.own.pageWidth).toBe('site');
   });
 
+  it('keeps the look the person shows the pages in, and reads it tolerantly', () => {
+    const text = writeOwnPagesFile('demo', { ...own(), look: 'atlas' }, NOW);
+    expect(JSON.parse(text)).toMatchObject({ look: 'atlas' });
+    const read = readOwnPagesFile(JSON.parse(text));
+    expect(read.ok && read.file.own.look).toBe('atlas');
+    expect(JSON.parse(writeOwnPagesFile('demo', own(), NOW))).not.toHaveProperty('look');
+    expect(noOwnPages({ ...NO_OWN_PAGES, look: 'wiki' })).toBe(false);
+    expect(() => writeOwnPagesFile('demo', { ...own(), look: 'site' as never }, NOW)).toThrow();
+    const odd = readOwnPagesFile({ ...(JSON.parse(text) as object), look: 'site' });
+    expect(odd.ok && odd.file.own.look).toBeUndefined();
+    // An Atlas before it reads the file as before.
+    const before = ownPageReadSchemas.ownPagesFileSchema.omit({ look: true });
+    expect(before.safeParse(JSON.parse(text)).success).toBe(true);
+  });
+
   it('with a width, is read by an Atlas before it as before', () => {
     const before = ownPageReadSchemas.ownPagesFileSchema.omit({ pageWidth: true });
     const value = JSON.parse(

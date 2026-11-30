@@ -19,6 +19,7 @@ import {
   videoSchema,
 } from './entities';
 import { routesReadSchema, routesWriteSchema } from './routes';
+import { readWikiLook, wikiLookSchema } from './wikiLook';
 
 /**
  * Every collection a pack can hold, the JSON file it lives in (relative to the
@@ -181,6 +182,9 @@ export const packDataSchema = z.strictObject({
   pictures: PACK_COLLECTIONS.pictures.schema.transform(noneWhenEmpty).optional(),
   routes: PACK_COLLECTIONS.routes.schema.transform(noneWhenEmpty).optional(),
   videos: PACK_COLLECTIONS.videos.schema.transform(noneWhenEmpty).optional(),
+  // The wiki's own look (`look.json`, see `wikiLook.ts`): not a collection,
+  // and written only by an importer the app said keeps it.
+  look: wikiLookSchema.optional(),
 });
 
 /**
@@ -205,6 +209,10 @@ export const packDataReadSchema = z.object({
   pictures: PACK_COLLECTIONS.pictures.readSchema.optional(),
   routes: PACK_COLLECTIONS.routes.readSchema.optional(),
   videos: PACK_COLLECTIONS.videos.readSchema.optional(),
+  look: z
+    .unknown()
+    .optional()
+    .transform((value) => (value === undefined ? undefined : (readWikiLook(value) ?? undefined))),
 });
 
 export type PackData = z.infer<typeof packDataSchema>;

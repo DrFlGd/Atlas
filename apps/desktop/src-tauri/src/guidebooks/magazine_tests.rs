@@ -188,6 +188,7 @@ fn imports_a_pack_of_magazines_into_a_folder_as_the_android_app_does() {
         type_pictures: false,
         smaller_pictures: false,
         videos: false,
+        look: false,
         group: None,
     })
     .unwrap();

@@ -93,6 +93,34 @@ export function iconsHint(count: number, size: string): string {
   return `The ${icons} of the map this game was read from, downloaded for your own use (${size}). Without them, the file draws every type with Atlas’s own icons. Keep a file with them to yourself: they are not yours to pass on.`;
 }
 
+/**
+ * "What this wiki holds" of its own look: whether it keeps one, and the
+ * pictures and fonts of it here.
+ */
+export function lookText(look: { pictures: number; fonts: number; bytes: number }): string {
+  const parts = [
+    look.pictures > 0
+      ? `${numberFormat.format(look.pictures)} picture${look.pictures === 1 ? '' : 's'}`
+      : '',
+    look.fonts > 0 ? `${numberFormat.format(look.fonts)} font${look.fonts === 1 ? '' : 's'}` : '',
+  ].filter(Boolean);
+  const files =
+    parts.length > 0 ? `, with ${parts.join(' and ')} (${formatBytes(look.bytes)})` : '';
+  return `Kept for your own use${files}. Guides shows the pages in it, or in Atlas’s look, as you choose there.`;
+}
+
+/**
+ * The hint of "Include the wiki's own look": its pictures and fonts
+ * (`count`, without the look's own file) and the size of it all.
+ */
+export function lookHint(count: number, size: string): string {
+  const files =
+    count === 0
+      ? 'its colours, fonts and spacing'
+      : `its colours, fonts and spacing, with ${numberFormat.format(count)} picture${count === 1 ? '' : 's'} and font${count === 1 ? '' : 's'}`;
+  return `How the wiki this game was read from looks: ${files}, kept for your own use (${size}). Without it, the file shows the pages in Atlas’s own look. Keep a file with it to yourself: it is not yours to pass on.`;
+}
+
 /** "Pictures in the file": the pictures as this computer keeps them, or made smaller. */
 export type PicturesInFile = 'full' | 'smaller';
 

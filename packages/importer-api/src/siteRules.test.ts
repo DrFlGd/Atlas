@@ -85,8 +85,8 @@ describe('the guide', () => {
     // a map part with the site’s list of games and the page of each game,
     // a map part of 3D models, a site with one host for each game,
     // and the three examples of finding a game by its name (one with the game's other names).
-    // And a video part.
-    expect(blocks.length).toBe(24);
+    // And a video part, and a part that keeps the site's own look.
+    expect(blocks.length).toBe(25);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {
@@ -2149,6 +2149,54 @@ describe('the layout section of a wiki or guide part', () => {
     expect(
       fields(file({ pageWidth: 'wide' }, { type: 'map', reader: 'example-maps', start: '/' })),
     ).toEqual(['parts[0].layout']);
+  });
+});
+
+describe('the look section of a wiki or guide part', () => {
+  const file = (look: unknown, part: Record<string, unknown> = RULES_WIKI) => ({
+    ...SMALLEST,
+    parts: [{ ...part, look }],
+  });
+  const said = (value: unknown) => problems(value).map(problemText);
+
+  it('takes every entry with keep on, in a part read by rules, a built-in reader’s part and defaults', () => {
+    const look = {
+      keep: true,
+      shown: 'atlas',
+      content: '#page-body',
+      leaveOut: ['.share-box', '.banner-wide'],
+      colours: { page: '#fdf8ee', text: '#222222', links: '#1060a0', headings: '#603010' },
+      fonts: { text: ['Example Serif', 'serif'], headings: ['Example Display'] },
+    };
+    for (const value of [
+      file(look),
+      file(look, SMALLEST.parts[0]),
+      file({ keep: false }),
+      {
+        format: 'atlas-site-rules',
+        version: 1,
+        readerDefaults: {
+          reader: 'example-engine',
+          reading: { ways: ['fetch'] },
+          look: { keep: true },
+        },
+      },
+    ]) {
+      const checked = checkSiteRules(value);
+      expect(checked.ok ? [] : checked.problems).toEqual([]);
+    }
+  });
+
+  it('says in plain words what is wrong with an entry', () => {
+    expect(said(file({ colours: { page: '#ffffff' } }))).toEqual([
+      'Part 1, look.colours: is used only with "keep": true, which keeps the site\'s own look.',
+    ]);
+    expect(said(file({ keep: true, colours: { page: 'white' } })).length).toBe(1);
+    expect(said(file({ keep: true, fonts: { text: ['a{b}'] } })).length).toBe(1);
+    expect(said(file({ keep: true, shown: 'site' })).length).toBe(1);
+    expect(said(file({ keep: true, css: 'body {}' }))).toEqual([
+      'Part 1, look.css: is not a field of this format; a file holds only the fields the guide names.',
+    ]);
   });
 });
 

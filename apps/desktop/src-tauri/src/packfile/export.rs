@@ -253,7 +253,17 @@ pub fn write_part(
     let with_videos = videos.is_some();
     let pack_entries = pack_file_entries(&source.root)?;
     let with_routes = pack_entries.iter().any(|entry| entry.name == ROUTES_FILE);
+    // The wiki's own look: only when the person ticked it, with its files.
+    let look = if source.look {
+        crate::wikilook::look_entries(&source.root)
+    } else {
+        None
+    };
+    let with_look = look.is_some();
     for entry in pack_entries {
+        if entry.name == crate::wikilook::LOOK_FILE && !with_look {
+            continue;
+        }
         if entry.name == PICTURES_FILE {
             if let Some(pictures) = &pictures {
                 let list = pictures.list_bytes();
@@ -327,6 +337,13 @@ pub fn write_part(
     entries.extend(scenes.files);
     entries.extend(pictures.map(|pictures| pictures.files).unwrap_or_default());
     entries.extend(videos.map(|videos| videos.files).unwrap_or_default());
+    for (name, path, size) in look.map(|(_, _, files)| files).unwrap_or_default() {
+        entries.push(Entry {
+            name,
+            size,
+            data: EntryData::File(path),
+        });
+    }
     for (name, _, text) in mine.files() {
         entries.push(Entry {
             name: name.to_owned(),
@@ -351,7 +368,9 @@ pub fn write_part(
         format: FORMAT.to_owned(),
         // The lowest version that holds what the file carries, so an older
         // app reads every file it can.
-        version: if with_videos {
+        version: if with_look {
+            carried.max(atlas_pack::VERSION_WITH_LOOK)
+        } else if with_videos {
             carried.max(atlas_pack::VERSION_WITH_VIDEOS)
         } else if with_scenes {
             carried.max(VERSION_WITH_SCENES)

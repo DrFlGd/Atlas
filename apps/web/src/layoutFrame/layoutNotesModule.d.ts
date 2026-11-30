@@ -13,4 +13,10 @@ declare module 'virtual:atlas-layout-notes' {
     limits?: LayoutNotesLimits,
   ) => Element | null;
   export default measure;
+  /** `LAYOUT_LOOK_SCRIPT`'s function: the copy with the notes of the page's look added, or as it was. */
+  export const look: (
+    article: Element,
+    copy: Element,
+    limits?: LayoutNotesLimits,
+  ) => Element | null;
 }

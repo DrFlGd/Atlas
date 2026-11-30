@@ -1087,6 +1087,11 @@ export interface PackDetails {
    * when there are any: distinct sheets, their bytes, and sheets noted as not kept.
    */
   styles?: { sheets: number; bytes: number; leftOut: number };
+  /**
+   * The wiki's own look it keeps (`look.json`), when it has one: the
+   * pictures and fonts of it here, and their bytes.
+   */
+  look?: { pictures: number; fonts: number; bytes: number };
 }
 
 /** What is kept of a game's style sheets (`import/styles/` in its folder). */
@@ -1172,6 +1177,13 @@ export interface PackFileOptions {
    */
   videos?: number;
   videoBytes?: number;
+  /**
+   * The files of the wiki's own look (its `look.json` and the pictures and
+   * fonts it needs), which "Include the wiki's own look" would add, and
+   * their bytes. None or 0 when the pack has no look.
+   */
+  lookFiles?: number;
+  lookBytes?: number;
   /** A download of the pack is not over. */
   downloading: boolean;
 }
@@ -1436,6 +1448,31 @@ export interface PackFileProgress {
   picturesDone?: number;
   picturesTotal?: number;
   cancelling: boolean;
+}
+
+/** What {@link DesktopBridge.library.look} found of a game's own look. */
+export interface ShellLookHere {
+  /** The game has a `look.json`. */
+  look: boolean;
+  /** The pictures and fonts of the look that are here (`look/<name>`). */
+  files: { file: string; bytes: number }[];
+  /** Their bytes. */
+  bytes: number;
+}
+
+/** One answer to {@link DesktopBridge.tiles.fetchLookFile}. */
+export interface ShellFetchedLookFile {
+  url: string;
+  finalUrl: string;
+  status: number;
+  contentType: string;
+  retryAfter: string | null;
+  /** The bytes kept, for a successful answer that was a picture or font Atlas could keep. */
+  kept: number | null;
+  /** The answer was larger than the shell keeps, so it was not kept. */
+  tooLarge: boolean;
+  /** Why a successful answer was not kept, in plain words. */
+  problem: string | null;
 }
 
 /** One answer to {@link DesktopBridge.tiles.fetchPicture}. */
@@ -1741,6 +1778,18 @@ export interface DesktopBridge {
      * whatever its status. Rejects when the site could not be reached.
      */
     fetchPicture(url: string): Promise<ShellFetchedPicture>;
+    /**
+     * Reads one picture or font of a wiki's own look, as the app, and keeps
+     * it as `file` (`look/<name>`) in the game `packId`, at most `most`
+     * bytes: the answer, whatever its status. Rejects when the site could
+     * not be reached.
+     */
+    fetchLookFile(
+      packId: string,
+      url: string,
+      file: string,
+      most: number,
+    ): Promise<ShellFetchedLookFile>;
     /** Cuts a picture `fetchPicture` kept into map images, as "New map from a picture" does. */
     cutPicture(picture: string): Promise<ShellPictureCut>;
     /** Throws away kept pictures and cuts that no saved import names. */
@@ -1811,6 +1860,8 @@ export interface DesktopBridge {
   };
   library: {
     list(): Promise<Listing>;
+    /** What the game `packId` keeps of its wiki's own look; nothing when it has none. */
+    look(packId: string): Promise<ShellLookHere>;
     /** Asks for a pack folder and remembers it; its pack id, or null when the dialog was closed. */
     openPack(): Promise<string | null>;
     /** Asks for a folder of packs and remembers it; how many packs it has, or null. */
@@ -2262,6 +2313,7 @@ export interface DesktopBridge {
       smallerPictures?: boolean,
       includeTypePictures?: boolean,
       includeVideos?: boolean,
+      includeLook?: boolean,
     ): Promise<PackFileExported | null>;
     /** Asks for a file to import and reads its description. Null when the dialog was closed. */
     pick(): Promise<PackFileInfo | null>;
@@ -2320,6 +2372,7 @@ function noDownloads(): DesktopBridge['tiles'] {
     cancelPicture: missing,
     fetchPage: missing,
     fetchPicture: missing,
+    fetchLookFile: missing,
     cutPicture: missing,
     discardPictures: missing,
     fetchModel: missing,
@@ -2416,6 +2469,8 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           cancelPicture: () => call('picture_cancel'),
           fetchPage: (url) => call('import_fetch', { url }),
           fetchPicture: (url) => call('import_fetch_picture', { url }),
+          fetchLookFile: (packId, url, file, most) =>
+            call('import_fetch_look_file', { packId, url, file, most }),
           cutPicture: (picture) => call('import_cut_picture', { picture }),
           discardPictures: (pictures) => call('import_discard_pictures', { pictures }),
           fetchModel: (url, build, field) => call('import_fetch_model', { url, build, field }),
@@ -2454,6 +2509,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       : noDownloads(),
     library: {
       list: () => call('library_list'),
+      look: (packId) => call('library_look', { packId }),
       openPack: () => call('library_open_pack'),
       addFolder: () => call('library_add_folder'),
       removeLocation: (path) => call('library_remove_location', { path }),
@@ -2708,6 +2764,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
         smallerPictures,
         includeTypePictures,
         includeVideos,
+        includeLook,
       ) =>
         call('packfile_export', {
           id,
@@ -2718,6 +2775,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           includeTypePictures: includeTypePictures ?? false,
           smallerPictures: smallerPictures ?? false,
           includeVideos: includeVideos ?? false,
+          includeLook: includeLook ?? false,
         }),
       pick: () => call('packfile_pick'),
       inspect: (path) => call('packfile_inspect', { path }),

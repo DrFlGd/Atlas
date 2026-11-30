@@ -127,7 +127,17 @@ pub const FORMAT: &str = "atlas-pack-file";
 /// The newest version of the format this crate reads. A file is written at
 /// the lowest version that can hold what it carries, so an older app reads
 /// every file it can, and refuses a newer one with a message.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
+/// A file with a wiki's own look (`look.json`, and the pictures and fonts
+/// it names in `look/`), which the person ticked "Include the wiki's own
+/// look" for. Only such a file is written in it: every other file stays at
+/// the version of what else it carries, so an app made before it reads it,
+/// and refuses a file with a look as a file in a newer format.
+pub const VERSION_WITH_LOOK: u32 = 13;
+/// The file of a pack's wiki's own look.
+pub const LOOK_FILE: &str = "look.json";
+/// Where a pack keeps the pictures and fonts of its wiki's own look.
+pub const LOOK_DIR: &str = "look/";
 /// A file with videos (`videos.json`, and the files of the videos it
 /// carries in `videos/`): the pages of a video guide, or clips a page
 /// shows. Only such a file is written in it: every other file stays at the

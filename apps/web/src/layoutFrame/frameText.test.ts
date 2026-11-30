@@ -3,13 +3,17 @@ import {
   FRAME_POLICY,
   FRAME_SHELL,
   PICTURE_BOX,
+  addressIn,
   defangSheet,
   elementFate,
+  fontFacesOf,
   isAtlasAttribute,
   keptAttribute,
   ownSheetsFor,
   pictureBox,
+  pictureMark,
   sheetsFor,
+  unmarkPictures,
   type PageSheet,
 } from './frameText';
 
@@ -174,17 +178,17 @@ describe('the sheets a page is laid out with', () => {
       { address: 'https://wiki.example.org/skin.css' },
     ];
     expect(sheetsFor(page, kept)).toEqual([
-      { text: '.site {}', media: 'screen' },
+      { text: '.site {}', media: 'screen', address: 'https://wiki.example.org/site.css' },
       { text: '.own {}' },
-      { text: '.skin {}' },
+      { text: '.skin {}', address: 'https://wiki.example.org/skin.css' },
     ]);
   });
 
   it('are every sheet kept for a page that links to none, as a reader hands its parts over', () => {
     expect(sheetsFor([{ text: '.own {}' }], kept)).toEqual([
-      { text: '.skin {}' },
+      { text: '.skin {}', address: 'https://wiki.example.org/skin.css' },
       { text: '.block-of-another-page {}' },
-      { text: '.site {}' },
+      { text: '.site {}', address: 'https://wiki.example.org/site.css' },
       { text: '.own {}' },
     ]);
     expect(sheetsFor([], kept)).toHaveLength(3);
@@ -200,7 +204,7 @@ describe('the sheets a page is laid out with', () => {
   it('give the same text once', () => {
     expect(
       sheetsFor([{ address: 'https://wiki.example.org/skin.css' }, { text: '.skin {}' }], kept),
-    ).toEqual([{ text: '.skin {}' }]);
+    ).toEqual([{ text: '.skin {}', address: 'https://wiki.example.org/skin.css' }]);
   });
 });
 
@@ -221,5 +225,48 @@ describe('the sheets a saved page is laid out with, for a trial of a rules file'
     ).toBe('linked');
     expect(ownSheetsFor([])).toBe('none');
     expect(ownSheetsFor([{ text: '   ' }])).toBe('none');
+  });
+});
+
+describe('the look of a page in the frame', () => {
+  it('lays a picture out as a mark that loads nothing, and gives its address back', () => {
+    const seen: string[] = [];
+    const text = defangSheet(
+      '.a { background: #fff url("img/a.png") no-repeat } .b { list-style-image: url(b.svg) } .c { cursor: image-set("c.png" 1x) }',
+      (address) => {
+        seen.push(address);
+        return pictureMark(seen.length - 1);
+      },
+    );
+    expect(seen).toEqual(['img/a.png', 'b.svg']);
+    expect(text).not.toContain('a.png');
+    expect(text).toContain(pictureMark(0));
+    expect(text).toContain('cursor: none');
+    const computed = 'linear-gradient(rgb(1, 254, 0), rgb(2, 253, 1)), none';
+    expect(unmarkPictures(computed, ['https://w.example/a.png', 'https://w.example/b.png'])).toBe(
+      'url("https://w.example/b.png"), none',
+    );
+    expect(unmarkPictures(pictureMark(300), [])).toBe('none');
+  });
+
+  it('reads the font files a sheet names, at any depth, as addresses only', () => {
+    const css = `@media screen { @font-face { font-family: "Reed Sans"; src: url(fonts/reed.woff2) format("woff2"), url('data:font/woff;base64,AA') format('woff'), local(Reed); font-weight: 700 } }
+      @font-face{font-family:Tide;src:url("https://cdn.example/tide.ttf")}
+      @font-face { font-family: Empty; src: local(Empty) }
+      .x { content: "@font-face { font-family: Not }" }`;
+    expect(fontFacesOf(css, 'https://wiki.example.org/skin/site.css')).toEqual([
+      {
+        family: 'Reed Sans',
+        weight: '700',
+        src: [{ url: 'https://wiki.example.org/skin/fonts/reed.woff2', format: 'woff2' }],
+      },
+      { family: 'Tide', src: [{ url: 'https://cdn.example/tide.ttf' }] },
+    ]);
+  });
+
+  it('reads an address written in a url() as the browser does', () => {
+    expect(addressIn(' "a b.png" ')).toBe('a b.png');
+    expect(addressIn("'x.png'")).toBe('x.png');
+    expect(addressIn('\\61 .png')).toBe('a.png');
   });
 });

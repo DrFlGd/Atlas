@@ -3,6 +3,7 @@ import {
   contentsText,
   installedImagesText,
   localDate,
+  lookText,
   sourceText,
   stylesText,
 } from './packFileText';
@@ -65,6 +66,12 @@ export function PackDetailsView({ details }: { details: PackDetails }) {
         <>
           <dt>Style sheets kept</dt>
           <dd data-testid="pack-details-styles">{styles}</dd>
+        </>
+      ) : null}
+      {details.look ? (
+        <>
+          <dt>The wiki’s own look</dt>
+          <dd data-testid="pack-details-look">{lookText(details.look)}</dd>
         </>
       ) : null}
       {details.readFrom ? (

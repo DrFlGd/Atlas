@@ -450,7 +450,7 @@ Some sites give each game a host of its own under one domain, such as `lantern-q
 
 ## The layout of the pages
 
-Every reader keeps the layout of a page as well as it can tell it, by general rules that need no file: blocks the page sets side by side stay side by side (two to four on a line), a box with a title is a card, a list set on one line is a row, a list flowed in columns stays in columns, and a centred block stays centred. A page read in the app's window carries notes of how the browser laid it out, with the site's style sheets, and those notes count first; a page fetched by itself keeps only the layout its HTML states. Atlas shows each form in its own frames and colours, never the site's.
+Every reader keeps the layout of a page as well as it can tell it, by general rules that need no file: blocks the page sets side by side stay side by side (two to four on a line), a box with a title is a card, a list set on one line is a row, a list flowed in columns stays in columns, and a centred block stays centred. A page read in the app's window carries notes of how the browser laid it out, with the site's style sheets, and those notes count first; a page fetched by itself keeps only the layout its HTML states. Atlas shows each form in its own frames and colours, unless the part keeps the site's own look (see "The look of the pages" below).
 
 A wiki or guide part, whichever reader reads it, may hold a `layout` section for what the general rules get wrong on one site, and for the owner's choices about its pages. So may a reader's defaults, for every site of that reader; a part's own entries then win, entry by entry. Leave the section out until a saved page shows a need for it. Every entry is optional.
 
@@ -535,6 +535,43 @@ Such pages are private: they hold the site's own words and pictures. Never commi
 - No page is ever fetched to check a layout, by you or by a tool. Work on the pages the owner saved.
 - Layout work changes the `layout` section only. A file's limits (its ways of reading, its pause, its pages, its licence answers, a refusal) are never widened as part of it. When the layout seems to need that, stop and ask the owner.
 - Say in your report which pages you checked, in which way, what you changed and what still differs.
+
+## The look of the pages
+
+A wiki or guide part, and a reader's defaults, may hold a `look` section: whether the Importer keeps the site's own look, for the owner's own use, so that Atlas can show the pages as close to the site as it can (its fonts, colours, backgrounds, small pictures, spacing, borders, and the look of its boxes and tables), with everything Atlas adds still working. It is off unless `keep` is `true`. Turn it on only for a site whose pages have a look of their own worth keeping, and only after the owner has said so.
+
+```json
+{
+  "type": "wiki",
+  "reader": "rules",
+  "start": "/",
+  "pages": { "include": ["/**"] },
+  "contents": { "from": "sitemap" },
+  "article": { "content": "main article", "title": "main h1" },
+  "reading": { "ways": ["fetch", "window", "browse"] },
+  "look": {
+    "keep": true,
+    "shown": "wiki",
+    "content": ".page-body",
+    "leaveOut": [".promo-banner"],
+    "colours": { "links": "#2f6fb0" },
+    "fonts": { "headings": ["Example Serif", "serif"] }
+  }
+}
+```
+
+| Field      | Form                                                                                 | Meaning                                                                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `keep`     | `true` or `false`, default `false`                                                   | `true` keeps the look of the site's pages as the browser shows it. Nothing else of this section is used without it                                     |
+| `shown`    | `wiki` or `atlas`, default `wiki`                                                    | How Guides shows the pages until the owner chooses: in the site's look or in Atlas's. The owner switches between them in Guides, and their choice wins |
+| `content`  | selector                                                                             | The part of a page whose background, words and font are the page's, when it is not the article itself (an inner box that holds the text, say)          |
+| `leaveOut` | list of 1 to 40 selectors                                                            | Parts of a page whose look is not read: advertising and the site's own bars, besides those the Importer knows advertising by on any site               |
+| `colours`  | object with `page`, `text`, `links`, `headings`, each `#` and six hexadecimal digits | Colours that win over those read: the page's background, its words, its links and its headings                                                         |
+| `fonts`    | object with `text` and `headings`, each a list of 1 to 6 font names                  | Fonts that win over those read, best first, such as `["Example Serif", "serif"]`                                                                       |
+
+How it works. The look is read where the layout is read: on pages read in the app's window or as the owner browses, from what the browser shows, and on pages the app fetched or kept, in the same closed frame it lays them out in, with the site's style sheets and every picture in them replaced by a mark that loads nothing. Only values of a closed list are kept, each checked as a value of its kind (a colour, a length within bounds, a font's name); no text of the site's style sheets reaches Atlas. The pictures the look uses (backgrounds, small icons, list bullets) and the font files of its fonts are fetched afterwards by the app, as it fetches pages: the site's rules file, its `robots.txt`, the pause and the app's own name, from the site's own host or the hosts its importer names only, and never for pages read as the owner browsed. The site's header, menus, footer, scripts and advertising are never part of it. A pack file leaves the look out unless the owner ticks "Include the wiki's own look".
+
+A wiki already read gets its look once it is built again from its saved pages, or its pages are read again. Check the look the way you check the layout (see "Checking the layout"), on saved pages only: never fetch a page, and never commit a saved page or anything made from it.
 
 ## The menu of a wiki
 

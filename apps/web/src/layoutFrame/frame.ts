@@ -7,17 +7,21 @@ import {
   readLayoutNotesMark,
   type PageLayoutRequest,
 } from '@atlas/importer-api';
-import measure from 'virtual:atlas-layout-notes';
+import measure, { look as measureLook } from 'virtual:atlas-layout-notes';
 import { sheetAddress } from '../state/pageStyles';
 import {
   FRAME_SHELL,
   defangSheet,
   elementFate,
+  fontFacesOf,
   isAtlasAttribute,
   keptAttribute,
   ownSheetsFor,
   pictureBox,
+  pictureMark,
   sheetsFor,
+  unmarkPictures,
+  MAX_PICTURE_MARKS,
   type FrameSheet,
   type KeptSheetText,
   type PageSheet,
@@ -78,6 +82,58 @@ export interface LayoutFrame {
 /** Each element's place in a copy of the page, so its notes find their way back. */
 const PLACE = 'data-atlas-at';
 const NOTE_NAMES: readonly string[] = Object.values(LAYOUT_NOTE_ATTRIBUTES);
+/** The notes of a page's look, which a page laid out for its look only gets alone. */
+const LOOK_NAMES: readonly string[] = [LAYOUT_NOTE_ATTRIBUTES.style, LAYOUT_NOTE_ATTRIBUTES.styles];
+
+/**
+ * The notes of a page's look as the frame gives them back: each picture's
+ * mark made its address again, and the font files the sheets name for the
+ * families the looks use (`fonts`), read from the sheets' text.
+ */
+function lookNotes(
+  written: string,
+  addresses: readonly string[],
+  sheets: readonly FrameSheet[],
+  pageUrl: string,
+): string | null {
+  let note: { page?: Record<string, unknown>; s?: Record<string, unknown>[]; fonts?: unknown[] };
+  try {
+    note = JSON.parse(written) as typeof note;
+  } catch {
+    return null;
+  }
+  const unmark = (record: Record<string, unknown> | undefined) => {
+    if (!record) return;
+    for (const [key, value] of Object.entries(record)) {
+      if (typeof value === 'string') record[key] = unmarkPictures(value, addresses);
+      else if (typeof value === 'object' && value !== null)
+        unmark(value as Record<string, unknown>);
+    }
+  };
+  unmark(note.page);
+  for (const record of note.s ?? []) unmark(record);
+  const used = new Set<string>();
+  for (const record of [note.page, ...(note.s ?? [])]) {
+    const families = typeof record?.ff === 'string' ? record.ff : '';
+    for (const family of families.split(',')) {
+      const bare = family
+        .trim()
+        .replace(/^["']|["']$/gu, '')
+        .toLowerCase();
+      if (bare) used.add(bare);
+    }
+  }
+  const fonts = Array.isArray(note.fonts) ? [...note.fonts] : [];
+  for (const sheet of sheets) {
+    for (const face of fontFacesOf(sheet.text, sheet.address ?? pageUrl)) {
+      if (fonts.length >= 40) break;
+      if (used.has(face.family.toLowerCase())) fonts.push(face);
+    }
+  }
+  note.fonts = fonts;
+  const out = JSON.stringify(note);
+  return out.length <= 400_000 ? out : null;
+}
 
 /** Gives the app's window its turn. */
 const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -175,7 +231,11 @@ function articleOf(doc: Document, selectors: readonly string[] | undefined): Ele
  * element marked with its place in the page; the style each element is
  * given, by place.
  */
-function harmless(copy: Element, copies: readonly Element[]): Map<string, string> {
+function harmless(
+  copy: Element,
+  copies: readonly Element[],
+  picture?: (address: string) => string | null,
+): Map<string, string> {
   const styles = new Map<string, string>();
   for (const el of copies) {
     if (el !== copy && !copy.contains(el)) continue;
@@ -204,7 +264,7 @@ function harmless(copy: Element, copies: readonly Element[]): Map<string, string
       });
       if (box) style = style ? `${style}; ${box}` : box;
     }
-    if (style && place !== null) styles.set(place, defangSheet(style));
+    if (style && place !== null) styles.set(place, defangSheet(style, picture));
     if (fate === 'div') {
       const div = el.ownerDocument.createElement('div');
       for (const attribute of Array.from(el.attributes)) {
@@ -263,13 +323,39 @@ export async function openLayoutFrame(host: Document = document): Promise<Layout
   const doc: Document = shown;
   // The sheets of the pass, read once each: the frame's document stays the same from page to page.
   const built = new Map<string, CSSStyleSheet>();
-  const sheetOf = (sheet: FrameSheet): CSSStyleSheet | null => {
-    const key = `${sheet.media ?? ''}\n${sheet.text}`;
+  // The pictures the sheets of the pass name, for the notes of a page's look: each address once,
+  // laid out as a mark that loads nothing (see `pictureMark`).
+  const pictures: string[] = [];
+  const pictureAt = new Map<string, number>();
+  const markOf =
+    (base: string) =>
+    (written: string): string | null => {
+      let address: string;
+      try {
+        address = new URL(written, base).href;
+      } catch {
+        return null;
+      }
+      if (!/^https?:/iu.test(address) || address.length > 2048) return null;
+      let at = pictureAt.get(address);
+      if (at === undefined) {
+        if (pictures.length >= MAX_PICTURE_MARKS) return null;
+        at = pictures.length;
+        pictures.push(address);
+        pictureAt.set(address, at);
+      }
+      return pictureMark(at);
+    };
+  const sheetOf = (sheet: FrameSheet, look: string | null): CSSStyleSheet | null => {
+    // A sheet's pictures are read against its own address, a block's against its page's.
+    const key = `${look === null ? '' : `look ${sheet.address ?? look}`}\n${sheet.media ?? ''}\n${sheet.text}`;
     const known = built.get(key);
     if (known) return known;
     try {
       const made = new view.CSSStyleSheet(sheet.media ? { media: sheet.media } : {});
-      made.replaceSync(defangSheet(sheet.text));
+      made.replaceSync(
+        defangSheet(sheet.text, look === null ? undefined : markOf(sheet.address ?? look)),
+      );
       scrubRules(made.cssRules, (at) => {
         made.deleteRule(at);
       });
@@ -294,12 +380,18 @@ export async function openLayoutFrame(host: Document = document): Promise<Layout
         page.documentElement,
         ...Array.from(page.documentElement.getElementsByTagName('*')),
       ];
-      // Any notes the page has are not the app's.
+      // Any notes the page has are not the app's; a page laid out for its look only keeps those
+      // of its layout, which a reader of the app wrote (see `PageLayoutRequest.lookOnly`).
+      const lookOnly = request.look === true && request.lookOnly === true;
       for (const el of originals) {
         for (const attribute of Array.from(el.attributes)) {
-          if (isAtlasAttribute(attribute.name)) el.removeAttribute(attribute.name);
+          if (!isAtlasAttribute(attribute.name)) continue;
+          if (lookOnly && !LOOK_NAMES.includes(attribute.name)) continue;
+          el.removeAttribute(attribute.name);
         }
       }
+      // The page's own address, which its blocks and its elements' styles are read against.
+      const look = request.look === true ? baseOf(page, request.url) : null;
       const named = pageSheetsOf(page, request.url);
       const own = kept === 'own' ? ownSheetsFor(named) : null;
       if (own === 'linked') return { kind: 'skipped', reason: 'linked-sheets' };
@@ -314,12 +406,12 @@ export async function openLayoutFrame(host: Document = document): Promise<Layout
       copies.forEach((el, place) => {
         el.setAttribute(PLACE, String(place));
       });
-      const styles = harmless(copy, copies);
+      const styles = harmless(copy, copies, look === null ? undefined : markOf(look));
       await turn();
       if (elapsed() > LAYOUT_PAGE_MS) return { kind: 'skipped', reason: 'time' };
 
       // Into the frame: the copy, its sheets, and each element's own style, set by the app.
-      doc.adoptedStyleSheets = sheets.flatMap((sheet) => sheetOf(sheet) ?? []);
+      doc.adoptedStyleSheets = sheets.flatMap((sheet) => sheetOf(sheet, look) ?? []);
       doc.replaceChild(doc.importNode(copy, true), doc.documentElement);
       for (const el of Array.from(doc.getElementsByTagName('*'))) {
         const place = el.getAttribute(PLACE);
@@ -342,19 +434,32 @@ export async function openLayoutFrame(host: Document = document): Promise<Layout
       const place = root.getAttribute(PLACE);
       const twin = place === null ? null : (copies[Number(place)] ?? null);
       const noted = measure(root, twin, { ms: Math.min(LAYOUT_NOTES_MS, left) });
+      if (noted && look !== null) {
+        // The look of the page, measured on the same copy; its pictures' marks made addresses again.
+        const ms = Math.max(1, Math.min(LAYOUT_NOTES_MS, LAYOUT_PAGE_MS - elapsed()));
+        measureLook(root, noted, { ms });
+        const written = noted.getAttribute(LAYOUT_NOTE_ATTRIBUTES.styles);
+        const notes = written === null ? null : lookNotes(written, pictures, sheets, look);
+        if (notes === null) noted.removeAttribute(LAYOUT_NOTE_ATTRIBUTES.styles);
+        else noted.setAttribute(LAYOUT_NOTE_ATTRIBUTES.styles, notes);
+      }
       empty();
       if (!noted || !readLayoutNotesMark(noted.getAttribute(LAYOUT_NOTE_ATTRIBUTES.layout) ?? '')) {
         return { kind: 'skipped', reason: 'no-notes' };
       }
-      // The notes, on the page's own elements.
+      // The notes, on the page's own elements: only those of its look for a page laid out for that.
+      const names = lookOnly ? LOOK_NAMES : NOTE_NAMES;
       for (const el of [noted, ...Array.from(noted.getElementsByTagName('*'))]) {
         const place = el.getAttribute(PLACE);
         const original = place === null ? undefined : originals[Number(place)];
         if (!original) continue;
-        for (const name of NOTE_NAMES) {
+        for (const name of names) {
           const value = el.getAttribute(name);
           if (value !== null) original.setAttribute(name, value);
         }
+      }
+      if (lookOnly && !noted.hasAttribute(LAYOUT_NOTE_ATTRIBUTES.styles)) {
+        return { kind: 'skipped', reason: 'no-notes' };
       }
       return { kind: 'noted', html: written(page) };
     } catch {
@@ -371,6 +476,8 @@ export async function openLayoutFrame(host: Document = document): Promise<Layout
     layOut,
     close() {
       built.clear();
+      pictures.length = 0;
+      pictureAt.clear();
       frame.remove();
     },
   };

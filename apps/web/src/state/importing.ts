@@ -71,6 +71,8 @@ import {
 } from '@atlas/importer-api';
 import {
   COLLECTION_NAMES,
+  WIKI_LOOK_FILE,
+  type WikiLook,
   MANIFEST_FILE,
   PACK_COLLECTIONS,
   describePack,
@@ -140,6 +142,8 @@ import {
   sheetFromAnswer,
   type SheetAnswer,
 } from './pageStyles';
+import { fetchLookFiles } from './lookFiles';
+import { refreshLookHere, useLookHere } from './lookShown';
 import {
   choiceGame,
   choicePageKeys,
@@ -1181,6 +1185,77 @@ function keepStylesOf(
       fileHosts,
     }),
   );
+}
+
+// ---------------------------------------------------------------------------
+// The pictures and fonts of a wiki's own look (see `lookFiles.ts`)
+
+/** By game: the look of its last save whose files wait to be fetched, and the page it came from. */
+const lookWaiting = new Map<string, { look: WikiLook; importer: AtlasImporter; pageUrl: string }>();
+/** The files of each game asked for in the go `session` (tried once a go). */
+let lookTried: { session: number; byGame: Map<string, Set<string>> } = {
+  session: -1,
+  byGame: new Map(),
+};
+
+/**
+ * Once a game whose pack keeps a wiki's look (`look.json`) is saved: fetches
+ * the look's pictures and fonts that are not here yet, after the style
+ * work before it, as the app fetches pages ({@link askAsApp}): the site's
+ * rules file, its `robots.txt`, the pause and the app's own name; only
+ * from the page's own host or one its importer names for files, never for
+ * pages read as the person browsed, and only where the app fetches style
+ * sheets itself. A refusal of the site stops the rest.
+ */
+function queueLookFiles(
+  shell: NonNullable<typeof desktop>,
+  importer: AtlasImporter,
+  pageUrl: string,
+  packId: string,
+  look: WikiLook,
+): void {
+  if (!fetchesSheets() || !(look.files ?? []).some((file) => file.remote)) return;
+  const waiting = lookWaiting.has(packId);
+  lookWaiting.set(packId, { look, importer, pageUrl });
+  if (waiting) return;
+  const id = session;
+  queueStyles(async () => {
+    const next = lookWaiting.get(packId);
+    lookWaiting.delete(packId);
+    if (!next || !fetchesSheets() || id !== session) return;
+    const here = await shell.library.look(packId).catch(() => null);
+    if (!here) return;
+    if (lookTried.session !== id) lookTried = { session: id, byGame: new Map() };
+    const tried = lookTried.byGame.get(packId) ?? new Set<string>();
+    lookTried.byGame.set(packId, tried);
+    const info = siteInfoOf(next.importer, next.pageUrl);
+    const limits = limitsOf(next.importer, next.pageUrl);
+    const pauseMs = (info.pause ?? 0) * 1000;
+    const kept = await fetchLookFiles(
+      next.look,
+      next.pageUrl,
+      info.fileHosts ?? [],
+      here,
+      tried,
+      async (file, most) => {
+        try {
+          const asked = await askAsApp(shell, file.remote, id, limits, {
+            ask: (at) => shell.tiles.fetchLookFile(packId, at, file.file, most),
+            pauseMs,
+          });
+          if (asked.kind === 'cancelled' || asked.kind === 'refused') return { kind: 'stop' };
+          if (asked.kind !== 'answer') return { kind: 'not' };
+          const answer = asked.answer;
+          if (refusalOf(answer.status, answer.retryAfter)) return { kind: 'stop' };
+          return answer.kept !== null ? { kind: 'kept', bytes: answer.kept } : { kind: 'not' };
+        } catch {
+          return { kind: 'not' };
+        }
+      },
+    );
+    // Guides shows the files kept now, where it shows the game.
+    if (kept > 0 && useLookHere.getState().packId === packId) await refreshLookHere(packId);
+  });
 }
 
 /**
@@ -2227,6 +2302,8 @@ export function importContext(
     keepsPageWidth: true,
     // And the width of the site’s own pages, and the page width that shows them at it.
     keepsSiteWidth: true,
+    // A wiki's own look (`look.json`): kept, its files fetched after the pack is saved.
+    keepsWikiLook: true,
     // And which links of the pages name a location of a map.
     keepsMapLinks: true,
     // And the guides the site itself files a page under.
@@ -2334,6 +2411,8 @@ export function packFiles(pack: PackData): Record<string, string> {
   for (const name of COLLECTION_NAMES) {
     files[PACK_COLLECTIONS[name].file] = `${JSON.stringify(pack[name] ?? [], null, 2)}\n`;
   }
+  // The wiki's own look, when the importer kept one; without it the shell removes one kept before.
+  if (pack.look) files[WIKI_LOOK_FILE] = `${JSON.stringify(pack.look)}\n`;
   return files;
 }
 
@@ -2637,6 +2716,10 @@ async function convertPage(
     }
     notePackSaved(outcome.packId);
     applyListing(listing);
+    // The pictures and fonts of the wiki's own look; never for pages read as the person browsed.
+    if (desktop && outcome.pack.look && (page.way ?? site?.way) !== 'browse') {
+      queueLookFiles(desktop, importer, page.url, outcome.packId, outcome.pack.look);
+    }
     // A new game with the title of one here: offered once to show them under one title.
     if (__ATLAS_DOWNLOADS__ && !existing) void offerSameTitle(outcome.packId);
     const entry = useAtlas.getState().catalog.find((p) => p.id === outcome.packId);
