@@ -185,8 +185,10 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
-          ## New in 0.38.1
+          ## New in 0.39.0
 
+          - **A wiki's own look.** A wiki or guide can now be shown in its own look: its fonts, colours, background, small pictures, spacing and the look of its boxes and tables. Press **Atlas look / Wiki's look** next to Page width to switch. Ads and the site's menus and bars are left out. The look is kept only on your computer, for sites whose rules file allows it, and exports leave it out unless you tick **Include the wiki's own look**. A wiki you already have picks up its look after **Build again from saved pages** in the Atlas Importer 0.39.0.
+          - **Captions in video guides:** a CC button with a language menu, and search finds words said in videos, pressing a result plays from that moment.
           - **Pack files say how many videos they hold.** A pack file's description now counts its videos and how many of their files are inside, so other apps can show it on a pack's card. Nothing changes in how Atlas shows packs.
 
           This version has passed the automatic checks only.
