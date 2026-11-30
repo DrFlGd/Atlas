@@ -4,7 +4,9 @@
 //! folder, which other computers share):
 //!
 //! - `kept-packs.json`, the setting: whether it is on, the folder (none for
-//!   the default, the packs folder) and how often it is checked.
+//!   the default, the packs folder), how often it is checked, and whether
+//!   packs carry their video files ("Include videos"; absent is off, as in
+//!   a file written before it).
 //! - `kept-packs-record.json`, the record: for which folder it is, when it
 //!   was last checked, and for each pack this app wrote (or found in the
 //!   folder in step with its own copy) where it lies, when it was written,
@@ -79,6 +81,9 @@ pub struct Setting {
     /// The folder chosen; none for the default (the packs folder).
     pub folder: Option<PathBuf>,
     pub schedule: Schedule,
+    /// "Include videos": packs carry the files of their videos, so they
+    /// play without the internet. Off by default.
+    pub videos: bool,
 }
 
 /// One pack in the record.
@@ -166,6 +171,7 @@ impl Store {
             "on": setting.on,
             "folder": setting.folder.as_ref().map(|folder| folder.display().to_string()),
             "schedule": setting.schedule,
+            "videos": setting.videos,
         });
         self.write(&self.setting_path(), &value)
     }
@@ -269,6 +275,10 @@ fn setting_of(value: &Value) -> Option<Setting> {
             .cloned()
             .and_then(|schedule| serde_json::from_value(schedule).ok())
             .unwrap_or_default(),
+        videos: value
+            .get("videos")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 

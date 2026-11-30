@@ -61,9 +61,23 @@ fn the_setting_and_the_record_are_read_as_untrusted() {
         on: true,
         folder: Some(folder.clone()),
         schedule: Schedule::Weekly,
+        videos: true,
     };
     store.write_setting(&setting).unwrap();
     assert_eq!(store.read_setting(), setting);
+    // A setting written before "Include videos" has it off.
+    put_json(
+        &store.setting_path(),
+        &json!({"format": "atlas-kept-packs", "version": 1, "on": true,
+                "folder": folder.display().to_string(), "schedule": "weekly"}),
+    );
+    assert_eq!(
+        store.read_setting(),
+        Setting {
+            videos: false,
+            ..setting.clone()
+        }
+    );
 
     let entry = written(folder.join("Test Valley.atlaspack"));
     let record = Record {
@@ -115,14 +129,15 @@ fn the_setting_and_the_record_are_read_as_untrusted() {
     // A setting with an odd schedule or folder keeps what it can.
     put_json(
         &store.setting_path(),
-        &json!({"format": "atlas-kept-packs", "version": 1, "on": true, "folder": "relative", "schedule": "hourly"}),
+        &json!({"format": "atlas-kept-packs", "version": 1, "on": true, "folder": "relative", "schedule": "hourly", "videos": "yes"}),
     );
     assert_eq!(
         store.read_setting(),
         Setting {
             on: true,
             folder: None,
-            schedule: Schedule::Start
+            schedule: Schedule::Start,
+            videos: false
         }
     );
 }
@@ -389,6 +404,7 @@ fn never_replaces_a_pack_with_an_older_one() {
     let game_of = |updated: &str| Game {
         updated: at(updated),
         fingerprint: &ours,
+        video_files: 0,
     };
     let same = game_of("2026-11-10T21:32:10Z");
     let record = Written {
@@ -417,6 +433,7 @@ fn never_replaces_a_pack_with_an_older_one() {
     let none_here = Game {
         updated: None,
         fingerprint: &ours,
+        video_files: 0,
     };
     assert_eq!(
         decide(&none_here, None, &[older], true),
@@ -434,7 +451,42 @@ fn never_replaces_a_pack_with_an_older_one() {
         ..record.clone()
     };
     assert_eq!(
-        decide(&same, Some(&changed), &[last], true),
+        decide(&same, Some(&changed), std::slice::from_ref(&last), true),
+        Action::Replace
+    );
+    // "Include videos" changed since this computer's last write: written
+    // again, with the files of its videos or without them.
+    let with_videos = Game {
+        video_files: 2,
+        ..same.clone()
+    };
+    assert_eq!(
+        decide(
+            &with_videos,
+            Some(&record),
+            std::slice::from_ref(&last),
+            true
+        ),
+        Action::Replace
+    );
+    let mut last_with_videos = last.clone();
+    last_with_videos.header.contents.video_files = 2;
+    assert_eq!(
+        decide(
+            &with_videos,
+            Some(&record),
+            std::slice::from_ref(&last_with_videos),
+            true
+        ),
+        Action::UpToDate
+    );
+    assert_eq!(
+        decide(
+            &same,
+            Some(&record),
+            std::slice::from_ref(&last_with_videos),
+            true
+        ),
         Action::Replace
     );
     // Another computer's file of the same change, made before or after
@@ -630,6 +682,7 @@ impl World {
                     on: true,
                     folder: folder.map(Path::to_path_buf),
                     schedule: Schedule::Start,
+                    videos: false,
                 })
                 .unwrap();
         })
@@ -749,6 +802,77 @@ fn writes_a_new_pack_and_keeps_it_where_the_person_puts_it() {
     assert_eq!(row.state, RowState::UpToDate, "{status:#?}");
     assert_eq!(row.extra_copies.len(), 1);
     assert_eq!(world.files().0.len(), 2);
+}
+
+#[test]
+fn include_videos_writes_the_packs_again_with_their_video_files() {
+    let world = World::new("keep-videos");
+    put_json(
+        &world.game.join("videos.json"),
+        &json!([{"id": format!("{ID}:video:clip_1"), "title": "The crossing",
+                 "file": "videos/clip_1.mp4", "bytes": 11, "duration": 754,
+                 "subtitles": [{"file": "videos/clip_1.en.vtt", "language": "en"}],
+                 "source": {"url": "https://clips.example.org/watch/clip_1", "site": "Clips",
+                            "credit": "Made-up Maker", "readAt": "2026-11-30T00:00:00Z"}}]),
+    );
+    put(
+        &world.game.join("videos").join("clip_1.mp4"),
+        b"not a video",
+    );
+    put(
+        &world.game.join("videos").join("clip_1.en.vtt"),
+        b"WEBVTT\n",
+    );
+    let status = world.turn_on(&world.repo);
+    assert!(!status.videos);
+    assert_eq!(World::row(&status).state, RowState::UpToDate, "{status:#?}");
+    let pack = world.files().0[0].clone();
+    // Off: listed, its file left out.
+    let header = read_header(&pack).unwrap();
+    assert_eq!(
+        (header.contents.videos, header.contents.video_files),
+        (1, 0)
+    );
+    let videos = atlas_pack::read_videos(&pack).unwrap();
+    assert_eq!(videos.len(), 1);
+    assert!(!videos[0].kept());
+    assert_eq!(videos[0].not_kept.as_deref(), Some("leftOut"));
+
+    // Ticked: the pack is written again where it lies, with its file.
+    let turn = |videos: bool| {
+        world.after_run(|| {
+            let setting = world.keeper.setting();
+            world.keeper.set(Setting { videos, ..setting }).unwrap();
+        })
+    };
+    let status = turn(true);
+    assert!(status.videos);
+    assert_eq!(World::row(&status).state, RowState::UpToDate, "{status:#?}");
+    assert_eq!(world.files().0, vec![pack.clone()]);
+    let header = read_header(&pack).unwrap();
+    assert_eq!(
+        (header.contents.videos, header.contents.video_files),
+        (1, 1)
+    );
+    let videos = atlas_pack::read_videos(&pack).unwrap();
+    assert!(videos[0].kept());
+    assert_eq!(videos[0].subtitles.len(), 1);
+    assert!(Store::new(&world.data).read_setting().videos);
+
+    // Nothing changed: not written again.
+    let exported_at = header.exported_at.clone();
+    world.after_run(|| {
+        world.keeper.write_all();
+    });
+    assert_eq!(read_header(&pack).unwrap().exported_at, exported_at);
+
+    // Unticked: written again without it.
+    turn(false);
+    let header = read_header(&pack).unwrap();
+    assert_eq!(
+        (header.contents.videos, header.contents.video_files),
+        (1, 0)
+    );
 }
 
 #[test]
@@ -1065,6 +1189,7 @@ fn writes_into_the_packs_folder_and_follows_it_when_it_changes() {
                 on: true,
                 folder: None,
                 schedule: Schedule::Start,
+                videos: false,
             })
             .unwrap();
     });

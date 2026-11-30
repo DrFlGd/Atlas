@@ -106,7 +106,7 @@ pub fn read_preview_from(file: impl Read, name: &str) -> Result<Vec<u8>, Refusal
     Err(no_such_preview())
 }
 
-fn open(file: &Path) -> Result<File, Refusal> {
+pub(crate) fn open(file: &Path) -> Result<File, Refusal> {
     File::open(file).map_err(|error| {
         Refusal::new(
             RefusalKind::CannotOpen,

@@ -251,6 +251,16 @@ pub fn write_part(
     // The videos: listed, with their files only when the person asked.
     let videos = shared_videos(&source.root, source.videos)?;
     let with_videos = videos.is_some();
+    // What the description counts: the videos listed, and those whose file
+    // goes in with them.
+    let (video_count, video_files) = videos.as_ref().map_or((0, 0), |videos| {
+        let kept = videos
+            .list
+            .iter()
+            .filter(|video| video.get("file").and_then(Value::as_str).is_some())
+            .count();
+        (videos.list.len() as u64, kept as u64)
+    });
     let pack_entries = pack_file_entries(&source.root)?;
     let with_routes = pack_entries.iter().any(|entry| entry.name == ROUTES_FILE);
     for entry in pack_entries {
@@ -378,6 +388,8 @@ pub fn write_part(
             } else {
                 0
             },
+            videos: video_count,
+            video_files,
             ..count_contents(&source.root)
         },
         maps,

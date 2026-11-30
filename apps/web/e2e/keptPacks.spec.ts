@@ -124,6 +124,14 @@ test('turns on in the packs folder or in a folder chosen in the dialog, lists ea
   await expect(row(page, 'example-game').getByTestId('kept-pack-write-again')).toHaveCount(0);
 
   await section.getByTestId('kept-packs-schedule').selectOption('weekly');
+  // Include videos: off by default, kept with the setting.
+  const videos = section.getByRole('checkbox', { name: 'Include videos' });
+  await expect(videos).not.toBeChecked();
+  await expect(videos).toHaveAccessibleDescription(
+    'Packs carry their video files, so videos play on a device without the internet. Packs get much larger.',
+  );
+  await videos.check();
+  await expect(videos).toBeChecked();
   await section.getByTestId('kept-packs-write-all').click();
   await expect(section.getByTestId('kept-packs-status')).toContainText('2 up to date.');
 
@@ -141,8 +149,9 @@ test('turns on in the packs folder or in a folder chosen in the dialog, lists ea
     'kept_packs_choose_folder',
     'kept_packs_write_again example-game',
     'kept_packs_set on weekly',
+    'kept_packs_set on weekly with videos',
     'kept_packs_write_all',
-    'kept_packs_set off weekly',
+    'kept_packs_set off weekly with videos',
   ]);
   expect(realErrors(errors)).toEqual([]);
 });

@@ -29,6 +29,7 @@ const status = (more: Partial<KeptPacksStatus> = {}): KeptPacksStatus => ({
   folderDefaultFrom: 'gameRepo',
   folderChosen: true,
   schedule: 'start',
+  videos: false,
   running: false,
   writing: null,
   lastCheckAt: null,

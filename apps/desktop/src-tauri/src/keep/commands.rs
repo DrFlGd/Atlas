@@ -71,23 +71,26 @@ pub async fn kept_packs_choose_folder<R: Runtime>(
             .set(Setting {
                 on: true,
                 folder,
-                schedule: setting.schedule,
+                ..setting
             })
             .map(Some)
     })
     .await
 }
 
-/// The switch and the schedule.
+/// The switch, the schedule and "Include videos".
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeptPacksChoice {
     pub on: bool,
     pub schedule: Schedule,
+    /// Absent from a page made before it: kept as it is.
+    #[serde(default)]
+    pub videos: Option<bool>,
 }
 
-/// Turns the setting on or off and keeps how often it checks; the folder
-/// stays as chosen.
+/// Turns the setting on or off and keeps how often it checks and whether
+/// packs carry their videos; the folder stays as chosen.
 #[tauri::command]
 pub async fn kept_packs_set(
     keeper: KeeperState<'_>,
@@ -100,6 +103,7 @@ pub async fn kept_packs_set(
             on: choice.on,
             folder: setting.folder,
             schedule: choice.schedule,
+            videos: choice.videos.unwrap_or(setting.videos),
         })
     })
     .await
