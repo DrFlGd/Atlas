@@ -22,7 +22,8 @@ import { useAtlas } from '../state/store';
 /**
  * Settings, "Keep packs for Game Repo up to date", in the desktop app with
  * downloads (`state/keptPacks.ts`): the switch with the folder, chosen in
- * the system's folder dialog; how often the folder is checked; "Write all
+ * the system's folder dialog; how often the folder is checked; "Include
+ * videos" (packs carry the files of their videos); "Write all
  * packs now"; one status line; and each game with its state, and "Write
  * again" for a pack removed from the folder.
  */
@@ -71,7 +72,7 @@ export function KeptPacks() {
                 disabled={pending}
                 aria-label={`Keep packs up to date: ${status.on ? 'on' : 'off'}`}
                 onChange={(event) => {
-                  void setKeptPacks(event.target.checked, status.schedule);
+                  void setKeptPacks(event.target.checked, status.schedule, status.videos);
                 }}
               />
               <span className="switch-track" aria-hidden="true" />
@@ -104,7 +105,11 @@ export function KeptPacks() {
                 value={status.schedule}
                 disabled={pending}
                 onChange={(event) => {
-                  void setKeptPacks(status.on, event.target.value as KeptPacksSchedule);
+                  void setKeptPacks(
+                    status.on,
+                    event.target.value as KeptPacksSchedule,
+                    status.videos,
+                  );
                 }}
               >
                 {(Object.keys(SCHEDULE_NAMES) as KeptPacksSchedule[]).map((schedule) => (
@@ -115,6 +120,26 @@ export function KeptPacks() {
               </select>
             </label>
           </div>
+          <label className="checkbox-row pack-file-check">
+            <input
+              type="checkbox"
+              data-testid="kept-packs-videos"
+              aria-labelledby="kept-packs-videos-name"
+              aria-describedby="kept-packs-videos-hint"
+              checked={status.videos}
+              disabled={pending}
+              onChange={(event) => {
+                void setKeptPacks(status.on, status.schedule, event.target.checked);
+              }}
+            />
+            <span>
+              <span id="kept-packs-videos-name">Include videos</span>
+              <span id="kept-packs-videos-hint" className="muted small pack-file-hint">
+                Packs carry their video files, so videos play on a device without the internet.
+                Packs get much larger.
+              </span>
+            </span>
+          </label>
           <p
             className={status.problem && !status.running ? 'small' : 'muted small'}
             role={status.problem && !status.running ? 'alert' : undefined}

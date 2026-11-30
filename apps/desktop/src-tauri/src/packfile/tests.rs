@@ -542,7 +542,9 @@ fn the_header_says_where_the_data_came_from() {
             regions: 0,
             checklists: 1,
             guides: 0,
-            type_pictures: 0
+            type_pictures: 0,
+            videos: 0,
+            video_files: 0
         }
     );
     // The JSON text uses the documented names.

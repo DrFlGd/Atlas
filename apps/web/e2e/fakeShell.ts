@@ -341,6 +341,7 @@ interface KeptPacksState {
   folderDefaultFrom: 'gameRepo' | 'packsFolder';
   folderChosen: boolean;
   schedule: string;
+  videos: boolean;
   running: boolean;
   writing: null;
   lastCheckAt: string | null;
@@ -416,6 +417,7 @@ function installFakeShell({
         folderDefaultFrom: 'packsFolder',
         folderChosen: false,
         schedule: 'start',
+        videos: false,
         running: false,
         writing: null,
         lastCheckAt: null,
@@ -1248,8 +1250,10 @@ function installFakeShell({
         return keptPacks();
       }
       case 'kept_packs_set': {
-        const choice = args.choice as { on: boolean; schedule: string };
-        shell.keptPacks.calls.push(`${command} ${choice.on ? 'on' : 'off'} ${choice.schedule}`);
+        const choice = args.choice as { on: boolean; schedule: string; videos: boolean };
+        shell.keptPacks.calls.push(
+          `${command} ${choice.on ? 'on' : 'off'} ${choice.schedule}${choice.videos ? ' with videos' : ''}`,
+        );
         Object.assign(shell.keptPacks.status, choice);
         return keptPacks();
       }

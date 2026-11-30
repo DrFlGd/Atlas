@@ -488,6 +488,7 @@ function installFakeShell(downloads: boolean) {
           folderDefaultFrom: 'packsFolder',
           folderChosen: false,
           schedule: 'start',
+          videos: false,
           running: false,
           writing: null,
           lastCheckAt: null,

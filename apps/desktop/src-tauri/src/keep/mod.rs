@@ -12,8 +12,11 @@
 //! map and wiki read from a site on this computer, each map made in the app
 //! here, and each map Map Maker put in the maps folder (a game folder in
 //! the maps folder, see [`candidates`]) has a pack file in that folder,
-//! written again where it lies when the game changed. Only the pack of a
-//! map made in the app carries the person's own things of it (`mine/`):
+//! written again where it lies when the game changed. A pack carries the
+//! files of its videos only with the setting's "Include videos" (off by
+//! default; see `plan.rs` for a pack written again when it changes). Only
+//! the pack of a map made in the app carries the person's own things of it
+//! (`mine/`):
 //!
 //! - **When.** "Write all packs now"; by itself once a change to a game is
 //!   finished (a page saved by a session or an update of the game, a
@@ -202,6 +205,8 @@ pub struct Status {
     /// The person has chosen a folder (in the folder dialog).
     pub folder_chosen: bool,
     pub schedule: Schedule,
+    /// "Include videos": packs carry the files of their videos.
+    pub videos: bool,
     /// A check or a write is under way.
     pub running: bool,
     pub writing: Option<Writing>,
@@ -613,18 +618,26 @@ impl Keeper {
         if !setting.on {
             self.inner.cancel.store(true, Ordering::SeqCst);
         }
-        if was.on != setting.on || was.folder != setting.folder || was.schedule != setting.schedule
+        if was.on != setting.on
+            || was.folder != setting.folder
+            || was.schedule != setting.schedule
+            || was.videos != setting.videos
         {
             activity::info(
                 Area::Library,
                 if setting.on {
                     format!(
-                        "Keeping packs up to date: on, in {}, checked {}",
+                        "Keeping packs up to date: on, in {}, checked {}, {}",
                         self.inner.folder_of(&setting).display(),
                         match setting.schedule {
                             Schedule::Start => "at each start",
                             Schedule::Daily => "at each start and daily",
                             Schedule::Weekly => "at each start and weekly",
+                        },
+                        if setting.videos {
+                            "with the files of their videos"
+                        } else {
+                            "without the files of their videos"
                         }
                     )
                 } else {
@@ -759,6 +772,7 @@ impl Inner {
             folder_default_from: DefaultFrom::PacksFolder,
             folder_chosen: setting.folder.is_some(),
             schedule: setting.schedule,
+            videos: setting.videos,
             running: state.running,
             writing: state.writing.clone(),
             last_check_at: state.last_check_at.clone(),
@@ -1300,10 +1314,19 @@ impl Loop {
         };
         let first = copies.first();
         let at = |copy: &Copy| Some(copy.path.display().to_string());
+        // The video files its pack carries with "Include videos" (none
+        // without), so a pack written before the choice changed is written
+        // again.
+        let video_files = if lock(&self.inner.state).setting.videos {
+            crate::packfile::videos_here(&game.dir).map_or(0, |(count, _)| count)
+        } else {
+            0
+        };
         let action = decide(
             &Game {
                 updated: facts.updated,
                 fingerprint: &facts.fingerprint,
+                video_files,
             },
             written,
             copies,
@@ -1731,7 +1754,9 @@ impl Loop {
             // The map's icons go in a file only when the person ticks them in.
             type_pictures: false,
             smaller_pictures: false,
-            videos: false,
+            // The files of its videos only when the person ticks "Include
+            // videos" (see `plan.rs`).
+            videos: lock(&self.inner.state).setting.videos,
             group,
             ..source
         })

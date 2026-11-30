@@ -1614,6 +1614,11 @@ export interface KeptPacksStatus {
   /** The person chose a folder in the folder dialog. */
   folderChosen: boolean;
   schedule: KeptPacksSchedule;
+  /**
+   * "Include videos": packs carry the files of their videos, so videos
+   * play without the internet. Off by default.
+   */
+  videos: boolean;
   /** A check or a write is under way. */
   running: boolean;
   writing: KeptPacksWriting | null;
@@ -2054,8 +2059,11 @@ export interface DesktopBridge {
     status(): Promise<KeptPacksStatus>;
     /** Asks for the folder in the system's dialog and turns the setting on. Null when the dialog was closed. */
     chooseFolder(): Promise<KeptPacksStatus | null>;
-    /** Turns it on or off and keeps how often it checks; the folder stays. */
-    set(on: boolean, schedule: KeptPacksSchedule): Promise<KeptPacksStatus>;
+    /**
+     * Turns it on or off and keeps how often it checks and whether packs
+     * carry their videos; the folder stays.
+     */
+    set(on: boolean, schedule: KeptPacksSchedule, videos: boolean): Promise<KeptPacksStatus>;
     /** Checks every game and writes each pack that is not current. */
     writeAll(): Promise<KeptPacksStatus>;
     /** Writes a pack that was removed from the folder. */
@@ -2591,7 +2599,8 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       ? {
           status: () => call('kept_packs_status'),
           chooseFolder: () => call('kept_packs_choose_folder'),
-          set: (on, schedule) => call('kept_packs_set', { choice: { on, schedule } }),
+          set: (on, schedule, videos) =>
+            call('kept_packs_set', { choice: { on, schedule, videos } }),
           writeAll: () => call('kept_packs_write_all'),
           writeAgain: (id) => call('kept_packs_write_again', { id }),
           cancel: () => call('kept_packs_cancel'),
