@@ -192,9 +192,10 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
-          ## New in 0.38.1
+          ## New in 0.39.0
 
-          - Nothing new on Android in this version: it keeps step with Atlas for Windows and the Atlas Importer.
+          - **A wiki's own look:** a wiki or guide whose pack carries its look can be shown in it (fonts, colours, background, boxes and tables). Switch with **Atlas look / Wiki's look**.
+          - **Captions in video guides:** a CC button with a language menu, and search finds words said in videos, pressing a result plays from that moment.
 
           ## New in 0.38.0
 
