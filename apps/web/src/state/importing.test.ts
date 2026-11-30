@@ -1,4 +1,10 @@
-import { packDataSchema, MANIFEST_FILE, PACK_COLLECTIONS, COLLECTION_NAMES } from '@atlas/schema';
+import {
+  packDataSchema,
+  MANIFEST_FILE,
+  PACK_COLLECTIONS,
+  COLLECTION_NAMES,
+  WIKI_LOOK_FILE,
+} from '@atlas/schema';
 import { describe, expect, it } from 'vitest';
 import { makeFixturePack } from '@atlas/schema/testing';
 import { packFiles, packSource, pagesFiling, unrecognisedMessage } from './importing';
@@ -50,6 +56,14 @@ describe('packFiles', () => {
       ]),
     ]) as unknown;
     expect(packDataSchema.parse(back)).toEqual(pack);
+    // A pack with a wiki's look: its file, and the manifest says so; without one, it says nothing.
+    const look = { version: 1 as const, parts: { link: { colour: '#146e3c' } } };
+    const withLook = packFiles({ ...pack, look });
+    expect(JSON.parse(withLook[WIKI_LOOK_FILE]!)).toEqual(look);
+    expect(JSON.parse(withLook[MANIFEST_FILE]!)).toMatchObject({ look: true });
+    const without = packFiles({ ...pack, manifest: { ...pack.manifest, look: true } });
+    expect(without).not.toHaveProperty(WIKI_LOOK_FILE);
+    expect(JSON.parse(without[MANIFEST_FILE]!)).not.toHaveProperty('look');
   });
 });
 

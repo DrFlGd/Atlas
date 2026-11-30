@@ -18,6 +18,13 @@
 //!   as new as this one. Either way a copy is never replaced by one with
 //!   fewer map images of the same change: images deleted on this computer
 //!   to make room do not leave the folder.
+//! - **"Include videos" changed.** The file this app last wrote is written
+//!   again when it carries another number of video files
+//!   (`contents.videoFiles`) than a file written now would: the choice
+//!   applies to the packs already in the folder at the next check. A copy
+//!   another computer wrote is left to that computer's choice, so two
+//!   computers with different choices do not write each other's packs
+//!   again and again.
 
 use super::{fingerprint::Fingerprint, folder::Copy, store::Written};
 
@@ -27,6 +34,9 @@ pub struct Game<'a> {
     /// When its pack was changed last (the manifest's `updated`).
     pub updated: Option<i64>,
     pub fingerprint: &'a Fingerprint,
+    /// The video files a pack written now carries: those here with
+    /// "Include videos", none without.
+    pub video_files: u64,
 }
 
 /// What to do.
@@ -84,7 +94,9 @@ pub fn decide(
     let ours = written.is_some_and(|written| written.exported_at == copy.header.exported_at);
     if ours {
         let written = written.expect("checked above");
-        return if written.fingerprint == game.fingerprint.hash {
+        return if written.fingerprint == game.fingerprint.hash
+            && copy.header.contents.video_files == game.video_files
+        {
             Action::UpToDate
         } else {
             Action::Replace

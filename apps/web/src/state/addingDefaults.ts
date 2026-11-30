@@ -46,6 +46,12 @@ export type VideoQuality = '360' | '480' | '720' | '1080' | '1440' | '2160' | 'b
 export type VideoSize = 'none' | '500' | '1000' | '2000' | '4000' | '8000';
 /** The fastest a video downloads, in kilobytes a second, or as fast as the site's file allows. */
 export type VideoRate = 'none' | '1000' | '2500' | '5000' | '10000';
+/**
+ * The captions kept of a video: none, the ones its maker made, or those
+ * and the ones its site makes itself (automatic captions), where the
+ * site's file allows them.
+ */
+export type VideoCaptions = 'none' | 'own' | 'auto';
 
 export const VIDEO_QUALITIES: readonly VideoQuality[] = [
   '360',
@@ -84,6 +90,10 @@ export interface AddingDefaults {
   videoSize: VideoSize;
   /** 12. The fastest a video downloads. A site's rules file may set a slower one. */
   videoRate: VideoRate;
+  /** 13. The captions kept of a video; each import can choose others. */
+  videoCaptions: VideoCaptions;
+  /** 13. Their languages, as written (`en, de`); each import can choose others. */
+  videoCaptionLanguages: string;
 }
 
 export const DEFAULT_ADDING: Readonly<AddingDefaults> = Object.freeze({
@@ -100,6 +110,8 @@ export const DEFAULT_ADDING: Readonly<AddingDefaults> = Object.freeze({
   videoQuality: '720',
   videoSize: 'none',
   videoRate: 'none',
+  videoCaptions: 'own',
+  videoCaptionLanguages: 'en',
 });
 
 const isWayDefault = (value: unknown): value is WayDefault =>
@@ -131,6 +143,14 @@ function partOf(key: keyof AddingDefaults, value: unknown): unknown {
     case 'videoRate':
       return typeof value === 'string' && Object.hasOwn(VIDEO_RATE_LABELS, value)
         ? value
+        : undefined;
+    case 'videoCaptions':
+      return typeof value === 'string' && Object.hasOwn(VIDEO_CAPTIONS_LABELS, value)
+        ? value
+        : undefined;
+    case 'videoCaptionLanguages':
+      return typeof value === 'string' && captionLanguagesOf(value).length > 0
+        ? captionLanguagesOf(value).join(', ')
         : undefined;
     case 'askFirst':
     case 'downloadImages':
@@ -246,6 +266,33 @@ export const VIDEO_RATE_LABELS: Record<VideoRate, string> = {
   '10000': '10 MB a second',
 };
 
+export const VIDEO_CAPTIONS_LABELS: Record<VideoCaptions, string> = {
+  none: 'None',
+  own: 'The maker’s own',
+  auto: 'The maker’s and automatic ones',
+};
+
+/** The most caption languages one import asks for. */
+export const MAX_CAPTION_LANGUAGES = 10;
+
+/**
+ * The languages written in a captions language field (`en, pt-BR`), each
+ * once, in order: codes such as `en` or `pt-BR`, anything else left out.
+ */
+export function captionLanguagesOf(text: string): string[] {
+  const out: string[] = [];
+  for (const piece of text.split(/[\s,;]+/u)) {
+    const match = /^([A-Za-z]{2,3})(?:-([A-Za-z0-9]{2,8}))?$/u.exec(piece);
+    if (!match) continue;
+    const code = match[2]
+      ? `${match[1]!.toLowerCase()}-${match[2].length === 2 ? match[2].toUpperCase() : match[2]}`
+      : match[1]!.toLowerCase();
+    if (!out.includes(code)) out.push(code);
+    if (out.length >= MAX_CAPTION_LANGUAGES) break;
+  }
+  return out;
+}
+
 /** The height a quality asks for; null for the best there is. */
 export const qualityHeight = (quality: VideoQuality): number | null =>
   quality === 'best' ? null : Number(quality);
@@ -284,6 +331,10 @@ export const DEFAULT_SENTENCES: Record<keyof AddingDefaults, string> = {
     'The largest a video may be. A larger one is not kept: its page shows a tile that opens it on the web. A site’s file may set a smaller limit.',
   videoRate:
     'The fastest a video downloads. A site’s file may set a slower pace, which then counts.',
+  videoCaptions:
+    'The captions kept with a video guide’s videos. Automatic ones are made by the site, not the video’s maker, and are kept only where the maker made none and the site’s file allows them. You can choose others each time you add videos.',
+  videoCaptionLanguages:
+    'The languages of the captions kept, as codes such as en or pt-BR, with commas between them. A site’s file may keep fewer.',
 };
 
 /**
@@ -320,6 +371,17 @@ export function defaultsInWords(used: AddingDefaults, options: { downloads: bool
   }
   if (options.downloads && used.videoRate !== 'none') {
     words.push(`videos at most ${VIDEO_RATE_LABELS[used.videoRate]}`);
+  }
+  if (options.downloads && used.videoCaptions === 'none') words.push('no video captions');
+  if (options.downloads && used.videoCaptions === 'auto') {
+    words.push('automatic video captions too');
+  }
+  if (
+    options.downloads &&
+    used.videoCaptions !== 'none' &&
+    used.videoCaptionLanguages !== DEFAULT_ADDING.videoCaptionLanguages
+  ) {
+    words.push(`video captions in ${used.videoCaptionLanguages}`);
   }
   return words;
 }

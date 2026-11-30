@@ -163,9 +163,12 @@ export async function loadPack(
   const types = read('categories');
   const hasGuides = guides.then((raw) => Array.isArray(raw) && raw.length > 0);
   // The wiki's own look (see `wikiLook.ts` in the schema package): only for a
-  // pack of pages, and read leniently, so a look that cannot be read is none.
+  // pack of pages whose manifest says it keeps one, and read leniently, so a
+  // look that cannot be read is none.
   const look = hasGuides.then((yes) =>
-    yes ? readJson(WIKI_LOOK_FILE, false).then(readWikiLook, () => null) : null,
+    yes && manifest.look === true
+      ? readJson(WIKI_LOOK_FILE, false).then(readWikiLook, () => null)
+      : null,
   );
   const raws = await Promise.all(
     COLLECTION_NAMES.map((name) => {

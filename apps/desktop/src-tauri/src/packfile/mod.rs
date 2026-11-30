@@ -639,6 +639,9 @@ pub fn count_contents(root: &Path) -> Counts {
         checklists: count("checklists.json"),
         guides: count("guides.json"),
         type_pictures: type_picture_ids(root).len() as u64,
+        // Counted only for a pack file, as it is written.
+        videos: 0,
+        video_files: 0,
     }
 }
 

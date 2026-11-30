@@ -543,7 +543,9 @@ fn the_header_says_where_the_data_came_from() {
             regions: 0,
             checklists: 1,
             guides: 0,
-            type_pictures: 0
+            type_pictures: 0,
+            videos: 0,
+            video_files: 0
         }
     );
     // The JSON text uses the documented names.
@@ -4413,6 +4415,10 @@ fn leaves_the_wikis_look_out_unless_asked_and_then_writes_version_13() {
     let dir = TempDir::new("packfile-look");
     let pack = dir.0.join("pack");
     write_pack(&pack, "1.0.0");
+    let mut manifest: Value =
+        serde_json::from_slice(&fs::read(pack.join("manifest.json")).unwrap()).unwrap();
+    manifest["look"] = json!(true);
+    put_json(&pack.join("manifest.json"), &manifest);
     put_json(
         &pack.join(crate::wikilook::LOOK_FILE),
         &json!({"version": 1, "parts": {"page": {"background": "#203040", "picture": "p-sky"}},
@@ -4438,6 +4444,11 @@ fn leaves_the_wikis_look_out_unless_asked_and_then_writes_version_13() {
         !names.keys().any(|name| name.starts_with("look/")),
         "{names:?}"
     );
+    // Its manifest no longer says the pack keeps a look.
+    let imported = run_import(&file, &dir.0.join("plain-maps")).unwrap();
+    let manifest: Value =
+        serde_json::from_slice(&files_under(&imported.folder)["manifest.json"]).unwrap();
+    assert!(manifest.get("look").is_none(), "{manifest}");
 
     // Ticked: the look and its files here go in; version 13, and it comes back.
     let file = dir.0.join("look.atlaspack");
@@ -4455,6 +4466,8 @@ fn leaves_the_wikis_look_out_unless_asked_and_then_writes_version_13() {
     let files = files_under(&imported.folder);
     assert_eq!(files["look/p-sky.png"], sky);
     assert!(files.contains_key("look.json"));
+    let manifest: Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+    assert_eq!(manifest["look"], json!(true));
 
     // A file of the look that is not what its name says: the pack file is refused.
     put(&pack.join("look/p-sky.png"), b"<svg onload=\"x\"/>");

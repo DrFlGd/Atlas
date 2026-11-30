@@ -1245,7 +1245,10 @@ export const MAX_VIDEO_SUBTITLES = 10;
  * field may be left out: the app then reads as `atlas`, pauses
  * {@link DEFAULT_VIDEO_PAUSE} seconds between videos, keeps the quality the
  * person chooses, keeps videos of any size, and keeps descriptions and
- * thumbnails but no subtitles.
+ * thumbnails but no subtitles. `subtitles` lists the languages of the
+ * captions the person may keep, made by the video's maker; with
+ * `autoSubtitles` the site's automatic captions of those languages too
+ * (`false` by default).
  */
 const videoLimitsSchema = z.strictObject({
   identity: z.enum(VIDEO_IDENTITIES).optional(),
@@ -1267,6 +1270,7 @@ const videoLimitsSchema = z.strictObject({
   )
     .max(MAX_VIDEO_SUBTITLES)
     .optional(),
+  autoSubtitles: z.boolean().optional(),
   playlists: z.boolean().optional(),
 });
 
@@ -2820,6 +2824,12 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
   }
   file.parts.forEach((part, index) => {
     const at = ['parts', index] as const;
+    if (isVideoPart(part) && part.video?.autoSubtitles && !part.video.subtitles?.length) {
+      add(
+        [...at, 'video', 'autoSubtitles'],
+        'is only for a part whose subtitles lists the languages kept: automatic captions are kept in those languages',
+      );
+    }
     problems.push(...readingProblems(part.reading, [...at, 'reading']));
     if (part.start !== undefined) {
       const pieces = piecesOf(part.start);

@@ -322,6 +322,15 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
    */
   const pagesInOrderSchema = z.literal(true);
 
+  /**
+   * The pack keeps its wiki's own look (`look.json`, see `wikiLook.ts`):
+   * only `true`, set by the app when it writes the look, so an app asks
+   * for the file only when there is one. Optional; an app that does not
+   * know it never asks. Read leniently: a value that cannot be read is
+   * left out.
+   */
+  const lookKeptSchema = z.literal(true);
+
   const manifestBase = {
     gameId: gameIdSchema,
     /** Display name of the pack. */
@@ -337,6 +346,7 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
     siteWidth: reading ? descriptive(siteWidthSchema) : siteWidthSchema.optional(),
     mapLinks: mapLinksSchema,
     pagesInOrder: reading ? descriptive(pagesInOrderSchema) : pagesInOrderSchema.optional(),
+    look: reading ? descriptive(lookKeptSchema) : lookKeptSchema.optional(),
   };
 
   /** The program that wrote a pack: an app or a command-line tool, and its version. */
@@ -965,7 +975,10 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
     end: z.number().min(0).max(MAX_VIDEO_SECONDS).optional(),
   });
 
-  /** A subtitle file of a video, and its language (`en`, `pt-BR`). */
+  /**
+   * A subtitle file of a video, and its language (`en`, `pt-BR`); with
+   * `automatic`, captions its site made itself rather than its maker.
+   */
   const subtitleSchema = record({
     file: z.string().regex(SUBTITLE_PATH_PATTERN, 'must be videos/<name>.vtt'),
     language: z
@@ -975,6 +988,7 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
         'must be a language such as en or pt-BR',
       ),
     label: nonEmpty.max(100).optional(),
+    automatic: lenient(z.boolean()),
   });
 
   /**

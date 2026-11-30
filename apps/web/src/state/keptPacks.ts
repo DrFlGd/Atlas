@@ -109,9 +109,12 @@ const shell = () => desktop!.keptPacks;
 /** Asks for the folder in the system's dialog; choosing one turns the setting on. */
 export const chooseKeptPacksFolder = () => run(() => shell().chooseFolder());
 
-/** Turns the setting on or off, or changes how often it checks. */
-export const setKeptPacks = (on: boolean, schedule: KeptPacksSchedule) =>
-  run(() => shell().set(on, schedule));
+/**
+ * Turns the setting on or off, changes how often it checks, or whether
+ * packs carry the files of their videos ("Include videos").
+ */
+export const setKeptPacks = (on: boolean, schedule: KeptPacksSchedule, videos: boolean) =>
+  run(() => shell().set(on, schedule, videos));
 
 /** "Write all packs now". */
 export const writeAllKeptPacks = () => run(() => shell().writeAll());

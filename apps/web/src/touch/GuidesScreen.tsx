@@ -35,7 +35,9 @@ import {
 import { create } from 'zustand';
 import { UiIcon } from '../components/icons';
 import { MarkdownBody } from '../components/MarkdownBody';
+import { CaptionResults } from '../components/CaptionResults';
 import { VideoPlayer } from '../components/VideoPlayer';
+import { useCaptionHits } from '../state/videoCaptions';
 import { shownVideo } from '../state/videoPlayer';
 import { guideHeadings } from '../markdown';
 import { useGuideLinks } from '../state/guideLinks';
@@ -2482,6 +2484,7 @@ function SearchResults({
   const hits = useMemo(() => guidesOf(game).search.search(query, 100), [game, query]);
   const guidebookHits = useGuidebookHits(game.entry.id, query);
   const magazineHits = useMagazineHits(game.entry.id, query);
+  const captionHits = useCaptionHits(game, query);
   // A page of another source than the one shown says which, so the choice of source hides none.
   const elsewhere = (guideId: string): string | null => {
     if (view.sources.length < 2) return null;
@@ -2492,11 +2495,13 @@ function SearchResults({
     <div className="guides-results" data-testid="guides-results">
       <h1 className="guides-title">Search</h1>
       <p className="guides-lead" aria-live="polite">
-        {hits.length === 0 && guidebookHits.length + magazineHits.length > 0
-          ? `No guide page has “${query.trim()}”. These pages of ${guidebookHits.length > 0 ? 'guidebooks' : 'magazines'} have it.`
-          : hits.length === 0
-            ? `No page has “${query.trim()}”.`
-            : `${hits.length === 100 ? 'The first 100' : hits.length} page${hits.length === 1 ? '' : 's'} with “${query.trim()}”`}
+        {hits.length === 0 && captionHits.length > 0
+          ? `No page has “${query.trim()}”. It is said in ${captionHits.length === 1 ? 'this moment' : 'these moments'} of videos.`
+          : hits.length === 0 && guidebookHits.length + magazineHits.length > 0
+            ? `No guide page has “${query.trim()}”. These pages of ${guidebookHits.length > 0 ? 'guidebooks' : 'magazines'} have it.`
+            : hits.length === 0
+              ? `No page has “${query.trim()}”.`
+              : `${hits.length === 100 ? 'The first 100' : hits.length} page${hits.length === 1 ? '' : 's'} with “${query.trim()}”`}
       </p>
       <ul className="touch-plain-list guides-entries">
         {hits.map((hit) => (
@@ -2521,6 +2526,12 @@ function SearchResults({
           </li>
         ))}
       </ul>
+      <CaptionResults
+        results={captionHits}
+        open={(result) => {
+          openPlace({ kind: 'page', guideId: result.guide.id });
+        }}
+      />
       <GuidebookResults hits={guidebookHits} query={query} />
       <GuidebookResults hits={magazineHits} query={query} heading="In magazines" />
     </div>

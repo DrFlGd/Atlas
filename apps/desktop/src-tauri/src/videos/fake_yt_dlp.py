@@ -9,9 +9,12 @@ It answers what the app asks yt-dlp, from made-up videos of a made-up site
   <address> with -P <folder> -o video.%(ext)s
                                           writes video.mp4 (a few made-up bytes),
                                           video.info.json, video.jpg with
-                                          --write-thumbnail, video.en.vtt with
-                                          --write-subs, and progress lines in the
-                                          --progress-template shape
+                                          --write-thumbnail, video.<language>.vtt
+                                          for each language of --sub-langs with
+                                          --write-subs (the maker's own: en; the
+                                          others only with --write-auto-subs, as
+                                          the site's automatic ones), and progress
+                                          lines in the --progress-template shape
 
 https://clips.example/watch/bot asks whether the reader is a person, and
 https://clips.example/watch/members is for members only. With
@@ -63,6 +66,11 @@ def video(vid, flat=False):
             "vcodec": "avc1.64001F",
             "acodec": "mp4a.40.2",
             "ext": "mp4",
+            "subtitles": {"en": [{"ext": "vtt", "name": "English"}]},
+            "automatic_captions": {
+                "en": [{"ext": "vtt", "name": "English"}],
+                "de": [{"ext": "vtt", "name": "German"}],
+            },
             "formats": [
                 {"format_id": "136", "ext": "mp4", "vcodec": "avc1.4d401f", "acodec": "none", "height": 720, "filesize": 2000},
                 {"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "filesize": 500},
@@ -113,6 +121,9 @@ if "--write-thumbnail" in args:
     with open(os.path.join(folder, "video.jpg"), "wb") as out:
         out.write(b"\xff\xd8\xff\xe0made-up picture")
 if "--write-subs" in args:
-    with open(os.path.join(folder, "video.en.vtt"), "w", encoding="utf-8") as out:
-        out.write("WEBVTT\n\n00:00.000 --> 00:02.000\nMade-up words.\n")
+    for language in (option("--sub-langs") or "").split(","):
+        own = language == "en"
+        if own or ("--write-auto-subs" in args and language == "de"):
+            with open(os.path.join(folder, f"video.{language}.vtt"), "w", encoding="utf-8") as out:
+                out.write("WEBVTT\n\n00:00.000 --> 00:02.000\nMade-up words.\n")
 sys.exit(0)

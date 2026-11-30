@@ -41,5 +41,6 @@ export * from './guides/mapLinks';
 export * from './guides/nameMatch';
 export * from './guides/locationNames';
 export * from './guides/videos';
+export * from './guides/captions';
 export * from './groups/gameGroups';
 export * from './scene/plan';

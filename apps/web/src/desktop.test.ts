@@ -225,7 +225,7 @@ describe('desktop bridge', () => {
     );
     await bridge.keptPacks.status();
     await bridge.keptPacks.chooseFolder();
-    await bridge.keptPacks.set(true, 'weekly');
+    await bridge.keptPacks.set(true, 'weekly', true);
     await bridge.keptPacks.writeAll();
     await bridge.keptPacks.writeAgain('test-valley');
     await bridge.keptPacks.cancel();
@@ -233,7 +233,7 @@ describe('desktop bridge', () => {
     expect(calls).toEqual([
       ['kept_packs_status', undefined],
       ['kept_packs_choose_folder', undefined],
-      ['kept_packs_set', { choice: { on: true, schedule: 'weekly' } }],
+      ['kept_packs_set', { choice: { on: true, schedule: 'weekly', videos: true } }],
       ['kept_packs_write_all', undefined],
       ['kept_packs_write_again', { id: 'test-valley' }],
       ['kept_packs_cancel', undefined],

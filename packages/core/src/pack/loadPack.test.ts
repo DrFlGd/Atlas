@@ -127,9 +127,13 @@ describe('loadPack', () => {
     expect(loaded.data.presets).toEqual([]);
   });
 
-  it('reads the wiki’s own look of a pack of pages leniently', async () => {
+  it('reads the wiki’s own look of a pack of pages leniently, only when its manifest says it keeps one', async () => {
     const pack = makeGuidesFixturePack();
     const files = packFiles(pack);
+    const unmarked = servePack({ ...files, 'look.json': { version: 1, parts: {} } });
+    expect((await loadPack(BASE, { fetch: unmarked.fetchFn })).data.look).toBeUndefined();
+    expect(unmarked.requested.some((url) => url.endsWith('look.json'))).toBe(false);
+    files['manifest.json'] = { ...pack.manifest, look: true };
     files['look.json'] = {
       version: 1,
       parts: {

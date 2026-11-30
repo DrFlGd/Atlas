@@ -8,7 +8,10 @@ import {
 } from '@atlas/core';
 import { useDeferredValue, useEffect, useId, useMemo, useRef } from 'react';
 import { GlyphBadge, UiIcon, type UiIconName } from '../components/icons';
+import { CaptionResults } from '../components/CaptionResults';
 import { VirtualList } from '../components/VirtualList';
+import { useCaptionHits } from '../state/videoCaptions';
+import { openPlace } from './reader';
 import { GuidebookResults } from '../guidebook/Guidebooks';
 import { useGuidebookHits } from '../state/guidebooks';
 import { useMagazineHits } from '../state/magazines';
@@ -283,6 +286,8 @@ function Results({ game, query }: { game: LoadedGame; query: string }) {
     query,
     20,
   );
+  // And the moments of the videos read with it whose captions say the words.
+  const captionHits = useCaptionHits(scope === 'all' || scope === 'lists' ? game : null, query, 20);
   const count = rows.length >= LIMIT ? `More than ${numberFormat.format(LIMIT)}` : `${rows.length}`;
   return (
     <>
@@ -302,13 +307,24 @@ function Results({ game, query }: { game: LoadedGame; query: string }) {
         ))}
       </div>
       <p className="touch-search-summary" role="status" data-testid="search-summary">
-        {rows.length === 0 && guidebookHits.length + magazineHits.length > 0
-          ? `Nothing on the map matches. Pages of ${guidebookHits.length > 0 ? 'guidebooks' : 'magazines'} do.`
-          : rows.length === 0
-            ? 'Nothing matches.'
-            : `${count} result${rows.length === 1 ? '' : 's'}${places ? ', nearest to the middle of the map first' : ''}`}
+        {rows.length === 0 && captionHits.length > 0
+          ? 'Nothing on the map matches. Moments of videos do.'
+          : rows.length === 0 && guidebookHits.length + magazineHits.length > 0
+            ? `Nothing on the map matches. Pages of ${guidebookHits.length > 0 ? 'guidebooks' : 'magazines'} do.`
+            : rows.length === 0
+              ? 'Nothing matches.'
+              : `${count} result${rows.length === 1 ? '' : 's'}${places ? ', nearest to the middle of the map first' : ''}`}
       </p>
       <div className="touch-scroll touch-search-list" data-scroll-root>
+        <CaptionResults
+          results={captionHits}
+          compact
+          open={(result) => {
+            openPlace({ kind: 'page', guideId: result.guide.id });
+            showSection('guides');
+            closeSearch();
+          }}
+        />
         <GuidebookResults hits={guidebookHits} query={query} compact />
         <GuidebookResults hits={magazineHits} query={query} compact heading="In magazines" />
         {rows.length > 0 ? (

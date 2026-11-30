@@ -251,6 +251,16 @@ pub fn write_part(
     // The videos: listed, with their files only when the person asked.
     let videos = shared_videos(&source.root, source.videos)?;
     let with_videos = videos.is_some();
+    // What the description counts: the videos listed, and those whose file
+    // goes in with them.
+    let (video_count, video_files) = videos.as_ref().map_or((0, 0), |videos| {
+        let kept = videos
+            .list
+            .iter()
+            .filter(|video| video.get("file").and_then(Value::as_str).is_some())
+            .count();
+        (videos.list.len() as u64, kept as u64)
+    });
     let pack_entries = pack_file_entries(&source.root)?;
     let with_routes = pack_entries.iter().any(|entry| entry.name == ROUTES_FILE);
     // The wiki's own look: only when the person ticked it, with its files.
@@ -303,6 +313,11 @@ pub fn write_part(
             let bytes =
                 fs::read(path).map_err(|error| format!("Could not read manifest.json: {error}"))?;
             let bytes = manifest_for_export(&bytes, &layer_facts, &exported_at);
+            let bytes = if with_look {
+                bytes
+            } else {
+                manifest_without_look(bytes)
+            };
             entries.push(Entry {
                 name: entry.name,
                 size: bytes.len() as u64,
@@ -397,6 +412,8 @@ pub fn write_part(
             } else {
                 0
             },
+            videos: video_count,
+            video_files,
             ..count_contents(&source.root)
         },
         maps,
@@ -614,6 +631,24 @@ impl<W: Write + Seek> PackWriter<W> {
     pub fn finish(self) -> io::Result<W> {
         self.zip.finish().map_err(io::Error::other)
     }
+}
+
+/// The manifest of a file without the wiki's own look: without `look`,
+/// which says the pack keeps one, so the app that reads it asks for none.
+/// A manifest without it, or that is not JSON, is left as it is.
+fn manifest_without_look(bytes: Vec<u8>) -> Vec<u8> {
+    let Ok(mut manifest) = serde_json::from_slice::<Value>(&bytes) else {
+        return bytes;
+    };
+    let Some(object) = manifest.as_object_mut() else {
+        return bytes;
+    };
+    if object.remove("look").is_none() {
+        return bytes;
+    }
+    let mut out = serde_json::to_vec_pretty(&manifest).expect("the manifest serialises");
+    out.push(b'\n');
+    out
 }
 
 /// The manifest as exported: a version 2 manifest's image summary of each

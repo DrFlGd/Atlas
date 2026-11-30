@@ -185,6 +185,12 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.38.1
+
+          - **Pack files say how many videos they hold.** A pack file's description now counts its videos and how many of their files are inside, so other apps can show it on a pack's card. Nothing changes in how Atlas shows packs.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.38.0
 
           - **Video guides.** A video guide is a new type of guide: a video with its chapters as its contents, or a playlist with its videos in order. Atlas plays it with its chapters marked on the position bar, a list of chapters to press, the video's description and its maker's credit. A video whose file was not kept shows as a tile that opens it on the web.

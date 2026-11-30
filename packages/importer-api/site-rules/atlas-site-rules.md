@@ -1538,24 +1538,28 @@ A part with `"type": "video"` and `"reader": "video"` reads the site's videos an
     "rate": 4000,
     "description": true,
     "thumbnail": true,
-    "subtitles": ["en"]
+    "subtitles": ["en"],
+    "autoSubtitles": false
   }
 }
 ```
 
 Every field of `video` may be left out:
 
-| Field         | Default | Form                                               | Meaning                                                                                                                                                                                                        |
-| ------------- | ------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identity`    | `atlas` | `atlas` or `tool`                                  | How the app names itself to the site. `atlas` sends the app's own name and version (`Atlas/<version>`); `tool` leaves yt-dlp's own. The app never pretends to be a browser and never sends a browser's cookies |
-| `pause`       | 5       | seconds, 1 to 600                                  | The pause between one video and the next of a session                                                                                                                                                          |
-| `quality`     | none    | 144, 240, 360, 480, 720, 1080, 1440 or 2160        | The highest quality the site lets the app keep, by the height of the picture. The owner chooses a quality at each import, and the app keeps the lower of the two                                               |
-| `rate`        | none    | kilobytes a second, 50 to 1,000,000                | The fastest the app downloads from the site                                                                                                                                                                    |
-| `maxSize`     | none    | megabytes, 1 to 65,536                             | The largest a video may be. A larger one is not kept: its guide shows a tile that opens it on the web                                                                                                          |
-| `description` | `true`  | `true` or `false`                                  | Whether each video's description is kept as its page's text                                                                                                                                                    |
-| `thumbnail`   | `true`  | `true` or `false`                                  | Whether each video's thumbnail is kept as its poster                                                                                                                                                           |
-| `subtitles`   | none    | language codes such as `en`, each once, at most 10 | The subtitles kept, made by the video's maker only (never made by the site)                                                                                                                                    |
-| `playlists`   | `true`  | `true` or `false`                                  | Whether the address of a list of videos is read. With `false`, only single videos are                                                                                                                          |
+| Field           | Default | Form                                               | Meaning                                                                                                                                                                                                                 |
+| --------------- | ------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identity`      | `atlas` | `atlas` or `tool`                                  | How the app names itself to the site. `atlas` sends the app's own name and version (`Atlas/<version>`); `tool` leaves yt-dlp's own. The app never pretends to be a browser and never sends a browser's cookies          |
+| `pause`         | 5       | seconds, 1 to 600                                  | The pause between one video and the next of a session                                                                                                                                                                   |
+| `quality`       | none    | 144, 240, 360, 480, 720, 1080, 1440 or 2160        | The highest quality the site lets the app keep, by the height of the picture. The owner chooses a quality at each import, and the app keeps the lower of the two                                                        |
+| `rate`          | none    | kilobytes a second, 50 to 1,000,000                | The fastest the app downloads from the site                                                                                                                                                                             |
+| `maxSize`       | none    | megabytes, 1 to 65,536                             | The largest a video may be. A larger one is not kept: its guide shows a tile that opens it on the web                                                                                                                   |
+| `description`   | `true`  | `true` or `false`                                  | Whether each video's description is kept as its page's text                                                                                                                                                             |
+| `thumbnail`     | `true`  | `true` or `false`                                  | Whether each video's thumbnail is kept as its poster                                                                                                                                                                    |
+| `subtitles`     | none    | language codes such as `en`, each once, at most 10 | The languages of the captions the owner may keep. The owner chooses at each import whether captions are kept, and in which of these languages. Without it, no captions are kept                                         |
+| `autoSubtitles` | `false` | `true` or `false`                                  | Whether the site's automatic captions may be kept too, in the languages of `subtitles`, where the video's maker made none. With `false`, only the maker's own are. The checker refuses it in a part without `subtitles` |
+| `playlists`     | `true`  | `true` or `false`                                  | Whether the address of a list of videos is read. With `false`, only single videos are                                                                                                                                   |
+
+**Captions.** The owner chooses at each import, beside the quality: no captions, the maker's own, or the maker's and automatic ones (offered only where `autoSubtitles` is `true`), and their languages (English unless Settings, "Adding", says other ones). Only the languages `subtitles` lists are kept. Captions are kept as WebVTT beside the video, and automatic ones are marked so (`"automatic": true` in the pack's `videos.json`): the player names them "English (automatic)".
 
 **The licence of a video part** is `known`, `permission` or `blank`, or left out: a video states no licence the app can read, so `{ "ask": true }` is refused. When `credit` is left out, each video is credited to the name its site gives as its maker. Videos are only kept when the owner chooses them, and they stay out of a shared pack unless the owner ticks "Include videos" when sharing it.
 

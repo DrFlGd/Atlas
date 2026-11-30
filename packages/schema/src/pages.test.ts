@@ -458,4 +458,31 @@ describe('a video guide', () => {
     const webm = { ...pack, videos: [{ ...pack.videos[0]!, file: 'videos/crossing.webm' }] };
     expect(packDataSchema.safeParse(webm).success).toBe(false);
   });
+
+  it('marks captions its site made itself as automatic', () => {
+    const pack = videoPack();
+    const withCaptions = (automatic: unknown) => ({
+      ...pack,
+      videos: [
+        {
+          ...pack.videos[0]!,
+          subtitles: [
+            { file: 'videos/crossing.en.vtt', language: 'en', automatic },
+            { file: 'videos/crossing.de.vtt', language: 'de' },
+          ],
+        },
+      ],
+    });
+    const read = packDataSchema.parse(withCaptions(true));
+    expect(read.videos![0]!.subtitles).toEqual([
+      { file: 'videos/crossing.en.vtt', language: 'en', automatic: true },
+      { file: 'videos/crossing.de.vtt', language: 'de' },
+    ]);
+    expect(packDataSchema.safeParse(withCaptions('yes')).success).toBe(false);
+    // An app reading a value it cannot read shows the captions as the others.
+    expect(packDataReadSchema.parse(withCaptions('yes')).videos![0]!.subtitles![0]).toEqual({
+      file: 'videos/crossing.en.vtt',
+      language: 'en',
+    });
+  });
 });

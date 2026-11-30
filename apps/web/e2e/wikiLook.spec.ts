@@ -146,12 +146,21 @@ const LOOK = {
   ],
 };
 
+/** The demo's manifest says it keeps a wiki's look, as the app writes it when it keeps one. */
+async function markLook(page: Page): Promise<void> {
+  await page.route('**/packs/demo/manifest.json', async (route) => {
+    const manifest = (await (await route.fetch()).json()) as Record<string, unknown>;
+    return route.fulfill({ json: { ...manifest, look: true } });
+  });
+}
+
 /** Serves the demo wiki with the made-up look, in a theme. */
 async function serveLook(page: Page, theme: 'dark' | 'light', look: unknown = LOOK): Promise<void> {
   await page.route('**/config.json', async (route) => {
     const config = (await (await route.fetch()).json()) as Record<string, unknown>;
     return route.fulfill({ json: { ...config, theme } });
   });
+  await markLook(page);
   await page.route('**/packs/demo/look.json', (route) => route.fulfill({ json: look }));
   await page.route('**/packs/demo/look/p-paper.png', (route) =>
     route.fulfill({ body: PAPER, contentType: 'image/png' }),
@@ -271,6 +280,7 @@ test.describe('on a computer', () => {
     await expect(area(page)).not.toHaveClass(/guide-look/u);
     // A look that cannot be read is none: no switch, Atlas's look.
     await page.unrouteAll();
+    await markLook(page);
     await page.route('**/packs/demo/look.json', (route) => route.fulfill({ json: { version: 9 } }));
     await page.reload();
     await openPage(page, 'Basics', 'Isle portal');

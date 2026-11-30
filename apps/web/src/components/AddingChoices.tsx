@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   DEFAULT_FOLLOW,
   FOLLOW_CHOICES,
@@ -10,10 +10,12 @@ import {
   LOOK_DEFAULT_LABELS,
   PICTURES_DEFAULT_LABELS,
   TAKE_DEFAULT_LABELS,
+  VIDEO_CAPTIONS_LABELS,
   VIDEO_QUALITY_LABELS,
   VIDEO_RATE_LABELS,
   VIDEO_SIZE_LABELS,
   WAY_DEFAULT_LABELS,
+  captionLanguagesOf,
   clearThisTime,
   setAdvancedOpen,
   setThisTime,
@@ -132,6 +134,64 @@ function Tick({
       />
       <span>{label}</span>
     </label>
+  );
+}
+
+/**
+ * A field of caption languages (`en, de`): what is typed stays as typed,
+ * and each change that names at least one language is passed on, written
+ * the way it is kept.
+ */
+export function CaptionLanguagesField({
+  value,
+  testId,
+  disabled = false,
+  onChange,
+  label = 'Caption languages',
+}: {
+  value: string;
+  testId: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+  label?: string;
+}) {
+  const id = useId();
+  const [text, setText] = useState(value);
+  const [shown, setShown] = useState(value);
+  // Changed elsewhere (Back to the defaults, say): the field follows.
+  if (shown !== value) {
+    setShown(value);
+    if (captionLanguagesOf(text).join(', ') !== value) setText(value);
+  }
+  const named = captionLanguagesOf(text);
+  return (
+    <>
+      <label htmlFor={id}>{label}</label>
+      <span className="caption-languages">
+        <input
+          id={id}
+          type="text"
+          className="text-input"
+          data-testid={testId}
+          value={text}
+          disabled={disabled}
+          spellCheck={false}
+          autoComplete="off"
+          aria-invalid={named.length === 0 ? 'true' : undefined}
+          aria-describedby={named.length === 0 ? `${id}-wrong` : undefined}
+          onChange={(event) => {
+            setText(event.target.value);
+            const languages = captionLanguagesOf(event.target.value);
+            if (languages.length > 0) onChange(languages.join(', '));
+          }}
+        />
+        {named.length === 0 ? (
+          <span id={`${id}-wrong`} className="muted small" role="alert">
+            Write a language as a code such as en or pt-BR.
+          </span>
+        ) : null}
+      </span>
+    </>
   );
 }
 
@@ -355,6 +415,32 @@ export function AddingForm({
             />
           </div>
           {say('videoRate')}
+        </div>
+      ) : null}
+      {__ATLAS_DOWNLOADS__ && shows('videoCaptions') ? (
+        <div className="adding-setting">
+          <div className="settings-grid">
+            <Choice
+              label="Video captions"
+              value={values.videoCaptions}
+              labels={VIDEO_CAPTIONS_LABELS}
+              testId={`${testPrefix}-videoCaptions`}
+              onChange={(value) => {
+                change('videoCaptions', value);
+              }}
+            />
+          </div>
+          {say('videoCaptions')}
+          <div className="settings-grid">
+            <CaptionLanguagesField
+              value={values.videoCaptionLanguages}
+              testId={`${testPrefix}-videoCaptionLanguages`}
+              onChange={(value) => {
+                change('videoCaptionLanguages', value);
+              }}
+            />
+          </div>
+          {say('videoCaptionLanguages')}
         </div>
       ) : null}
     </div>

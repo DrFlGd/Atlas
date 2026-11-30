@@ -2404,8 +2404,10 @@ export function packSource(
 
 /** The pack's files as JSON text, with a manifest that describes it. */
 export function packFiles(pack: PackData): Record<string, string> {
+  // The manifest says whether the pack keeps a wiki's look, so an app asks for `look.json` only then.
+  const { look: _kept, ...manifest } = pack.manifest;
   const files: Record<string, string> = {
-    [MANIFEST_FILE]: `${JSON.stringify(pack.manifest, null, 2)}\n`,
+    [MANIFEST_FILE]: `${JSON.stringify(pack.look ? { ...manifest, look: true } : manifest, null, 2)}\n`,
   };
   // Every file, an optional collection the pack leaves out as an empty one.
   for (const name of COLLECTION_NAMES) {

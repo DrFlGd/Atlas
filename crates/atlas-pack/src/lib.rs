@@ -9,11 +9,13 @@
 //! so a card for the file can be shown by reading the start of the file only.
 //!
 //! This crate holds the description's types, the format's constants, the
-//! checks a reader makes ([`parse_header`]), and two bounded reads of a file
+//! checks a reader makes ([`parse_header`]), two bounded reads of a file
 //! on disk or of any stream read in order: the description
 //! ([`read_header`], [`read_header_from`]) and one small picture by its
-//! entry name ([`read_preview`], [`read_preview_from`]). It has no app code
-//! and makes no network request. A file that is not read is refused with a
+//! entry name ([`read_preview`], [`read_preview_from`]), and one bounded
+//! read of a file that can seek: the list of its videos ([`read_videos`],
+//! [`read_videos_from`]), which says of each whether its file is inside.
+//! It has no app code and makes no network request. A file that is not read is refused with a
 //! [`Refusal`]: a sentence to show, and its kind, so an app can add its own
 //! advice (a newer format needs a newer version of the app that reads it,
 //! whichever app that is). The Atlas app writes and imports pack files
@@ -88,6 +90,7 @@ mod magazine;
 mod magazine_write;
 mod pdf;
 mod read;
+mod videos;
 mod write;
 
 #[cfg(test)]
@@ -96,6 +99,8 @@ mod guidebook_tests;
 mod magazine_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod videos_tests;
 
 pub use guidebook::{
     guidebook_name_of, is_guidebook_name, parse_guidebook_text, text_name_of, GuidebookFacts,
@@ -112,6 +117,10 @@ pub use magazine::{
 };
 pub use magazine_write::{write_magazine_pack, MagazinePack, NewIssue};
 pub use read::{read_header, read_header_from, read_preview, read_preview_from};
+pub use videos::{
+    read_videos, read_videos_from, ChapterFacts, SubtitleFacts, VideoFacts, VideoSourceFacts,
+    MAX_VIDEOS_BYTES,
+};
 pub use write::{
     guidebook_pages, rewrite_guidebook_pack, write_guidebook_pack, GuidebookPack, NewGuidebook,
     WriteError, MAX_CBZ_PICTURES,
@@ -650,6 +659,16 @@ pub struct Counts {
     /// file made before it.
     #[serde(skip_serializing_if = "is_zero")]
     pub type_pictures: u64,
+    /// Videos the file's `videos.json` lists (from version 12, see
+    /// [`read_videos`]). Optional: absent when there are none, and in a
+    /// file made before it.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub videos: u64,
+    /// Of those videos, the ones whose file is inside this file (written
+    /// with "Include videos"); the others open on the web. Optional:
+    /// absent when there are none, and in a file made before it.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub video_files: u64,
 }
 
 /// One map of the pack.
