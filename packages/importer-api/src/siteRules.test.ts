@@ -2395,6 +2395,34 @@ describe('a video part', () => {
     expect(fields(withVideo({ maxSize: 0 }))).toEqual(['parts[0].video.maxSize']);
     expect(fields(withVideo({ subtitles: ['en', 'en'] }))).toEqual(['parts[0].video.subtitles[1]']);
     expect(fields(withVideo({ cookies: true }))).toEqual(['parts[0].video.cookies']);
+    expect(fields(withVideo({ subtitles: ['en'], autoSubtitles: 'yes' }))).toEqual([
+      'parts[0].video.autoSubtitles',
+    ]);
+  });
+
+  it('allows automatic captions only in the languages its subtitles list', () => {
+    const allowed = checkSiteRules(withVideo({ subtitles: ['en', 'de'], autoSubtitles: true }));
+    expect(allowed.ok ? [] : allowed.problems).toEqual([]);
+    if (!allowed.ok || !('parts' in allowed.rules)) throw new Error('expected a site file');
+    const part = allowed.rules.parts[0]!;
+    expect(isVideoPart(part) ? part.video : null).toEqual({
+      subtitles: ['en', 'de'],
+      autoSubtitles: true,
+    });
+    // Without it, or false: the maker's own only.
+    expect(checkSiteRules(withVideo({ subtitles: ['en'], autoSubtitles: false })).ok).toBe(true);
+    // With no languages to keep, it keeps nothing: said so.
+    const alone = checkSiteRules(withVideo({ autoSubtitles: true }));
+    expect(alone.ok ? [] : alone.problems).toEqual([
+      {
+        field: 'parts[0].video.autoSubtitles',
+        message:
+          'is only for a part whose subtitles lists the languages kept: automatic captions are kept in those languages',
+      },
+    ]);
+    expect(fields(withVideo({ subtitles: [], autoSubtitles: true }))).toEqual([
+      'parts[0].video.autoSubtitles',
+    ]);
   });
 
   it('takes no start or reading, and never asks for a licence', () => {

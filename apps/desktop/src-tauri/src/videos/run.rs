@@ -242,6 +242,11 @@ pub struct SiteLimits {
     /// The languages of the subtitles kept; none for none.
     #[serde(default)]
     pub subtitles: Vec<String>,
+    /// Whether the site's automatic captions of those languages are kept
+    /// too, where the video's maker made none (the person's choice, where
+    /// the site's file allows it).
+    #[serde(default)]
+    pub auto_subtitles: bool,
 }
 
 /// The programs yt-dlp is run with: yt-dlp, and FFmpeg and Deno where found.
@@ -441,23 +446,36 @@ pub fn download_args(
             args.extend(["--convert-thumbnails".to_owned(), "jpg".to_owned()]);
         }
     }
-    if !limits.subtitles.is_empty() {
-        args.extend([
-            "--write-subs".to_owned(),
-            "--sub-langs".to_owned(),
-            limits.subtitles.join(","),
-            "--sub-format".to_owned(),
-            "vtt/best".to_owned(),
-        ]);
-        if programs.ffmpeg.is_some() {
-            args.extend(["--convert-subs".to_owned(), "vtt".to_owned()]);
-        }
-    }
+    args.extend(subtitle_args(programs, limits));
     args.extend(format_args(limits.quality, programs.ffmpeg.is_some()));
     args.extend(["-P".to_owned(), folder.display().to_string()]);
     args.extend(["-o".to_owned(), "video.%(ext)s".to_owned()]);
     args.push("--".to_owned());
     args.push(address.to_owned());
+    args
+}
+
+/// yt-dlp's subtitle arguments: none for no languages; the maker's own
+/// (`--write-subs`), with the site's automatic ones too where asked
+/// (`--write-auto-subs`; yt-dlp keeps the maker's where a language has
+/// both). Converted to WebVTT where FFmpeg is here.
+pub fn subtitle_args(programs: &Programs, limits: &SiteLimits) -> Vec<String> {
+    if limits.subtitles.is_empty() {
+        return Vec::new();
+    }
+    let mut args = vec!["--write-subs".to_owned()];
+    if limits.auto_subtitles {
+        args.push("--write-auto-subs".to_owned());
+    }
+    args.extend([
+        "--sub-langs".to_owned(),
+        limits.subtitles.join(","),
+        "--sub-format".to_owned(),
+        "vtt/best".to_owned(),
+    ]);
+    if programs.ffmpeg.is_some() {
+        args.extend(["--convert-subs".to_owned(), "vtt".to_owned()]);
+    }
     args
 }
 
@@ -660,6 +678,7 @@ mod tests {
             max_bytes: Some(1_000_000),
             thumbnail: true,
             subtitles: vec!["en".to_owned()],
+            auto_subtitles: false,
         };
         let tool = download_args(
             &programs(true),
@@ -674,6 +693,53 @@ mod tests {
         assert!(tool.contains("--write-thumbnail --convert-thumbnails jpg"));
         assert!(tool.contains("--write-subs --sub-langs en"));
         assert!(tool.contains("res:480"));
+    }
+
+    #[test]
+    fn asks_for_the_captions_chosen() {
+        let with = |subtitles: &[&str], auto_subtitles: bool, ffmpeg: bool| {
+            let limits = SiteLimits {
+                subtitles: subtitles.iter().map(|s| (*s).to_owned()).collect(),
+                auto_subtitles,
+                ..SiteLimits::default()
+            };
+            let one = subtitle_args(&programs(ffmpeg), &limits).join(" ");
+            let all = download_args(
+                &programs(ffmpeg),
+                &limits,
+                "https://clips.example/v/1",
+                Path::new("staged"),
+            )
+            .join(" ");
+            assert!(all.contains(&one), "{all}");
+            one
+        };
+        // None: no captions are asked for, automatic or not.
+        assert_eq!(with(&[], false, true), "");
+        assert_eq!(with(&[], true, true), "");
+        // The maker's own.
+        assert_eq!(
+            with(&["en"], false, true),
+            "--write-subs --sub-langs en --sub-format vtt/best --convert-subs vtt"
+        );
+        // The maker's and automatic ones, in two languages.
+        assert_eq!(
+            with(&["en", "de"], true, true),
+            "--write-subs --write-auto-subs --sub-langs en,de --sub-format vtt/best --convert-subs vtt"
+        );
+        // Without FFmpeg, WebVTT where the site has it, nothing converted.
+        assert_eq!(
+            with(&["en"], true, false),
+            "--write-subs --write-auto-subs --sub-langs en --sub-format vtt/best"
+        );
+        let none = download_args(
+            &programs(true),
+            &SiteLimits::default(),
+            "https://clips.example/v/1",
+            Path::new("staged"),
+        )
+        .join(" ");
+        assert!(!none.contains("-subs"));
     }
 
     #[test]

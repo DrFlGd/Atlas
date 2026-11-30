@@ -203,7 +203,11 @@ export interface MockShell {
    * The video tools and yt-dlp, as the shell's `videos/` answers them,
    * from made-up answers: whether yt-dlp is here, what each address holds
    * (yt-dlp's JSON, or a problem), what downloading each gives, and the
-   * addresses downloaded and the files an import kept, in order.
+   * addresses downloaded and the files an import kept, in order. A
+   * download asked for captions keeps a file for each language asked:
+   * `en`, the maker's own, always; any other only with automatic ones
+   * (`autoSubtitles`), as the site's own. `limits` has what each download
+   * was asked with.
    */
   videos: {
     ready: boolean;
@@ -213,6 +217,7 @@ export interface MockShell {
       { info: string; bytes: number } | { trouble: string; reason: string; said: string }
     >;
     downloaded: string[];
+    limits: { subtitles?: string[]; autoSubtitles?: boolean }[];
     kept: { staged: string; file: string; to: string }[];
     /** Milliseconds a download takes. */
     ms: number;
@@ -394,7 +399,15 @@ function installFakeShell({
     styleTexts: {},
     reports: [],
     sites: { files: {}, switches: { on: {}, off: [] }, pick: null, page: null, saved: [] },
-    videos: { ready: false, inspect: {}, download: {}, downloaded: [], kept: [], ms: 300 },
+    videos: {
+      ready: false,
+      inspect: {},
+      download: {},
+      downloaded: [],
+      limits: [],
+      kept: [],
+      ms: 300,
+    },
     packsFolder: {
       path: '/home/test/.local/share/atlas/packs',
       isDefault: true,
@@ -1074,7 +1087,9 @@ function installFakeShell({
       }
       case 'video_download': {
         const address = args.address as string;
+        const limits = (args.limits ?? {}) as { subtitles?: string[]; autoSubtitles?: boolean };
         shell.videos.downloaded.push(address);
+        shell.videos.limits.push(limits);
         await new Promise((resolve) => setTimeout(resolve, shell.videos.ms));
         const staged = `v1-${shell.videos.downloaded.length}`;
         const answer = shell.videos.download[address];
@@ -1093,7 +1108,9 @@ function installFakeShell({
             bytes: answer.bytes,
             info: 'video.info.json',
             thumbnail: null,
-            subtitles: [],
+            subtitles: (limits.subtitles ?? [])
+              .filter((language) => language === 'en' || limits.autoSubtitles === true)
+              .map((language) => [`video.${language}.vtt`, language]),
           },
           info: answer.info,
           problem: null,

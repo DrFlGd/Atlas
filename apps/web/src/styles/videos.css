@@ -241,6 +241,14 @@ button.video-chapter:hover {
   margin: 8px 0;
 }
 
+.video-captions-choice .settings-grid {
+  margin-top: 0;
+}
+
+.video-captions-choice p {
+  margin: 4px 0 0;
+}
+
 .video-row {
   display: flex;
   flex-direction: column;
@@ -281,4 +289,85 @@ button.video-chapter:hover {
   .guide-video-tile img {
     width: 96px;
   }
+}
+
+/* Captions: CC, and the menu of their languages, above the bar. */
+.video-captions {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.video-cc[data-on='true'] {
+  color: var(--atlas-accent);
+}
+
+.video-captions-menu {
+  position: absolute;
+  z-index: 40;
+  right: 0;
+  bottom: calc(100% + 4px);
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: calc(100vw - 32px);
+  padding: 4px;
+  border: 1px solid var(--atlas-border);
+  border-radius: var(--atlas-radius-small);
+  background: var(--atlas-surface-raised);
+  box-shadow: var(--touch-float-shadow, 0 4px 16px rgb(0 0 0 / 20%));
+}
+
+.video-captions-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--atlas-radius-small);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.video-captions-item:hover,
+.video-captions-item:focus-visible {
+  background: var(--atlas-surface-hover);
+}
+
+.video-captions-check {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  color: var(--atlas-accent);
+}
+
+/* Moments found in what videos say (components/CaptionResults.tsx). */
+.caption-result-title {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.caption-result-title > span:first-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caption-result-time {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--atlas-radius-small);
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-text);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }

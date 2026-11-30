@@ -965,7 +965,10 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
     end: z.number().min(0).max(MAX_VIDEO_SECONDS).optional(),
   });
 
-  /** A subtitle file of a video, and its language (`en`, `pt-BR`). */
+  /**
+   * A subtitle file of a video, and its language (`en`, `pt-BR`); with
+   * `automatic`, captions its site made itself rather than its maker.
+   */
   const subtitleSchema = record({
     file: z.string().regex(SUBTITLE_PATH_PATTERN, 'must be videos/<name>.vtt'),
     language: z
@@ -975,6 +978,7 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
         'must be a language such as en or pt-BR',
       ),
     label: nonEmpty.max(100).optional(),
+    automatic: lenient(z.boolean()),
   });
 
   /**

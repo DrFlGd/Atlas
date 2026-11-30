@@ -44,6 +44,29 @@ describe('the default settings as kept', () => {
     });
   });
 
+  it('keeps the captions of videos and their languages, written the way they are kept', () => {
+    expect(DEFAULT_ADDING.videoCaptions).toBe('own');
+    expect(DEFAULT_ADDING.videoCaptionLanguages).toBe('en');
+    expect(
+      addingDefaultsOf({ videoCaptions: 'auto', videoCaptionLanguages: 'EN,pt-br' }),
+    ).toMatchObject({ videoCaptions: 'auto', videoCaptionLanguages: 'en, pt-BR' });
+    expect(
+      addingDefaultsOf({ videoCaptions: 'all', videoCaptionLanguages: 'English' }),
+    ).toMatchObject({ videoCaptions: 'own', videoCaptionLanguages: 'en' });
+    expect(
+      defaultsInWords(
+        { ...DEFAULT_ADDING, videoCaptions: 'auto', videoCaptionLanguages: 'en, de' },
+        { downloads: true },
+      ),
+    ).toEqual(['automatic video captions too', 'video captions in en, de']);
+    expect(
+      defaultsInWords({ ...DEFAULT_ADDING, videoCaptions: 'none' }, { downloads: true }),
+    ).toEqual(['no video captions']);
+    expect(
+      defaultsInWords({ ...DEFAULT_ADDING, videoCaptions: 'none' }, { downloads: false }),
+    ).toEqual([]);
+  });
+
   it('stores only what differs from the shipped settings', () => {
     expect(changedDefaults({ ...DEFAULT_ADDING })).toEqual({});
     expect(changedDefaults({ ...DEFAULT_ADDING, measure: true, follow: 'ticked' })).toEqual({

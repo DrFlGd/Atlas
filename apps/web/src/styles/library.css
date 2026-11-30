@@ -2117,6 +2117,18 @@
   margin: 0;
 }
 
+/* Video captions: the field of their languages, in Settings and where videos are added. */
+.caption-languages {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.caption-languages .text-input {
+  max-width: 14em;
+}
+
 .adding-this-time > p {
   margin: 0 0 8px;
 }

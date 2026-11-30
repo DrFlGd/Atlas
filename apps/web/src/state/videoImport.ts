@@ -11,9 +11,11 @@ import {
 } from '../desktop';
 import { notify } from './actions';
 import {
+  captionLanguagesOf,
   loadAddingDefaults,
   usedAdding,
   VIDEO_QUALITIES,
+  type VideoCaptions,
   type VideoQuality,
 } from './addingDefaults';
 import { addGuidesFrom } from './guideLinks';
@@ -27,6 +29,7 @@ import {
   guideSummary,
   heightOf,
   localIdOf,
+  ownCaptionLanguages,
   qualityKept,
   sizeWords,
   videoAnswerOf,
@@ -48,7 +51,9 @@ import {
  * 1. what the address holds is read once (`--dump-single-json
  *    --flat-playlist`), and the person ticks the videos to keep, chooses
  *    the quality for this import (preset from Settings, "Adding"), with the
- *    size of each at that quality, and the game the guide is read with;
+ *    size of each at that quality, the captions kept and their languages
+ *    (preset there too; never more than the site's file allows), and the
+ *    game the guide is read with;
  * 2. the videos are downloaded one at a time, with the pause the site's
  *    file gives between them, each into a folder of its own, and can be
  *    stopped;
@@ -103,6 +108,9 @@ export interface VideoImportState {
   packId: string;
   rows: VideoRow[];
   quality: VideoQuality;
+  /** The captions kept in this import, and their languages as written (`en, de`). */
+  captions: VideoCaptions;
+  captionLanguages: string;
   /** Read the guide with the map game shown (its id), or with none. */
   readWith: string | null;
   /** The pack is already here: the videos read now are added to its guide. */
@@ -132,6 +140,8 @@ const INITIAL: VideoImportState = {
   packId: '',
   rows: [],
   quality: '720',
+  captions: 'own',
+  captionLanguages: 'en',
   readWith: null,
   adding: false,
   tools: null,
@@ -155,8 +165,43 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 export const videosGoing = (state: Pick<VideoImportState, 'step'> = get()): boolean =>
   state.step === 'reading' || state.step === 'going' || state.step === 'saving';
 
-/** The limits a download is asked with: the site's file, the settings and this import's quality. */
-export function limitsFor(site: VideoSiteRules, quality: VideoQuality): VideoLimits {
+/** The captions this import may keep of a site: those its file allows. */
+export function captionsFor(site: VideoSiteRules | null): VideoCaptions[] {
+  if (!site?.limits.subtitles?.length) return ['none'];
+  return site.limits.autoSubtitles === true ? ['none', 'own', 'auto'] : ['none', 'own'];
+}
+
+/**
+ * The captions a download asks for: the languages chosen that the site's
+ * file lists (none without a list), with the site's automatic ones only
+ * where chosen and the file allows them.
+ */
+export function captionLimits(
+  site: Pick<VideoSiteRules, 'limits'>,
+  captions: VideoCaptions,
+  languages: string,
+): Pick<VideoLimits, 'subtitles' | 'autoSubtitles'> {
+  const allowed = site.limits.subtitles ?? [];
+  const subtitles =
+    captions === 'none'
+      ? []
+      : captionLanguagesOf(languages).filter((language) =>
+          allowed.some((one) => one.toLowerCase() === language.toLowerCase()),
+        );
+  return {
+    subtitles,
+    autoSubtitles:
+      captions === 'auto' && site.limits.autoSubtitles === true && subtitles.length > 0,
+  };
+}
+
+/** The limits a download is asked with: the site's file, the settings and this import's choices. */
+export function limitsFor(
+  site: VideoSiteRules,
+  quality: VideoQuality,
+  captions: VideoCaptions = 'none',
+  languages = '',
+): VideoLimits {
   const used = usedAdding();
   const height = qualityKept(quality, site.limits.quality);
   const ownRate = used.videoRate === 'none' ? undefined : Number(used.videoRate);
@@ -175,7 +220,7 @@ export function limitsFor(site: VideoSiteRules, quality: VideoQuality): VideoLim
     ...(rate !== undefined ? { rateKilobytes: rate } : {}),
     ...(size !== undefined ? { maxBytes: size * 1_000_000 } : {}),
     thumbnail: site.limits.thumbnail !== false,
-    subtitles: site.limits.subtitles ?? [],
+    ...captionLimits(site, captions, languages),
   };
 }
 
@@ -257,7 +302,9 @@ export async function getVideoTools(update = false): Promise<boolean> {
 export async function startVideos(address: string, site: VideoSiteRules): Promise<void> {
   if (!desktop || videosGoing()) return;
   await loadAddingDefaults();
-  const quality = usedAdding().videoQuality;
+  const used = usedAdding();
+  const quality = used.videoQuality;
+  const offered = captionsFor(site);
   set({
     ...INITIAL,
     step: 'reading',
@@ -266,6 +313,11 @@ export async function startVideos(address: string, site: VideoSiteRules): Promis
     quality: qualitiesFor(site).includes(quality)
       ? quality
       : (qualitiesFor(site).at(-1) ?? quality),
+    // The maker's own where automatic ones are not allowed; none where no captions are.
+    captions: offered.includes(used.videoCaptions)
+      ? used.videoCaptions
+      : (offered.at(-1) ?? 'none'),
+    captionLanguages: used.videoCaptionLanguages,
     readWith: shownMapGame(),
     tools: get().tools,
   });
@@ -331,6 +383,18 @@ export function setVideoQuality(quality: VideoQuality): void {
   set({ quality, rows: sized(rows, site, quality) });
 }
 
+/** Chooses the captions kept in this import. */
+export function setVideoCaptions(captions: VideoCaptions): void {
+  if (videosGoing() || !captionsFor(get().site).includes(captions)) return;
+  set({ captions });
+}
+
+/** Chooses the languages of this import's captions, as written. */
+export function setCaptionLanguages(languages: string): void {
+  if (videosGoing() || captionLanguagesOf(languages).length === 0) return;
+  set({ captionLanguages: captionLanguagesOf(languages).join(', ') });
+}
+
 export function tickVideo(index: number, ticked: boolean): void {
   if (videosGoing()) return;
   set({ rows: get().rows.map((row, i) => (i === index ? { ...row, ticked } : row)) });
@@ -370,10 +434,10 @@ async function pause(seconds: number): Promise<void> {
 /** Downloads the ticked videos one at a time, then saves the guide. */
 export async function goVideos(): Promise<void> {
   const shell = desktop;
-  const { site, rows, quality } = get();
+  const { site, rows, quality, captions, captionLanguages } = get();
   if (!shell || !site || get().step !== 'choose' || !rows.some((row) => row.ticked)) return;
   set({ step: 'going', stopRequested: false, message: null, said: null });
-  const limits = limitsFor(site, quality);
+  const limits = limitsFor(site, quality, captions, captionLanguages);
   const gap = site.limits.pause ?? 5;
   let first = true;
   for (let index = 0; index < rows.length; index++) {
@@ -489,16 +553,36 @@ const NOT_KEPT_OF: Record<VideoProblem['trouble'], NonNullable<ReadVideo['notKep
   stopped: 'notAsked',
 };
 
+/**
+ * The captions of one download as the pack lists them: each file, where
+ * it goes, its language, and whether it is the site's automatic one (asked
+ * for, and in no language its maker made captions in).
+ */
+export function captionsOf(
+  got: Pick<VideoDownloaded, 'files' | 'info'>,
+  local: string,
+  automaticAsked: boolean,
+): { file: string; to: string; language: string; automatic: boolean }[] {
+  const own = automaticAsked ? ownCaptionLanguages(got.info) : null;
+  return got.files.subtitles.map(([file, language]) => ({
+    file,
+    to: `videos/${local}.${localIdOf(language)}.vtt`,
+    language,
+    automatic: own !== null && !own.has(language),
+  }));
+}
+
 /** The files a pack keeps of one download, and where. */
-function filesOf(row: VideoRow, local: string) {
+function filesOf(row: VideoRow, local: string, automaticAsked: boolean) {
   const got = row.downloaded;
   if (!got || row.state !== 'kept' || !got.files.video) return null;
   const moves = [{ staged: got.staged, file: got.files.video, to: `videos/${local}.mp4` }];
-  const subtitles = got.files.subtitles.map(([file, language]) => {
-    const to = `videos/${local}.${localIdOf(language)}.vtt`;
-    moves.push({ staged: got.staged, file, to });
-    return { file: to, language };
-  });
+  const subtitles = captionsOf(got, local, automaticAsked).map(
+    ({ file, to, language, automatic }) => {
+      moves.push({ staged: got.staged, file, to });
+      return { file: to, language, ...(automatic ? { automatic: true } : {}) };
+    },
+  );
   const poster = got.files.thumbnail ? `pictures/${local}-poster.jpg` : undefined;
   if (got.files.thumbnail && poster) {
     moves.push({ staged: got.staged, file: got.files.thumbnail, to: poster });
@@ -511,6 +595,8 @@ async function saveGuide(): Promise<void> {
   const shell = desktop;
   const { site, rows, packId, title, address, adding, readWith, kind } = get();
   if (!shell || !site) return;
+  const automaticAsked =
+    limitsFor(site, get().quality, get().captions, get().captionLanguages).autoSubtitles === true;
   set({ step: 'saving' });
   const readAt = new Date().toISOString();
   const read: ReadVideo[] = [];
@@ -526,7 +612,7 @@ async function saveGuide(): Promise<void> {
     }
     const info = infoOf(row);
     const local = localIdOf(info.id);
-    const files = filesOf(row, local);
+    const files = filesOf(row, local, automaticAsked);
     if (files) moves.push(...files.moves);
     read.push({
       order,

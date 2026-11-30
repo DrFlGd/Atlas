@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { crc32, deflateSync } from 'node:zlib';
 import {
   describePack,
@@ -12,7 +12,7 @@ import type { Page, Route } from '@playwright/test';
 import { DOWNLOADS_BUILD, mock, setUp } from './fakeShell';
 import { collectErrors } from './helpers';
 import { expect, test } from './layout';
-import { choosePlace } from './touch';
+import { choosePlace, search } from './touch';
 
 /**
  * Video guides, from made-up videos of a made-up site (Clips, at
@@ -20,8 +20,10 @@ import { choosePlace } from './touch';
  * videos read with the demo's map: its page shows the video with its
  * chapters, and a tile for one whose file was not kept; a moment of it
  * linked to a location, shown on the location's card; a link to a moment
- * written in the page editor. And the Importer: getting the video tools,
- * reading a list, choosing a quality for this import, downloading, and a
+ * written in the page editor. Its captions: CC and the menu of their
+ * languages, and search finding words said in them, which plays the video
+ * from there. And the Importer: getting the video tools, reading a list,
+ * choosing a quality and the captions for this import, downloading, and a
  * session the site stops by asking whether the reader is a person.
  *
  * Set ATLAS_VIDEO_SHOTS to a folder to keep screenshots, light and dark,
@@ -84,6 +86,12 @@ const CROSSING = {
   width: 1280,
   height: 720,
   formats: FORMATS(1),
+  // Its maker's captions are English; the site makes its own in German.
+  subtitles: { en: [{ ext: 'vtt', name: 'English' }] },
+  automatic_captions: {
+    en: [{ ext: 'vtt', name: 'English' }],
+    de: [{ ext: 'vtt', name: 'German' }],
+  },
 };
 
 const WARDEN = {
@@ -166,11 +174,60 @@ const POSTER = png(320, 180, (x, y) => {
   return [Math.round(120 + 90 * t), Math.round(150 + 70 * t), Math.round(200 + 40 * t)];
 });
 
-/** Bytes standing in for an MP4 (the test's browser plays none). */
+/** Bytes standing in for an MP4, which no browser plays. */
 const FAKE_MP4 = Buffer.from('made-up bytes standing in for a video');
 
-/** The video guide "Thornwood on foot", as the Importer would save it: one video kept, one not. */
-function thornwoodPack(): Record<string, string | Buffer> {
+/**
+ * A made-up MP4 that plays: 12:36 of one green, 64 by 36, H.264 with no
+ * sound, made with `ffmpeg -f lavfi -i color=c=0x2f5d3a:s=64x36:r=1/4:d=754
+ * -c:v libx264 -crf 45 -an` (its encoder's notes taken out).
+ */
+const PLAYABLE_MP4 = () => readFile(new URL('fixtures/made-up-clip.mp4', import.meta.url));
+
+/** The captions its maker made of "Crossing the Thornwood", made up. */
+const CROSSING_EN = `WEBVTT
+
+00:00:02.000 --> 00:00:06.000
+We start at the waystone, under the old oaks.
+
+00:01:35.000 --> 00:01:39.500
+Here the kingfisher waits by the bridge.
+
+00:06:10.000 --> 00:06:14.000
+The stone warden turns slowly. Keep to the moss.
+`;
+
+/**
+ * The site's own (automatic) captions of it in German, made up in the shape
+ * such captions take: they roll up, each line shown again under the next,
+ * with the words of a line timed, and a short cue between that shows one
+ * line alone.
+ */
+const CROSSING_DE = [
+  'WEBVTT',
+  'Kind: captions',
+  'Language: de',
+  '',
+  '00:01:35.000 --> 00:01:37.000 align:start position:0%',
+  ' ',
+  'hier<00:01:35.400><c> wartet</c><00:01:35.800><c> der</c><00:01:36.200><c> eisvogel</c>',
+  '',
+  '00:01:37.000 --> 00:01:37.010 align:start position:0%',
+  'hier wartet der eisvogel',
+  ' ',
+  '',
+  '00:01:37.010 --> 00:01:40.000 align:start position:0%',
+  'hier wartet der eisvogel',
+  'an<00:01:37.500><c> der</c><00:01:38.000><c> brücke</c>',
+  '',
+].join('\n');
+
+/**
+ * The video guide "Thornwood on foot", as the Importer would save it: one
+ * video kept, with its maker's captions and the site's automatic ones, and
+ * one not. With `playable`, the kept video's file is one that plays.
+ */
+async function thornwoodPack(playable = false): Promise<Record<string, string | Buffer>> {
   const readAt = '2026-11-30T09:00:00Z';
   const source = (video: typeof CROSSING): Video['source'] => ({
     url: video.webpage_url,
@@ -196,6 +253,10 @@ function thornwoodPack(): Record<string, string | Buffer> {
       height: 720,
       poster: `${PACK}:picture:crossing-poster`,
       chapters,
+      subtitles: [
+        { file: 'videos/crossing.en.vtt', language: 'en' },
+        { file: 'videos/crossing.de.vtt', language: 'de', automatic: true },
+      ],
       source: source(CROSSING),
     },
     {
@@ -275,14 +336,16 @@ function thornwoodPack(): Record<string, string | Buffer> {
     'guides.json': JSON.stringify(parts.guides),
     'videos.json': JSON.stringify(parts.videos),
     'pictures.json': JSON.stringify(parts.pictures),
-    'videos/crossing.mp4': FAKE_MP4,
+    'videos/crossing.mp4': playable ? await PLAYABLE_MP4() : FAKE_MP4,
+    'videos/crossing.en.vtt': CROSSING_EN,
+    'videos/crossing.de.vtt': CROSSING_DE,
     'pictures/crossing-poster.png': POSTER,
   };
 }
 
 /** Serves the demo and the video guide, a game of its own on this device. */
-async function serveVideoGuide(page: Page): Promise<void> {
-  const files = thornwoodPack();
+async function serveVideoGuide(page: Page, playable = false): Promise<void> {
+  const files = await thornwoodPack(playable);
   await page.route('**/config.json', async (route) => {
     const config = (await (await route.fetch()).json()) as Record<string, unknown>;
     return route.fulfill({
@@ -299,6 +362,22 @@ async function serveVideoGuide(page: Page): Promise<void> {
     const name = new URL(route.request().url()).pathname.split(`/packs/${PACK}/`)[1] ?? '';
     const file = files[name];
     if (file === undefined) return route.fulfill({ status: 404, body: 'not found' });
+    if (name.endsWith('.vtt')) return route.fulfill({ contentType: 'text/vtt', body: file });
+    // A video is read in parts, as a file is, so that it can start anywhere.
+    const range = /^bytes=(\d+)-(\d*)$/u.exec(route.request().headers().range ?? '');
+    if (name.endsWith('.mp4') && Buffer.isBuffer(file) && range) {
+      const start = Number(range[1]);
+      const end = range[2] ? Math.min(Number(range[2]), file.length - 1) : file.length - 1;
+      return route.fulfill({
+        status: 206,
+        contentType: 'video/mp4',
+        headers: {
+          'accept-ranges': 'bytes',
+          'content-range': `bytes ${start}-${end}/${file.length}`,
+        },
+        body: file.subarray(start, end + 1),
+      });
+    }
     if (typeof file === 'string')
       return route.fulfill({ contentType: 'application/json', body: file });
     return route.fulfill({
@@ -309,8 +388,8 @@ async function serveVideoGuide(page: Page): Promise<void> {
 }
 
 /** Opens the demo with the video guide read with it. */
-async function withTheVideoGuide(page: Page): Promise<void> {
-  await serveVideoGuide(page);
+async function withTheVideoGuide(page: Page, playable = false): Promise<void> {
+  await serveVideoGuide(page, playable);
   await page.goto('./');
   await expect(page.getByTestId('marker-count')).toHaveText('5,000');
   await page.getByTestId('section-guides').click();
@@ -462,13 +541,151 @@ test.describe('a video guide read with a map', () => {
   });
 });
 
+/** The video element of the page shown, as the browser has it. */
+const videoState = (page: Page) =>
+  shownPage(page)
+    .getByTestId('video-element')
+    .evaluate((video: HTMLVideoElement) => ({
+      time: video.currentTime,
+      paused: video.paused,
+      tracks: [...video.textTracks].map((track) => `${track.label}: ${track.mode}`),
+    }));
+
+test.describe('the captions of a video guide', () => {
+  test('search finds a moment said in a video, and pressing it plays the video from there', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    await withTheVideoGuide(page, true);
+    await page.getByTestId('guides-search').first().fill('kingfisher');
+    const results = page.getByTestId('caption-results');
+    await expect(results.getByTestId('caption-result')).toHaveCount(1);
+    const hit = results.getByTestId('caption-result').first();
+    await expect(hit).toContainText('Crossing the Thornwood');
+    await expect(hit.getByTestId('caption-result-time')).toHaveText('1:35');
+    await expect(hit.locator('mark')).toHaveText('kingfisher');
+    await expect(hit).toContainText('Here the kingfisher waits by the bridge.');
+    await expect(page.getByTestId('guides-results')).toContainText(
+      'No page has “kingfisher”. It is said in this moment of videos.',
+    );
+    await shoot(page, '7-search-in-captions');
+
+    // The site's automatic captions say each line twice as they roll: one moment.
+    await page.getByTestId('guides-search').first().fill('eisvogel');
+    await expect(results.getByTestId('caption-result')).toHaveCount(1);
+    await expect(results.getByTestId('caption-result-time')).toHaveText('1:35');
+    await page.getByTestId('guides-search').first().fill('kingfisher');
+
+    await hit.click();
+    await expect(shownPage(page).locator('h1')).toHaveText('Crossing the Thornwood');
+    await expect(shownPage(page).getByTestId('video-time')).toContainText('1:35');
+    await expect
+      .poll(async () => {
+        const state = await videoState(page);
+        return state.time >= 95 && !state.paused;
+      })
+      .toBe(true);
+    expect(notFound(errors)).toEqual([]);
+  });
+
+  test('on a phone, the search of the map finds it too', async ({ page }) => {
+    const errors = collectErrors(page);
+    await withTheVideoGuide(page, true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('section-map').click();
+    await search(page, 'kingfisher');
+    const hit = page.getByTestId('caption-results').getByTestId('caption-result');
+    await expect(hit).toHaveCount(1);
+    await expect(hit.getByTestId('caption-result-time')).toHaveText('1:35');
+    await expect(page.getByTestId('search-summary')).toHaveText(
+      'Nothing on the map matches. Moments of videos do.',
+    );
+    await hit.click();
+    await expect(shownPage(page).locator('h1')).toHaveText('Crossing the Thornwood');
+    await expect.poll(async () => (await videoState(page)).time).toBeGreaterThanOrEqual(95);
+    expect(notFound(errors)).toEqual([]);
+  });
+
+  test('CC shows the captions chosen from their languages, and is remembered', async ({ page }) => {
+    const errors = collectErrors(page);
+    await withTheVideoGuide(page, true);
+    await chooseSource(page, PACK);
+    await page.getByTestId('guides-next').click();
+    await expect(shownPage(page).locator('h1')).toHaveText('Crossing the Thornwood');
+    const cc = shownPage(page).getByTestId('video-captions');
+    await expect(cc).toHaveAttribute('data-on', 'false');
+    expect((await videoState(page)).tracks).toEqual([
+      'English: disabled',
+      'German (automatic): disabled',
+    ]);
+
+    // Two languages: a menu, off at first.
+    await cc.click();
+    const menu = shownPage(page).getByTestId('video-captions-menu');
+    await expect(menu.getByTestId('video-captions-choice')).toHaveText([
+      'Off',
+      'English',
+      'German (automatic)',
+    ]);
+    await expect(menu.getByRole('menuitemradio', { name: 'Off' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await menu.getByRole('menuitemradio', { name: 'English' }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(cc).toHaveAttribute('data-on', 'true');
+    await expect(cc).toHaveAccessibleName('Captions: English');
+    expect((await videoState(page)).tracks).toEqual([
+      'English: showing',
+      'German (automatic): disabled',
+    ]);
+
+    // Shown at the moment they are said, with the menu open.
+    await shownPage(page).getByTestId('video-chapter').nth(1).click();
+    await expect.poll(async () => (await videoState(page)).time).toBeGreaterThanOrEqual(95);
+    await shownPage(page).getByTestId('video-play').click();
+    await expect.poll(async () => (await videoState(page)).paused).toBe(true);
+    await cc.click();
+    await expect(menu).toBeVisible();
+    await shoot(page, '6-captions-menu');
+    await menu.getByRole('menuitemradio', { name: 'German (automatic)' }).click();
+    expect((await videoState(page)).tracks).toEqual([
+      'English: disabled',
+      'German (automatic): showing',
+    ]);
+
+    // Kept for the next time, on this device.
+    await page.reload();
+    await page.getByTestId('section-guides').click();
+    await page.getByTestId('guides-search').first().fill('Crossing the Thornwood');
+    await page.getByTestId('guides-result').filter({ hasText: 'Crossing the Thornwood' }).click();
+    await expect(shownPage(page).locator('h1')).toHaveText('Crossing the Thornwood');
+    await expect(shownPage(page).getByTestId('video-captions')).toHaveAttribute('data-on', 'true');
+    expect((await videoState(page)).tracks).toEqual([
+      'English: disabled',
+      'German (automatic): showing',
+    ]);
+    // Off again.
+    await shownPage(page).getByTestId('video-captions').click();
+    await shownPage(page).getByRole('menuitemradio', { name: 'Off' }).click();
+    await expect(shownPage(page).getByTestId('video-captions')).toHaveAttribute('data-on', 'false');
+    expect(notFound(errors)).toEqual([]);
+  });
+});
+
 /** A made-up importer that comes with the site rules file of Clips, a made-up video site. */
 const CLIPS_IMPORTER = `
 const CLIPS = {
   format: 'atlas-site-rules',
   version: 1,
   site: { id: 'clips', name: 'Clips', hosts: ['clips.example.org'] },
-  parts: [{ type: 'video', reader: 'video', video: { pause: 1, quality: 1080 } }],
+  parts: [
+    {
+      type: 'video',
+      reader: 'video',
+      video: { pause: 1, quality: 1080, subtitles: ['en', 'de'], autoSubtitles: true },
+    },
+  ],
 };
 export default {
   apiVersion: 1,
@@ -561,6 +778,23 @@ test.describe('the Importer', () => {
     await expect(flow.getByTestId('videos-read-with')).toBeChecked();
     await shoot(page, '4-importer-found-videos');
 
+    // The captions, as Settings, Adding, has them: the maker's own, in English.
+    const captions = flow.getByTestId('videos-captions');
+    await expect(captions).toHaveValue('own');
+    await expect(captions.locator('option')).toHaveText([
+      'None',
+      'The maker’s own',
+      'The maker’s and automatic ones',
+    ]);
+    await expect(flow.getByTestId('videos-caption-languages')).toHaveValue('en');
+    await expect(flow.getByTestId('videos-captions-note')).toHaveText(
+      'The site’s file keeps captions in en, de, its automatic ones too.',
+    );
+    // This time, automatic ones too, and in German as well.
+    await captions.selectOption('auto');
+    await flow.getByTestId('videos-caption-languages').fill('en, de, fr');
+    await shoot(page, '5-importer-captions-choice');
+
     // A higher quality for this import: the sizes say so.
     await quality.selectOption('1080');
     await expect(flow.getByTestId('videos-total')).not.toHaveText(at720);
@@ -576,7 +810,28 @@ test.describe('the Importer', () => {
     );
     const shell = (await mock(page)).videos;
     expect(shell.downloaded).toEqual([CROSSING.webpage_url, WARDEN.webpage_url]);
-    expect(shell.kept.map((one) => one.to)).toEqual(['videos/crossing.mp4', 'videos/warden.mp4']);
+    // The languages the site's file keeps, of those chosen; automatic ones too.
+    expect(shell.limits.map((one) => [one.subtitles, one.autoSubtitles])).toEqual([
+      [['en', 'de'], true],
+      [['en', 'de'], true],
+    ]);
+    expect(shell.kept.map((one) => one.to)).toEqual([
+      'videos/crossing.mp4',
+      'videos/crossing.en.vtt',
+      'videos/crossing.de.vtt',
+      'videos/warden.mp4',
+      'videos/warden.en.vtt',
+      'videos/warden.de.vtt',
+    ]);
+    // The site's own captions are marked as automatic: the maker made English ones only.
+    const saved = await page.evaluate(async (pack) => {
+      const response = await fetch(`http://atlas-pack.localhost/${pack}/videos.json`);
+      return (await response.json()) as Video[];
+    }, PACK);
+    expect(saved.find((video) => video.id === CROSSING_ID)?.subtitles).toEqual([
+      { file: 'videos/crossing.en.vtt', language: 'en' },
+      { file: 'videos/crossing.de.vtt', language: 'de', automatic: true },
+    ]);
     expect(errors).toEqual([]);
   });
 
@@ -606,7 +861,12 @@ test.describe('the Importer', () => {
     // Nothing more was read after it; the video before it is kept.
     const shell = (await mock(page)).videos;
     expect(shell.downloaded).toEqual([CROSSING.webpage_url, WARDEN.webpage_url]);
-    expect(shell.kept.map((one) => one.to)).toEqual(['videos/crossing.mp4']);
+    // With the captions of the settings: the maker's own, in English.
+    expect(shell.limits[0]).toMatchObject({ subtitles: ['en'], autoSubtitles: false });
+    expect(shell.kept.map((one) => one.to)).toEqual([
+      'videos/crossing.mp4',
+      'videos/crossing.en.vtt',
+    ]);
     await expect(flow.getByTestId('videos-not-kept')).toContainText('The stone warden, slowly');
     expect(errors).toEqual([]);
   });

@@ -164,6 +164,25 @@ export function videoInfoOf(value: unknown): VideoInfo | null {
   };
 }
 
+/**
+ * The languages a video's maker made captions in, as yt-dlp's details of
+ * it list them (`subtitles`, beside the site's own `automatic_captions`);
+ * null when the details cannot be read.
+ */
+export function ownCaptionLanguages(json: string | null): Set<string> | null {
+  if (!json) return null;
+  try {
+    const value: unknown = JSON.parse(json);
+    if (typeof value !== 'object' || value === null) return null;
+    const own = (value as Record<string, unknown>).subtitles;
+    return new Set(
+      typeof own === 'object' && own !== null && !Array.isArray(own) ? Object.keys(own) : [],
+    );
+  } catch {
+    return null;
+  }
+}
+
 /** What yt-dlp's JSON of an address holds: one video, or a list; null for neither. */
 export function videoAnswerOf(json: string): VideoAnswer | null {
   let value: unknown;
@@ -293,7 +312,7 @@ export interface ReadVideo {
   /** Its files in the pack, where they were kept. */
   file?: { path: string; bytes: number };
   poster?: string;
-  subtitles?: { file: string; language: string }[];
+  subtitles?: { file: string; language: string; automatic?: boolean }[];
   /** Why its file was not kept, when it was not. */
   notKept?: { why: NonNullable<Video['notKept']>; reason: string };
 }

@@ -34,7 +34,7 @@ export interface ShownVideo {
   /** Its file's address; null when it was not kept. */
   url: string | null;
   posterUrl: string | null;
-  subtitles: { url: string; language: string; label?: string }[];
+  subtitles: { url: string; language: string; label?: string; automatic?: boolean }[];
   /** The page of its video guide that shows it, when there is one. */
   guideId: string | null;
 }
@@ -53,6 +53,7 @@ const videoOfPack = (pack: LoadedPack, video: Video): [string, ShownVideo] => {
         url: pack.resolveUrl(subtitle.file),
         language: subtitle.language,
         ...(subtitle.label ? { label: subtitle.label } : {}),
+        ...(subtitle.automatic ? { automatic: true } : {}),
       })),
       guideId: pack.data.guides.find((guide) => guide.video === video.id)?.id ?? null,
     },

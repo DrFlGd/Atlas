@@ -407,7 +407,7 @@ The pack's `videos.json` lists its videos. The app asks for it only when a page 
 
 - `file` is `videos/<name>.mp4`, an MP4 with H.264 picture and AAC sound, the one form every window of the app plays. A video without its file says why in `notKept`: `tooLarge` (larger than its site's file or the person's settings let a video be), `refused` (its site did not let the app keep it), `failed`, `notPlayable` (its site has no form the app plays), `leftOut` (left out of the pack file it came in) or `notAsked`; `notKeptReason` says it in a sentence. Such a video is a tile that opens `source.url` on the web.
 - `poster` names a picture of `pictures.json`, kept for the person's own use (`shareable: false`).
-- `chapters` are in order of their `start`, in seconds. `subtitles` are `videos/<name>.<language>.vtt`.
+- `chapters` are in order of their `start`, in seconds. `subtitles` are `videos/<name>.<language>.vtt`, WebVTT; one its site made itself rather than the video's maker has `"automatic": true`, and is named so, "English (automatic)". An app that does not know `automatic` shows it as the others.
 - `source` is the video's own page, its site's name, its maker as the credit (`credit`, `creditUrl`), the licence its site's rules file states (`license`, none when it states none), the day it was published (`publishedOn`) and when it was read.
 
 A page of a video guide names its video in `guides.json` (`video`); one video is the video of one page at most. An app that does not know videos shows the page as its text, the video's description.
