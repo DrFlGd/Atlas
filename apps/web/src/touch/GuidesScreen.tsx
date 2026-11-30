@@ -29,11 +29,14 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { create } from 'zustand';
 import { UiIcon } from '../components/icons';
 import { MarkdownBody } from '../components/MarkdownBody';
+import { VideoPlayer } from '../components/VideoPlayer';
+import { shownVideo } from '../state/videoPlayer';
 import { guideHeadings } from '../markdown';
 import { useGuideLinks } from '../state/guideLinks';
 import { setEntryAdding, useMapEntries } from '../state/mapEntries';
@@ -88,6 +91,7 @@ import { showSection, useKeyHints, useTouch } from './state';
 import { openRoute, useGameRoutes } from '../state/routes';
 import '../styles/guides.css';
 import '../styles/landing.css';
+import '../styles/videos.css';
 
 /**
  * Guides: a game's guides read as pages, as a wiki is read. The contents
@@ -1844,6 +1848,8 @@ function Page({
   const shown = showWiki && pack ? pack : guide;
   // A page of a guide, read in order: the pages before and after it.
   const sequence = sequenceOf(game, view, guide.id);
+  // A page of a video guide: its video, with its chapters.
+  const video = guide.video ? shownVideo(game, guide.video) : null;
   return (
     <article
       className="guides-page"
@@ -1876,20 +1882,23 @@ function Page({
         <OnTheMap game={game} guide={guide} />
       ) : null}
       {guide.source && hasMap(game) ? <PutEntries /> : null}
+      {video ? <VideoPlayer key={video.video.id} shown={video} /> : null}
       <OnThisPage guideId={guide.id} body={shown.body} wide={wide} />
-      <MarkdownBody
-        source={shown.body}
-        className="guide-body guides-page-body"
-        page
-        pageId={guide.source ? guide.id : undefined}
-        onAddRow={
-          build.offered
-            ? (row, button) => {
-                build.add(row, button);
-              }
-            : undefined
-        }
-      />
+      <FoldedDescription folds={video !== null && shown.body.length > DESCRIPTION_FOLD_CHARS}>
+        <MarkdownBody
+          source={shown.body}
+          className="guide-body guides-page-body"
+          page
+          pageId={guide.source ? guide.id : undefined}
+          onAddRow={
+            build.offered
+              ? (row, button) => {
+                  build.add(row, button);
+                }
+              : undefined
+          }
+        />
+      </FoldedDescription>
       {build.dialog}
       {change.changed && !showWiki ? (
         <p className="guides-changed" data-testid="changed-by-you">
@@ -1913,6 +1922,35 @@ function Page({
       {home === undefined ? <LinkedFrom key={guide.id} game={game} guideId={guide.id} /> : null}
       {guide.source ? <Credit source={guide.source} title={guide.title} /> : null}
     </article>
+  );
+}
+
+/** A video's description longer than this is folded under its player until it is opened. */
+export const DESCRIPTION_FOLD_CHARS = 600;
+
+/** A long description of a video, folded to its first lines with a way to show it all. */
+function FoldedDescription({ folds, children }: { folds: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  if (!folds) return <>{children}</>;
+  return (
+    <div className={`video-description${open ? '' : ' folded'}`} data-testid="video-description">
+      <div id={id} className="video-description-body">
+        {children}
+      </div>
+      <button
+        type="button"
+        className="touch-text-button"
+        aria-expanded={open}
+        aria-controls={id}
+        data-testid="video-description-toggle"
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        {open ? 'Show less of the description' : 'Show the whole description'}
+      </button>
+    </div>
   );
 }
 

@@ -394,4 +394,45 @@ describe('loadPack: a game with no map', () => {
     ]);
     expect(shown.data.pictures).toHaveLength(1);
   });
+
+  it('asks for the videos only of a pack whose pages name one', async () => {
+    const asked = (requested: string[]) => requested.filter((url) => url.endsWith('videos.json'));
+    const plain = servePack(files());
+    const none = await loadPack(BASE, { fetch: plain.fetchFn });
+    expect(asked(plain.requested)).toEqual([]);
+    expect(none.data.videos).toEqual([]);
+
+    const pack = makeGuidesFixturePack();
+    const video = {
+      id: 'pages:video:crossing',
+      title: 'Crossing',
+      notKept: 'notAsked',
+      source: {
+        url: 'https://clips.example.org/watch/crossing',
+        site: 'Clips',
+        readAt: '2026-11-30',
+      },
+    };
+    const shows = servePack({
+      ...files(),
+      'guides.json': pack.guides.map((guide, i) =>
+        i === 0 ? { ...guide, video: video.id } : guide,
+      ),
+      'videos.json': [video],
+    });
+    const shown = await loadPack(BASE, { fetch: shows.fetchFn });
+    expect(asked(shows.requested)).toEqual([`${BASE}videos.json`]);
+    expect(shown.data.videos!.map((v) => v.id)).toEqual(['pages:video:crossing']);
+
+    // A link to a moment of one in a page's text is enough.
+    const links = servePack({
+      ...files(),
+      'guides.json': pack.guides.map((guide, i) =>
+        i === 0 ? { ...guide, body: `[the bridge](${video.id} "@1:35")` } : guide,
+      ),
+      'videos.json': [video],
+    });
+    await loadPack(BASE, { fetch: links.fetchFn });
+    expect(asked(links.requested)).toEqual([`${BASE}videos.json`]);
+  });
 });

@@ -834,6 +834,13 @@ export interface SaveImportRequest {
    * each moved into the pack's `scene/<folder>/` and `tiles/<folder>/`.
    */
   sceneBuilds?: { build: string; folder: string }[];
+  /**
+   * Files of videos downloaded for this import (`desktop.videos.download`),
+   * each moved from its download's folder (`staged`, its `file`) to `to` in
+   * the pack: `videos/<name>.mp4`, `videos/<name>.<language>.vtt`, or a
+   * poster's `pictures/<name>.jpg`.
+   */
+  videoFiles?: { staged: string; file: string; to: string }[];
 }
 
 /** What the shell found when it looked at the import window. */
@@ -1159,6 +1166,12 @@ export interface PackFileOptions {
    */
   pictures?: number;
   pictureBytes?: number;
+  /**
+   * The videos whose file is here, which "Include videos" would add, and
+   * their bytes. None from a shell that does not offer it.
+   */
+  videos?: number;
+  videoBytes?: number;
   /** A download of the pack is not over. */
   downloading: boolean;
 }
@@ -1614,6 +1627,80 @@ export interface KeptPacksStatus {
   serial: number;
 }
 
+/** A video tool as Settings shows it (yt-dlp, FFmpeg, Deno). */
+export interface VideoToolState {
+  id: string;
+  name: string;
+  /** What the app uses it for, in plain words. */
+  use: string;
+  licence: string;
+  licenceUrl: string;
+  home: string;
+  /** Videos cannot be read without it (yt-dlp, FFmpeg); Deno is an optional extra. */
+  needed: boolean;
+  /** Where it was found; empty when it was not. */
+  path: string;
+  version: string;
+  /** `tools`: the app's own copy; `path`: one on the computer's PATH; empty when not found. */
+  from: '' | 'tools' | 'path';
+  /** The app can get it for this computer. */
+  offered: boolean;
+}
+
+/** The video tools, and what is being got now. */
+export interface VideoToolsStatus {
+  tools: VideoToolState[];
+  fetching: { tool: string; done: number; total: number } | null;
+  /** yt-dlp is there: videos can be read. */
+  ready: boolean;
+}
+
+/** Why a video was not read (the shell's `Trouble`). */
+export type VideoTrouble = 'refused' | 'signIn' | 'notPlayable' | 'tooLarge' | 'failed' | 'stopped';
+
+/** What went wrong with a video, in plain words, with what yt-dlp said. */
+export interface VideoProblem {
+  trouble: VideoTrouble;
+  reason: string;
+  said: string;
+}
+
+/** How a site's videos are read: its rules file's `video` part with the person's choices. */
+export interface VideoLimits {
+  identity?: 'atlas' | 'tool';
+  /** The tallest picture asked for; none for the best there is. */
+  quality?: number;
+  rateKilobytes?: number;
+  maxBytes?: number;
+  thumbnail?: boolean;
+  subtitles?: string[];
+}
+
+/** What one video's download left, waiting for its guide to be saved. */
+export interface VideoDownloaded {
+  staged: string;
+  files: {
+    video: string | null;
+    bytes: number;
+    info: string | null;
+    thumbnail: string | null;
+    /** Each subtitle file with its language. */
+    subtitles: [string, string][];
+  };
+  info: string | null;
+  problem: VideoProblem | null;
+}
+
+/** How far the video in hand is. */
+export interface VideoProgress {
+  done: number;
+  total: number;
+  speed: number;
+  eta: number;
+  part: number;
+  stage: string;
+}
+
 export interface DesktopBridge {
   info(): Promise<DesktopInfo>;
   /** Opens an http or https link in the system browser. */
@@ -1939,6 +2026,27 @@ export interface DesktopBridge {
     save(what: 'guide' | 'schema', contents: string): Promise<{ name: string } | null>;
   };
   /**
+   * Reading videos with yt-dlp, a separate program the app gets itself
+   * into its folder of tools ("Get video tools"), for a video guide. Only
+   * in a build with downloads.
+   */
+  videos: {
+    tools(): Promise<VideoToolsStatus>;
+    /** Gets the tools that are missing, or with `update` the latest of each. */
+    getTools(update: boolean): Promise<VideoToolsStatus>;
+    /** What an address holds: yt-dlp's JSON of one video, or of a playlist's flat list. */
+    inspect(
+      address: string,
+      limits: VideoLimits,
+    ): Promise<{ json: string | null; problem: VideoProblem | null }>;
+    /** Downloads one video into a folder of its own, to wait until its guide is saved. */
+    download(address: string, limits: VideoLimits): Promise<VideoDownloaded>;
+    progress(): Promise<VideoProgress | null>;
+    stop(): Promise<void>;
+    /** Throws away downloads no saved guide took. */
+    discard(staged: string[]): Promise<void>;
+  };
+  /**
    * Keeping pack files of the games read from sites up to date in one
    * folder (see {@link KeptPacksStatus}). Only in a build with downloads.
    */
@@ -2140,8 +2248,10 @@ export interface DesktopBridge {
      * `smallerPictures` ("Pictures in the file: Smaller") the pictures are
      * made smaller as they are written, never on this computer; with
      * `includeTypePictures` the pictures of the pack's types (the map's
-     * icons), which a file otherwise leaves out. Null when the dialog was
-     * closed.
+     * icons), which a file otherwise leaves out; with `includeVideos` the
+     * files of the pack's videos, which a file otherwise leaves out (each
+     * video is then a tile that opens it on the web). Null when the dialog
+     * was closed.
      */
     export(
       packId: string,
@@ -2151,6 +2261,7 @@ export interface DesktopBridge {
       includePhotos?: boolean,
       smallerPictures?: boolean,
       includeTypePictures?: boolean,
+      includeVideos?: boolean,
     ): Promise<PackFileExported | null>;
     /** Asks for a file to import and reads its description. Null when the dialog was closed. */
     pick(): Promise<PackFileInfo | null>;
@@ -2246,6 +2357,20 @@ function noSites(): DesktopBridge['sites'] {
     remove: missing,
     switch: missing,
     save: missing,
+  };
+}
+
+/** Videos in a build without downloads: none. */
+function noVideos(): DesktopBridge['videos'] {
+  const missing = () => Promise.reject(new Error('This app does not read videos.'));
+  return {
+    tools: missing,
+    getTools: missing,
+    inspect: missing,
+    download: missing,
+    progress: missing,
+    stop: missing,
+    discard: missing,
   };
 }
 
@@ -2473,6 +2598,17 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           reveal: () => call('kept_packs_reveal'),
         }
       : noKeptPacks(),
+    videos: __ATLAS_DOWNLOADS__
+      ? {
+          tools: () => call('video_tools_status'),
+          getTools: (update) => call('video_tools_get', { update }),
+          inspect: (address, limits) => call('video_inspect', { address, limits }),
+          download: (address, limits) => call('video_download', { address, limits }),
+          progress: () => call('video_progress'),
+          stop: () => call('video_stop'),
+          discard: (staged) => call('video_discard', { staged }),
+        }
+      : noVideos(),
     gameGroups: {
       read: () => call('game_groups_read'),
       write: (contents, keepCopy) =>
@@ -2571,6 +2707,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
         includePhotos,
         smallerPictures,
         includeTypePictures,
+        includeVideos,
       ) =>
         call('packfile_export', {
           id,
@@ -2580,6 +2717,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           includePhotos: includePhotos ?? false,
           includeTypePictures: includeTypePictures ?? false,
           smallerPictures: smallerPictures ?? false,
+          includeVideos: includeVideos ?? false,
         }),
       pick: () => call('packfile_pick'),
       inspect: (path) => call('packfile_inspect', { path }),

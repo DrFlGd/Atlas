@@ -37,6 +37,7 @@ export function checkPackIntegrity(pack: PackData): PackIssue[] {
     ['sections', pack.sections ?? []],
     ['pictures', pack.pictures ?? []],
     ['routes', pack.routes ?? []],
+    ['videos', pack.videos ?? []],
   ] as const;
 
   for (const [name, items] of collections) {
@@ -382,4 +383,57 @@ function checkContents(
       report(path, `${file} is also a file of pictures[${first}]`);
     } else files.set(key, i);
   }
+  checkVideos(pack, report);
+}
+
+/**
+ * The videos: each page's video is a video of the pack, shown by one page
+ * at most; a poster is a picture of the pack; chapters are in order; no
+ * two files of the videos share a name (also not by case); a video whose
+ * file is not kept says why.
+ */
+function checkVideos(pack: PackData, report: (path: string, message: string) => void): void {
+  const videos = pack.videos ?? [];
+  const ids = new Set(videos.map((video) => video.id));
+  const pictures = new Set((pack.pictures ?? []).map((picture) => picture.id));
+  const shownBy = new Map<string, string>();
+  pack.guides.forEach((guide, i) => {
+    if (!guide.video) return;
+    const path = `guides[${i}].video`;
+    if (!ids.has(guide.video)) report(path, `unknown video ${guide.video}`);
+    else if (shownBy.has(guide.video)) {
+      report(path, `video ${guide.video} is also the video of ${shownBy.get(guide.video)}`);
+    } else shownBy.set(guide.video, guide.id);
+  });
+  const files = new Map<string, string>();
+  videos.forEach((video, i) => {
+    const at = `videos[${i}]`;
+    if (video.poster && !pictures.has(video.poster)) {
+      report(`${at}.poster`, `unknown picture ${video.poster}`);
+    }
+    if (!video.file && !video.notKept) report(`${at}.notKept`, 'a video without its file says why');
+    if (video.file && video.notKept) report(`${at}.notKept`, 'a video with its file is kept');
+    (video.chapters ?? []).forEach((chapter, k) => {
+      const previous = video.chapters?.[k - 1];
+      if (previous && chapter.start < previous.start) {
+        report(`${at}.chapters[${k}].start`, 'chapters are in order of their start');
+      }
+      if (chapter.end !== undefined && chapter.end < chapter.start) {
+        report(`${at}.chapters[${k}].end`, 'a chapter ends after it starts');
+      }
+    });
+    const named = [
+      ...(video.file ? [{ file: video.file, path: `${at}.file` }] : []),
+      ...(video.subtitles ?? []).map((subtitle, k) => ({
+        file: subtitle.file,
+        path: `${at}.subtitles[${k}].file`,
+      })),
+    ];
+    for (const { file, path } of named) {
+      const key = file.toLowerCase();
+      const first = files.get(key);
+      if (first !== undefined) report(path, `${file} is also the file of ${first}`);
+      else files.set(key, path);
+    }
+  });
 }

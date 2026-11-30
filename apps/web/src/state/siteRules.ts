@@ -6,11 +6,13 @@ import {
   isReaderDefaults,
   isRefusal,
   isSiteFile,
+  isVideoPart,
   pageValuesConsoleLine,
   parseSiteRules,
   problemText,
   readByRules,
   RULES_READER,
+  VIDEO_READER,
   siteRulesFileName,
   siteRulesHosts,
   siteRulesKey,
@@ -41,6 +43,7 @@ import { DEFAULT_PAGE_WIDTH, type PageWidth } from '@atlas/schema';
 import { useAtlas } from './store';
 import { trialLayouts, trialLayoutSentence, type TrialLayoutOutcome } from './trialLayout';
 import { readsInWords } from './rulesCopy';
+import { videoTrialWords, type VideoSiteRules } from './videoInfo';
 
 /**
  * The site rules files the importers read sites by (the format and its
@@ -88,7 +91,12 @@ export const WAY_NAMES: Record<ReadingWay, string> = {
   browse: 'As I browse',
 };
 
-const TYPE_NAMES: Record<string, string> = { wiki: 'Wiki', guide: 'Guide', map: 'Map' };
+const TYPE_NAMES: Record<string, string> = {
+  wiki: 'Wiki',
+  guide: 'Guide',
+  map: 'Map',
+  video: 'Video',
+};
 
 /** One file as the Sites screen shows it. */
 export interface SiteEntry {
@@ -171,6 +179,8 @@ export interface SiteTrying {
   result: SiteTrial | null;
   /** How the page's layout was read, when the importer asked the app to lay it out. */
   layout?: TrialLayoutOutcome | null;
+  /** For a site's video part, tried on a video's saved details: what the app would keep. */
+  words?: string[];
   error: string | null;
 }
 
@@ -359,6 +369,78 @@ export async function applySitesTo(importer: AtlasImporter): Promise<void> {
   }
 }
 
+/**
+ * The sites whose videos the app reads (a part with `reader: "video"`),
+ * from the files switched on: the person's, then the importers' shipped
+ * files that no file of the person's takes the place of. A file of the
+ * person's that takes the place of a shipped one says so (`replaces`), for
+ * the warning the steps of adding show. Never throws.
+ */
+export async function videoSitesOn(importers: readonly AtlasImporter[]): Promise<VideoSiteRules[]> {
+  if (!__ATLAS_DOWNLOADS__) return [];
+  let state: SitesState | null = null;
+  try {
+    if (desktop && sitesOffered(useAtlas.getState())) state = await sitesState();
+  } catch {
+    state = null;
+  }
+  const own = (state?.own ?? []).filter(
+    (file): file is OwnFile & { rules: SiteFile } =>
+      state !== null && isOn(file, state.switches) && file.rules !== null && isSiteFile(file.rules),
+  );
+  const ownKeys = new Set(own.map((file) => siteRulesKey(file.rules)));
+  const off = new Set(state?.switches.off ?? []);
+  const shipped = importers.flatMap((importer) =>
+    builtInFiles(importer).map((file) => ({ importer, ...file })),
+  );
+  const partsOf = (rules: SiteFile, key: string, own: boolean, replaces: string | null) =>
+    rules.parts.filter(isVideoPart).map((part): VideoSiteRules => ({
+      key,
+      site: part.name ?? rules.site.name,
+      hosts: rules.site.hosts,
+      limits: part.video ?? {},
+      ...((part.licence ?? rules.site.licence)
+        ? { licence: part.licence ?? rules.site.licence }
+        : {}),
+      own,
+      replaces,
+    }));
+  return [
+    ...own.flatMap((file) =>
+      partsOf(
+        file.rules,
+        file.key,
+        true,
+        shipped.find((b) => siteRulesKey(b.rules) === siteRulesKey(file.rules))?.importer.title ??
+          null,
+      ),
+    ),
+    ...shipped.flatMap((file) =>
+      off.has(builtInKey(file.importer.id, file.name)) ||
+      ownKeys.has(siteRulesKey(file.rules)) ||
+      !isSiteFile(file.rules)
+        ? []
+        : partsOf(file.rules, builtInKey(file.importer.id, file.name), false, null),
+    ),
+  ];
+}
+
+/** The video site an address is on, by its host (with or without `www.`); null for none. */
+export function videoSiteOf(
+  address: string,
+  sites: readonly VideoSiteRules[],
+): VideoSiteRules | null {
+  let host: string;
+  try {
+    const url = new URL(address);
+    if (url.protocol !== 'https:') return null;
+    host = url.hostname.toLowerCase().replace(/^www\./u, '');
+  } catch {
+    return null;
+  }
+  return sites.find((site) => site.hosts.some((h) => h.toLowerCase() === host)) ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // The screen
 
@@ -483,6 +565,7 @@ export function trierFor(
 }
 
 const tryableBy = (rules: SiteRules | null, importers: readonly AtlasImporter[]) =>
+  (rules !== null && isSiteFile(rules) && rules.parts.every(isVideoPart)) ||
   'importer' in trierFor(rules, importers);
 
 /** What a file of the person's widens, in plain words, by each importer that reads it. */
@@ -501,7 +584,9 @@ function readerProblemsByField(
   rules: SiteRules,
   importers: readonly AtlasImporter[],
 ): SiteRulesProblem[] {
-  const has = (reader: string) => importers.some((i) => i.sites?.readers.includes(reader));
+  // The app reads video parts itself, with yt-dlp.
+  const has = (reader: string) =>
+    reader === VIDEO_READER || importers.some((i) => i.sites?.readers.includes(reader));
   const whole = (message: string) => [{ field: '', message }];
   if (isRefusal(rules)) {
     return importers.some((importer) => importer.sites)
@@ -813,6 +898,12 @@ let trialPage: { key: string; html: string; data?: string } | null = null;
 export async function trySavedPage(entry: Pick<SiteEntry, 'key' | 'title'>): Promise<void> {
   trialPage = null;
   useSites.setState({ trying: null });
+  // A file of videos only is tried by the app itself, on a video's details saved by yt-dlp.
+  const own = await rulesOfKey(entry.key).catch(() => null);
+  if (own && isSiteFile(own) && own.parts.every(isVideoPart)) {
+    await tryVideoDetails(entry, own);
+    return;
+  }
   // A file no importer can try says why at once: no page is asked for.
   const trier = trierFor(await rulesOfKey(entry.key).catch(() => null), screenImporters);
   if ('problem' in trier) {
@@ -881,6 +972,37 @@ export async function trySavedPage(entry: Pick<SiteEntry, 'key' | 'title'>): Pro
     },
   });
   if (address) await runTrial(address);
+}
+
+/** "Try on a saved page" of a file of videos: a video's details saved by yt-dlp (`.info.json`). */
+async function tryVideoDetails(
+  entry: Pick<SiteEntry, 'key' | 'title'>,
+  rules: SiteFile,
+): Promise<void> {
+  const base = { key: entry.key, title: entry.title, address: null, result: null };
+  let picked: { name: string; text: string } | null;
+  try {
+    picked = await shellSites().pickPage();
+  } catch (error) {
+    useSites.setState({
+      trying: { ...base, page: 'The file', phase: 'failed', error: errorText(error) },
+    });
+    return;
+  }
+  if (!picked) return;
+  const part = rules.parts.find(isVideoPart);
+  const words = isDataFile(picked.name) ? videoTrialWords(picked.text, part?.video ?? {}) : null;
+  useSites.setState({
+    trying: words
+      ? { ...base, page: picked.name, phase: 'done', words, error: null }
+      : {
+          ...base,
+          page: picked.name,
+          phase: 'failed',
+          error:
+            'This is not a video’s details. Choose the .info.json file yt-dlp saves beside a video (its --write-info-json).',
+        },
+  });
 }
 
 /** The address the person gave for a saved page without a canonical link. */
@@ -1302,7 +1424,7 @@ export function partTypeOfReader(reader: string): 'wiki' | 'guide' | 'map' {
       const checked = checkSiteRules(file.rules);
       if (!checked.ok || !isSiteFile(checked.rules)) continue;
       const part = checked.rules.parts.find((p) => p.reader === reader);
-      if (part) return part.type;
+      if (part && part.type !== 'video') return part.type;
     }
   }
   return 'wiki';

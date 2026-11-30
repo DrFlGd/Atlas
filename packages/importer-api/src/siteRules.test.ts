@@ -12,6 +12,7 @@ import {
   fieldInWords,
   isDataMapPart,
   isModelMapPart,
+  isVideoPart,
   isRefusal,
   isSiteRulesFileName,
   parseSiteRules,
@@ -84,7 +85,8 @@ describe('the guide', () => {
     // a map part with the site’s list of games and the page of each game,
     // a map part of 3D models, a site with one host for each game,
     // and the three examples of finding a game by its name (one with the game's other names).
-    expect(blocks.length).toBe(23);
+    // And a video part.
+    expect(blocks.length).toBe(24);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {
@@ -2356,5 +2358,59 @@ describe('addresses the app keeps off, and a permission the site gave', () => {
     ]);
     // A part that names no list keeps its reader's.
     expect(readingWidenings(rules(withReading({ ways: ['fetch'] })), shipped)).toEqual([]);
+  });
+});
+
+describe('a video part', () => {
+  const VIDEO_FILE = {
+    format: 'atlas-site-rules',
+    version: 1,
+    site: { id: 'clips', name: 'Clips', hosts: ['clips.example.org'] },
+    parts: [
+      {
+        type: 'video',
+        reader: 'video',
+        video: { identity: 'tool', pause: 5, quality: 1080, subtitles: ['en'] },
+      },
+    ],
+  };
+  const withVideo = (video: unknown, more: Record<string, unknown> = {}) => ({
+    ...VIDEO_FILE,
+    parts: [{ type: 'video', reader: 'video', video, ...more }],
+  });
+
+  it('is read without a game, a start or a reading section', () => {
+    const result = checkSiteRules(VIDEO_FILE);
+    expect(result.ok ? [] : result.problems).toEqual([]);
+    if (!result.ok || !('parts' in result.rules)) throw new Error('expected a site file');
+    const part = result.rules.parts[0]!;
+    expect(isVideoPart(part)).toBe(true);
+    expect(checkSiteRules(withVideo(undefined)).ok).toBe(true);
+  });
+
+  it('gives its limits in their forms', () => {
+    expect(fields(withVideo({ identity: 'browser' }))).toEqual(['parts[0].video.identity']);
+    expect(fields(withVideo({ quality: 700 }))).toEqual(['parts[0].video.quality']);
+    expect(fields(withVideo({ pause: 0 }))).toEqual(['parts[0].video.pause']);
+    expect(fields(withVideo({ maxSize: 0 }))).toEqual(['parts[0].video.maxSize']);
+    expect(fields(withVideo({ subtitles: ['en', 'en'] }))).toEqual(['parts[0].video.subtitles[1]']);
+    expect(fields(withVideo({ cookies: true }))).toEqual(['parts[0].video.cookies']);
+  });
+
+  it('takes no start or reading, and never asks for a licence', () => {
+    expect(fields(withVideo({}, { start: '/' }))).toEqual(['parts[0].start']);
+    expect(fields(withVideo({}, { reading: { ways: ['fetch'] } }))).toEqual(['parts[0].reading']);
+    expect(fields(withVideo({}, { licence: { ask: true } }))).toEqual(['parts[0].licence']);
+    expect(checkSiteRules(withVideo({}, { licence: { blank: true } })).ok).toBe(true);
+  });
+
+  it('is not a built-in reader', () => {
+    expect(
+      fields(
+        changed((f) => {
+          f.parts = [{ type: 'wiki', reader: 'video', start: '/' }];
+        }),
+      ).length,
+    ).toBeGreaterThan(0);
   });
 });

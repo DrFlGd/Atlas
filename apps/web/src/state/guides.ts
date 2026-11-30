@@ -5,7 +5,7 @@ import {
   guidesTogether,
   type LoadedPack,
 } from '@atlas/core';
-import { parseId, type GuideEntry, type OwnPages, type Picture } from '@atlas/schema';
+import { parseId, type GuideEntry, type OwnPages, type Picture, type Video } from '@atlas/schema';
 import type { GuidePicture } from '../markdown';
 import { guideSearchText } from '../markdown';
 import { useGameGuidebooks } from './guidebooks';
@@ -24,7 +24,40 @@ export interface GameGuides {
   contents: GuideContents;
   search: GuideSearch;
   pictures: ReadonlyMap<string, GuidePicture>;
+  /** The videos of the game and of the games read with it, by id, with where their files are. */
+  videos: ReadonlyMap<string, ShownVideo>;
 }
+
+/** A video as a page shows it: its entry, with its files' addresses in its own pack's folder. */
+export interface ShownVideo {
+  video: Video;
+  /** Its file's address; null when it was not kept. */
+  url: string | null;
+  posterUrl: string | null;
+  subtitles: { url: string; language: string; label?: string }[];
+  /** The page of its video guide that shows it, when there is one. */
+  guideId: string | null;
+}
+
+const videoOfPack = (pack: LoadedPack, video: Video): [string, ShownVideo] => {
+  const poster = video.poster
+    ? (pack.data.pictures ?? []).find((picture) => picture.id === video.poster)
+    : undefined;
+  return [
+    video.id,
+    {
+      video,
+      url: video.file ? pack.resolveUrl(video.file) : null,
+      posterUrl: poster ? pack.resolveUrl(poster.file) : null,
+      subtitles: (video.subtitles ?? []).map((subtitle) => ({
+        url: pack.resolveUrl(subtitle.file),
+        language: subtitle.language,
+        ...(subtitle.label ? { label: subtitle.label } : {}),
+      })),
+      guideId: pack.data.guides.find((guide) => guide.video === video.id)?.id ?? null,
+    },
+  ];
+};
 
 const known = new WeakMap<
   LoadedPack,
@@ -84,11 +117,19 @@ export function guidesOf(game: LoadedGame): GameGuides {
       (other.pack.data.pictures ?? []).map((picture) => pictureOfPack(other.pack, picture)),
     ),
   ]);
+  // Each video from its own pack's folder.
+  const videos = new Map([
+    ...(game.pack.data.videos ?? []).map((video) => videoOfPack(game.pack, video)),
+    ...others.flatMap((other) =>
+      (other.pack.data.videos ?? []).map((video) => videoOfPack(other.pack, video)),
+    ),
+  ]);
   // Read with the renderer itself, so hidden text is never found or quoted.
   const guides: GameGuides = {
     contents,
     search: new GuideSearch(contents.browsable ? contents.pages() : [], guideSearchText),
     pictures,
+    videos,
   };
   known.set(game.pack, { others, own, guides });
   return guides;

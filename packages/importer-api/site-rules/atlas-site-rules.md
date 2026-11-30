@@ -107,11 +107,11 @@ Here `example-engine` stands for the name of a built-in reader of your Importer.
 
 ## Parts
 
-Each entry of `parts` describes one map, wiki or guide. These fields are the same for every part, whichever reader reads it.
+Each entry of `parts` describes one map, wiki or guide, or the videos of a site (see "Videos"). These fields are the same for every part, whichever reader reads it.
 
 | Field      | Needed            | Form                                 | Meaning                                                                                                                       |
 | ---------- | ----------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `type`     | yes               | `wiki`, `guide` or `map`             | What the part is. A guide is read like a wiki and its pages keep their order                                                  |
+| `type`     | yes               | `wiki`, `guide`, `map` or `video`    | What the part is. A guide is read like a wiki and its pages keep their order                                                  |
 | `reader`   | yes               | a built-in reader's name, or `rules` | Who reads it. `rules` is the general reader, which follows the file                                                           |
 | `start`    | with `rules`: yes | address                              | The part's first page. A part with a built-in reader may leave it out when the reader finds its pages from the address itself |
 | `name`     | no                | text, at most 80 characters          | The part's own name, when it differs from the site's                                                                          |
@@ -1484,6 +1484,47 @@ It gives the map "Harbour" with two floors and one location, "Chest", at world x
 - A location keeps its id across reads when the data gives each its own (`locations.fields.id`): what the person found stays found when a map is read again or built again.
 - A location's `flag` is kept as its flag in the game's save only when it is one text, or a list of exactly one, without `&`.
 - "Try on a saved page" takes a map's data file: it says which types and locations it reads, how many floors, and how many locations have one flag. The model is not asked for.
+
+## Videos
+
+A part with `"type": "video"` and `"reader": "video"` reads the site's videos and lists of videos (playlists) into a video guide: one video is one guide whose chapters are its contents, and a list is one guide with its videos in order. The Importer reads them with yt-dlp, a separate program it gets itself ("Get video tools" under Settings, "Video tools"). A video part holds the common fields `type`, `reader`, `name`, `licence` and `notes`, and `video`. It holds no `start`, `reading`, `pictures`, `layout` or `menu`: its addresses are videos, not pages, and `site.game` may be left out.
+
+```json
+{
+  "type": "video",
+  "reader": "video",
+  "licence": { "blank": true },
+  "video": {
+    "identity": "atlas",
+    "pause": 5,
+    "quality": 1080,
+    "rate": 4000,
+    "description": true,
+    "thumbnail": true,
+    "subtitles": ["en"]
+  }
+}
+```
+
+Every field of `video` may be left out:
+
+| Field         | Default | Form                                               | Meaning                                                                                                                                                                                                        |
+| ------------- | ------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identity`    | `atlas` | `atlas` or `tool`                                  | How the app names itself to the site. `atlas` sends the app's own name and version (`Atlas/<version>`); `tool` leaves yt-dlp's own. The app never pretends to be a browser and never sends a browser's cookies |
+| `pause`       | 5       | seconds, 1 to 600                                  | The pause between one video and the next of a session                                                                                                                                                          |
+| `quality`     | none    | 144, 240, 360, 480, 720, 1080, 1440 or 2160        | The highest quality the site lets the app keep, by the height of the picture. The owner chooses a quality at each import, and the app keeps the lower of the two                                               |
+| `rate`        | none    | kilobytes a second, 50 to 1,000,000                | The fastest the app downloads from the site                                                                                                                                                                    |
+| `maxSize`     | none    | megabytes, 1 to 65,536                             | The largest a video may be. A larger one is not kept: its guide shows a tile that opens it on the web                                                                                                          |
+| `description` | `true`  | `true` or `false`                                  | Whether each video's description is kept as its page's text                                                                                                                                                    |
+| `thumbnail`   | `true`  | `true` or `false`                                  | Whether each video's thumbnail is kept as its poster                                                                                                                                                           |
+| `subtitles`   | none    | language codes such as `en`, each once, at most 10 | The subtitles kept, made by the video's maker only (never made by the site)                                                                                                                                    |
+| `playlists`   | `true`  | `true` or `false`                                  | Whether the address of a list of videos is read. With `false`, only single videos are                                                                                                                          |
+
+**The licence of a video part** is `known`, `permission` or `blank`, or left out: a video states no licence the app can read, so `{ "ask": true }` is refused. When `credit` is left out, each video is credited to the name its site gives as its maker. Videos are only kept when the owner chooses them, and they stay out of a shared pack unless the owner ticks "Include videos" when sharing it.
+
+**What stops a video.** When the site asks whether the reader is a person, the session stops at once and the owner is told in plain words, with what the site said; the app never answers such a check and never offers to use a browser's sign-in. A video for members only, private, or needing a sign-in is left out with its reason, and the session goes on with the next. A video in no form the app can play (MP4 with H.264 and AAC) gets a tile that opens it on the web.
+
+**Trying a video part.** "Try on a saved page…" takes a video's details saved by yt-dlp as an `.info.json` file instead of a page, and shows what the app would keep: the title, the maker, the length, the chapters, the first words of the description, the formats and the size at each quality. Nothing is downloaded.
 
 ## Finding a game by its name
 

@@ -478,9 +478,14 @@ export interface GuideGame {
   title: string;
   /** Its number of guides, when its manifest says. */
   guides: number | null;
+  /** A video guide: its pages are videos (read with the app's own reader of videos). */
+  video?: boolean;
 }
 
 const kinds = new Map<string, Promise<GuideGame | null>>();
+
+/** The importer a video guide's pack is saved under (see `videoImport.ts`). */
+const VIDEO_IMPORTER_ID = 'atlas-videos';
 
 /** Whether a game of the catalogue has guides and no map, from its manifest (or its files). */
 function guideGameAt(entry: PackEntry): Promise<GuideGame | null> {
@@ -495,12 +500,14 @@ function guideGameAt(entry: PackEntry): Promise<GuideGame | null> {
         const manifest = (await json('manifest.json')) as {
           title?: unknown;
           contents?: { counts?: { maps?: unknown; guides?: unknown } };
+          source?: { importer?: { id?: unknown } };
         } | null;
         const title = typeof manifest?.title === 'string' ? manifest.title : entry.title;
         const counts = manifest?.contents?.counts;
+        const video = manifest?.source?.importer?.id === VIDEO_IMPORTER_ID;
         if (typeof counts?.maps === 'number' && typeof counts.guides === 'number') {
           return counts.maps === 0 && counts.guides > 0
-            ? { id: entry.id, title, guides: counts.guides }
+            ? { id: entry.id, title, guides: counts.guides, ...(video ? { video } : {}) }
             : null;
         }
         // An older manifest: its files say.

@@ -12,6 +12,7 @@ import { useGuideLinks } from '../state/guideLinks';
 import { useNotedLocations } from '../state/ownNotes';
 import { useAtlas, type LoadedGame } from '../state/store';
 import { AddToBuildButton } from './AddToBuild';
+import { VideoMoments } from './VideoMoments';
 import { FromTheWiki } from './FromTheWiki';
 import { MyNote } from './MyNote';
 import { listById } from './listViews';
@@ -346,6 +347,7 @@ function PlaceDetails({
           />
         </section>
       ) : null}
+      <VideoMoments game={game} locationId={locationId} />
       <FromTheWiki game={game} locationId={locationId} />
       {items.length > 0 || guides.length > 0 ? (
         <ul className="touch-plain-list place-lists" data-testid="place-lists">

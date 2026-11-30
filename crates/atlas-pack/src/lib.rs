@@ -127,7 +127,44 @@ pub const FORMAT: &str = "atlas-pack-file";
 /// The newest version of the format this crate reads. A file is written at
 /// the lowest version that can hold what it carries, so an older app reads
 /// every file it can, and refuses a newer one with a message.
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 12;
+/// A file with videos (`videos.json`, and the files of the videos it
+/// carries in `videos/`): the pages of a video guide, or clips a page
+/// shows. Only such a file is written in it: every other file stays at the
+/// version of what else it carries, so an app made before it reads it, and
+/// refuses a file with videos as a file in a newer format.
+pub const VERSION_WITH_VIDEOS: u32 = 12;
+/// The list of a pack's videos.
+pub const VIDEOS_FILE: &str = "videos.json";
+/// Where a pack keeps the files of its videos and their subtitles.
+pub const VIDEO_DIR: &str = "videos/";
+/// A video file larger than this is not one.
+pub const MAX_VIDEO_BYTES: u64 = 64 << 30;
+/// A subtitle file larger than this is not one.
+pub const MAX_SUBTITLE_BYTES: u64 = 16 << 20;
+
+/// Whether a name is that of a video's file (`videos/<name>.mp4`) or of
+/// its subtitles (`videos/<name>.vtt`), as `videos.json` names them: 1 to
+/// 121 letters, digits, `_`, `.` and `-`, starting with a letter or a
+/// digit.
+pub fn is_video_file_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(VIDEO_DIR) else {
+        return false;
+    };
+    let Some(stem) = rest
+        .strip_suffix(".mp4")
+        .or_else(|| rest.strip_suffix(".vtt"))
+    else {
+        return false;
+    };
+    let mut chars = stem.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && stem.len() <= 121
+        && stem
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
 /// A file with a 3D map: a map whose `maps.json` entry has a `scene`, with
 /// the model files it names (`scene/…`). Only such a file is written in
 /// it: every other file stays at the version of what else it carries, so
@@ -634,6 +671,8 @@ pub enum GuideType {
     Guide,
     /// Read as a collection of pages.
     Wiki,
+    /// A video guide: pages that are videos, read in order.
+    Video,
     /// A type this crate does not know (from a newer file).
     #[serde(other)]
     Other,

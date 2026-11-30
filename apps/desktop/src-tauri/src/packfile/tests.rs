@@ -246,6 +246,7 @@ fn folder_source(dir: &Path) -> PackSource {
         own_use_pictures: false,
         type_pictures: false,
         smaller_pictures: false,
+        videos: false,
         group: None,
     }
 }
@@ -619,6 +620,7 @@ fn exports_images_from_the_overlay_of_a_pack_that_comes_with_the_app() {
         own_use_pictures: false,
         type_pictures: false,
         smaller_pictures: false,
+        videos: false,
         group: None,
     };
     let options = export_options(&source).unwrap();
@@ -1556,6 +1558,7 @@ fn exports_the_own_files_beside_the_game() {
             false,
             false,
             false,
+            false,
             &mut |_| {},
             &|| false,
         )
@@ -1595,6 +1598,7 @@ fn the_game_goes_by_its_group_title_with_or_without_own_files() {
             Detail::Overview,
             &dir.0.join(name),
             include,
+            false,
             false,
             false,
             false,
@@ -2197,6 +2201,7 @@ fn makes_the_pictures_in_the_file_smaller_only_when_asked_and_never_those_here()
     let small = dir.0.join("small.atlaspack");
     let source = PackSource {
         smaller_pictures: true,
+        videos: false,
         ..folder_source(&pack)
     };
     let exported = run_export(&source, Detail::Overview, &small).unwrap();
@@ -2296,6 +2301,7 @@ fn makes_the_pictures_kept_for_own_use_smaller_too_when_they_go_in() {
         own_use_pictures: true,
         type_pictures: true,
         smaller_pictures: true,
+        videos: false,
         ..folder_source(&pack)
     };
     run_export(&source, Detail::Overview, &file).unwrap();
@@ -2345,6 +2351,7 @@ fn carries_a_gif_that_moves_as_it_is() {
     for smaller in [false, true] {
         let source = PackSource {
             smaller_pictures: smaller,
+            videos: false,
             ..folder_source(&pack)
         };
         run_export(&source, Detail::Overview, &file).unwrap();
@@ -2398,6 +2405,7 @@ fn a_location_photo_kept_at_full_size_goes_in_smaller() {
             own_use_pictures: true,
             type_pictures: true,
             smaller_pictures: smaller,
+            videos: false,
             ..folder_source(&pack)
         };
         run_export(&source, Detail::Overview, &file).unwrap();
@@ -2418,6 +2426,7 @@ fn cancelling_while_pictures_are_made_smaller_leaves_nothing() {
     let file = dir.0.join("pages.atlaspack");
     let source = PackSource {
         smaller_pictures: true,
+        videos: false,
         ..folder_source(&pack)
     };
     let asked = Cell::new(0);

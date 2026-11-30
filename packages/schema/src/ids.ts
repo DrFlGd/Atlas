@@ -23,6 +23,8 @@ export const ID_KINDS = {
   picture: 'picture',
   // Routes: an ordered path on the maps, with a short guide at each step.
   route: 'route',
+  // Video guides: the videos their pages show (see `videos.json`).
+  video: 'video',
 } as const;
 
 export type IdKind = (typeof ID_KINDS)[keyof typeof ID_KINDS];

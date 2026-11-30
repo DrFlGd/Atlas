@@ -1731,6 +1731,7 @@ impl Loop {
             // The map's icons go in a file only when the person ticks them in.
             type_pictures: false,
             smaller_pictures: false,
+            videos: false,
             group,
             ..source
         })
@@ -1762,6 +1763,7 @@ impl GameFacts {
             own_use_pictures: false,
             type_pictures: false,
             smaller_pictures: false,
+            videos: false,
             group: None,
         })?;
         if crate::packfile::refusal(&analysis).is_some() {

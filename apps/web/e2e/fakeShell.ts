@@ -199,6 +199,24 @@ export interface MockShell {
     games?: number;
     update?: boolean;
   }[];
+  /**
+   * The video tools and yt-dlp, as the shell's `videos/` answers them,
+   * from made-up answers: whether yt-dlp is here, what each address holds
+   * (yt-dlp's JSON, or a problem), what downloading each gives, and the
+   * addresses downloaded and the files an import kept, in order.
+   */
+  videos: {
+    ready: boolean;
+    inspect: Record<string, string | { trouble: string; reason: string; said: string }>;
+    download: Record<
+      string,
+      { info: string; bytes: number } | { trouble: string; reason: string; said: string }
+    >;
+    downloaded: string[];
+    kept: { staged: string; file: string; to: string }[];
+    /** Milliseconds a download takes. */
+    ms: number;
+  };
   /** The Sites folder: its files by name, and which are switched on (`sites.json`). */
   sites: {
     files: Record<string, string>;
@@ -376,6 +394,7 @@ function installFakeShell({
     styleTexts: {},
     reports: [],
     sites: { files: {}, switches: { on: {}, off: [] }, pick: null, page: null, saved: [] },
+    videos: { ready: false, inspect: {}, download: {}, downloaded: [], kept: [], ms: 300 },
     packsFolder: {
       path: '/home/test/.local/share/atlas/packs',
       isDefault: true,
@@ -1014,6 +1033,77 @@ function installFakeShell({
         const one = (sources[args.packId as string] ?? []).find((s) => s.key === args.key);
         return one ? { ...one } : null;
       }
+      case 'video_tools_status':
+      case 'video_tools_get': {
+        if (command === 'video_tools_get') shell.videos.ready = true;
+        const here = shell.videos.ready;
+        const tool = (id: string, name: string, needed: boolean, licence: string) => ({
+          id,
+          name,
+          use: `What ${name} does for videos.`,
+          licence,
+          licenceUrl: `https://tools.example.org/${id}/licence`,
+          home: `https://tools.example.org/${id}`,
+          needed,
+          path: here && needed ? `/data/video-tools/${id}` : '',
+          version: here && needed ? '2026.11.30' : '',
+          from: here && needed ? 'tools' : '',
+          offered: true,
+        });
+        return {
+          tools: [
+            tool('yt-dlp', 'yt-dlp', true, 'Unlicense'),
+            tool('ffmpeg', 'FFmpeg', true, 'GPL-3.0'),
+            tool('deno', 'Deno', false, 'MIT'),
+          ],
+          fetching: null,
+          ready: here,
+        };
+      }
+      case 'video_inspect': {
+        const answer = shell.videos.inspect[args.address as string];
+        if (answer === undefined) {
+          return {
+            json: null,
+            problem: { trouble: 'failed', reason: 'The site has no such video.', said: '' },
+          };
+        }
+        return typeof answer === 'string'
+          ? { json: answer, problem: null }
+          : { json: null, problem: answer };
+      }
+      case 'video_download': {
+        const address = args.address as string;
+        shell.videos.downloaded.push(address);
+        await new Promise((resolve) => setTimeout(resolve, shell.videos.ms));
+        const staged = `v1-${shell.videos.downloaded.length}`;
+        const answer = shell.videos.download[address];
+        if (!answer || 'trouble' in answer) {
+          return {
+            staged,
+            files: { video: null, bytes: 0, info: null, thumbnail: null, subtitles: [] },
+            info: null,
+            problem: answer ?? { trouble: 'failed', reason: 'It could not be read.', said: '' },
+          };
+        }
+        return {
+          staged,
+          files: {
+            video: 'video.mp4',
+            bytes: answer.bytes,
+            info: 'video.info.json',
+            thumbnail: null,
+            subtitles: [],
+          },
+          info: answer.info,
+          problem: null,
+        };
+      }
+      case 'video_progress':
+        return { done: 500, total: 1000, speed: 250_000, eta: 2, part: 0, stage: 'Downloading' };
+      case 'video_stop':
+      case 'video_discard':
+        return null;
       case 'library_save_import': {
         const request = args.request as {
           packId: string;
@@ -1025,7 +1115,9 @@ function installFakeShell({
           pageData: string;
           files: Record<string, string>;
           pictures?: Record<string, string>;
+          videoFiles?: { staged: string; file: string; to: string }[];
         };
+        shell.videos.kept.push(...(request.videoFiles ?? []));
         shell.events.push({ what: 'save', url: request.pageUrl, at: Date.now() });
         await write(request.packId, request.files);
         if (request.pictures) {

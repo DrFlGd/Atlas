@@ -153,8 +153,9 @@ fn map_facts(root: &Path) -> Vec<MapFacts> {
 
 /// The pack's pages as Guides shows them, and the site they were read
 /// from. A pack's pages are one source of pages, so there is one entry at
-/// most: titled with the pack's title, a guide when the manifest says its
-/// pages are read in order (`pagesInOrder`), a wiki otherwise, with the
+/// most: titled with the pack's title, a video guide when every page is a
+/// video (`video`), a guide when the manifest says its pages are read in
+/// order (`pagesInOrder`), a wiki otherwise, with the
 /// pages its contents list (`sections.json`, however deep, and its home
 /// page), or, with no contents and no map, all its guides. A pack with a
 /// map and no contents has none: its guides are the notes of its locations
@@ -171,6 +172,9 @@ fn guide_facts(
         id: String,
         #[serde(default)]
         source: Option<Value>,
+        /// The video the page is, for a page of a video guide.
+        #[serde(default)]
+        video: Option<Value>,
     }
     #[derive(Deserialize)]
     struct Section {
@@ -225,7 +229,10 @@ fn guide_facts(
     };
     let entry = (pages > 0).then(|| GuideFacts {
         title: one_line(title, MAX_NAME_CHARS).unwrap_or_else(|| title.to_owned()),
-        guide_type: if manifest.get("pagesInOrder") == Some(&Value::Bool(true)) {
+        // A video guide: every page is a video.
+        guide_type: if guides.iter().all(|guide| guide.video.is_some()) {
+            GuideType::Video
+        } else if manifest.get("pagesInOrder") == Some(&Value::Bool(true)) {
             GuideType::Guide
         } else {
             GuideType::Wiki

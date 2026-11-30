@@ -180,7 +180,8 @@ import {
   type SiteReading,
 } from './readingWays';
 import { SETTINGS, progressStore } from './services';
-import { applySitesTo } from './siteRules';
+import { applySitesTo, videoSiteOf, videoSitesOn } from './siteRules';
+import { closeVideos, startVideos } from './videoImport';
 import { useAtlas } from './store';
 import {
   forgetSiteNotes,
@@ -330,6 +331,8 @@ export type ImportPhase =
   | { kind: 'listing'; run: RunState; purpose: ListingPurpose; site?: string }
   /** Looking for a game by its name: what was found, and the sites not asked yet (see `findSources.ts`). */
   | { kind: 'find' }
+  /** A video or a list of videos on a site whose rules file reads videos (see `videoImport.ts`). */
+  | { kind: 'videos' }
   /** A site's list of games, to tick the games to add. */
   | { kind: 'catalogue'; pick: GamePick }
   /** "Update all": the games to update, before anything opens. */
@@ -1576,6 +1579,13 @@ export async function submitAddresses(text: string): Promise<void> {
     if (refusal) {
       report({ importerId: null, outcome: 'failed', message: refusal });
       setPhase({ kind: 'failed', message: refusal });
+      return;
+    }
+    // A video or a list of videos on a site whose rules file reads videos: a video guide.
+    const videoSite = __ATLAS_DOWNLOADS__ ? videoSiteOf(url, await videoSitesOn(importers)) : null;
+    if (videoSite) {
+      setPhase({ kind: 'videos' });
+      await startVideos(url, videoSite);
       return;
     }
     // A site that can be read more than one way: where the person asked to be asked the first
@@ -3105,6 +3115,7 @@ export async function rebuildPack(
  * bottom of the Library shows it, with Stop).
  */
 export function closeAdding(): void {
+  closeVideos();
   resetImport();
   setDraft('');
   // What was changed for this time only is forgotten; the default settings count again.

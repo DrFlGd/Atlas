@@ -191,3 +191,70 @@ describe('guide links file', () => {
     ).toBe(false);
   });
 });
+
+describe('a moment of a video at a location', () => {
+  const withMoment = (target: Record<string, unknown>): GuideLinks => ({
+    ...links(),
+    choices: {
+      ...links().choices,
+      'demo:guide:crossing': {
+        state: 'linked',
+        targets: [
+          target as GuideLinks['choices'][string] extends { targets: (infer T)[] } ? T : never,
+        ],
+      },
+    },
+  });
+
+  it('is written as version 3, and read back with its time or chapter', () => {
+    for (const target of [
+      { to: 'location', id: 'demo:loc:0412', at: 754 },
+      { to: 'location', id: 'demo:loc:0412', chapter: 'the-bridge' },
+    ]) {
+      const value = JSON.parse(writeGuideLinksFile('demo', withMoment(target), NOW)) as Record<
+        string,
+        unknown
+      >;
+      expect(value.version).toBe(3);
+      const read = readGuideLinksFile(value);
+      expect(read.ok && read.file.choices['demo:guide:crossing']).toEqual({
+        state: 'linked',
+        targets: [target],
+      });
+      expect(guideLinksFileSchema.safeParse({ ...value, version: 2 }).success).toBe(false);
+    }
+  });
+
+  it('is a time or a chapter, not both; a file that names both is read with its time', () => {
+    const both = { to: 'location', id: 'demo:loc:0412', at: 5, chapter: 'start' };
+    expect(() => writeGuideLinksFile('demo', withMoment(both), NOW)).toThrow();
+    const value = {
+      format: GUIDE_LINKS_FORMAT,
+      version: 3,
+      gameId: 'demo',
+      updatedAt: NOW.toISOString(),
+      guidesFrom: [],
+      choices: { 'demo:guide:crossing': { state: 'linked', targets: [both] } },
+    };
+    const read = readGuideLinksFile(value);
+    expect(read.ok && read.file.choices['demo:guide:crossing']).toEqual({
+      state: 'linked',
+      targets: [{ to: 'location', id: 'demo:loc:0412', at: 5 }],
+    });
+  });
+
+  it('makes two moments at one location two targets', () => {
+    expect(
+      sameLinkTarget(
+        { to: 'location', id: 'demo:loc:1', at: 5 },
+        { to: 'location', id: 'demo:loc:1', at: 6 },
+      ),
+    ).toBe(false);
+    expect(
+      sameLinkTarget(
+        { to: 'location', id: 'demo:loc:1', chapter: 'a' },
+        { to: 'location', id: 'demo:loc:1', chapter: 'a' },
+      ),
+    ).toBe(true);
+  });
+});

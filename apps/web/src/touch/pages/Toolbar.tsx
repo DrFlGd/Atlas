@@ -29,7 +29,8 @@ import { MenuItem } from './PageBlocks';
 import { focusedField, focusField, redoEdit, undoEdit, usePageEditor } from './pageEditorState';
 
 /** What a toolbar dialog is for. */
-export type ToolDialog = 'picture' | 'page-link' | 'location-link' | 'web-link' | null;
+export type ToolDialog =
+  'picture' | 'page-link' | 'location-link' | 'web-link' | 'video-link' | null;
 
 /** Keeps the focus (and the selection) in the text while a tool is pressed. */
 const keepFocus = (event: React.MouseEvent | React.PointerEvent) => {
@@ -381,6 +382,16 @@ export function Toolbar({ openDialog }: { openDialog: (dialog: ToolDialog) => vo
               }}
             >
               Link to a web page
+            </MenuItem>
+            <MenuItem
+              disabled={!textField}
+              testId="tool-video-link"
+              onClick={() => {
+                close();
+                openDialog('video-link');
+              }}
+            >
+              Link to a moment of a video
             </MenuItem>
             <MenuItem
               disabled={!textField || !linkSpan(pieces, selection[0], selection[1])}

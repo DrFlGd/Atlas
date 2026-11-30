@@ -1,4 +1,4 @@
-import { headingNames, sectionOfTitle } from '@atlas/core';
+import { headingNames, momentOfTitle, sectionOfTitle } from '@atlas/core';
 import { parseId } from '@atlas/schema';
 import MarkdownIt, { type StateCore, type Token } from 'markdown-it';
 import { markdownForms } from './markdownForms';
@@ -21,6 +21,11 @@ import { isBoxMark, markdownMarks } from './markdownMarks';
  *   CSS pixels (see {@link shownSize}); one at most
  *   {@link INLINE_PICTURE_HEIGHT} pixels tall stands in the line of text,
  *   as a badge or an icon does.
+ * - A video is shown only when its target is the id of a video of the
+ *   pack (`![the boss](demo:video:boss)`, see {@link MarkdownOptions.video}):
+ *   a player when its file is here, else a tile that opens it on the web. A
+ *   link to a video names its moment in its title (`"@12:34"`, `"#the-boss"`,
+ *   see `videos.ts` in `@atlas/core`), carried in `data-atlas-moment`.
  * - Links open in a new tab with `rel="noopener noreferrer"`.
  * - A link whose target is a content id, such as `[the old well](demo:loc:0412)`,
  *   is an in-app link (see {@link MarkdownOptions.isAppTarget}): it becomes a
@@ -106,11 +111,30 @@ export interface GuidePicture {
   height?: number;
 }
 
+/** A video of the pack, as a page's text shows it where its Markdown names it as a picture. */
+export interface GuideVideo {
+  id: string;
+  title: string;
+  /** Its file's address; null when its file was not kept (a tile that opens it on the web). */
+  url: string | null;
+  posterUrl: string | null;
+  /** Its own page on its site. */
+  webUrl: string;
+  credit?: string;
+  site: string;
+}
+
 export interface MarkdownOptions {
   /** Whether an in-app link to this content id can be followed. */
   isAppTarget?: (id: string) => boolean;
   /** The pack's picture with this id, or null when the pack has none. */
   picture?: (id: string) => GuidePicture | null;
+  /**
+   * The pack's video with this id, or null when the pack has none: where
+   * the Markdown names it as a picture (`![the boss](demo:video:boss)`),
+   * a player, or a tile that opens it on the web when its file is not here.
+   */
+  video?: (id: string) => GuideVideo | null;
   /**
    * For a page of a game read from a site: what a link to one of its pages
    * that is not in the game says when pointed at ("This page has not been
@@ -170,6 +194,9 @@ markdown.core.ruler.push('atlas_app_links', (state) => {
         const title = token.attrGet('title');
         // A title that names a section of the page is no tooltip.
         const section = target?.kind === 'guide' ? sectionOfTitle(String(title ?? '')) : null;
+        // Nor is one that names a moment of a video (`"@12:34"`, `"#the-boss"`).
+        const moment =
+          target?.kind === 'video' && momentOfTitle(String(title ?? '')) ? String(title) : null;
         (token.meta as AppLinkMeta | null) = { appLink: ok ? 'ok' : 'missing' };
         if (ok) {
           token.tag = 'button';
@@ -179,6 +206,7 @@ markdown.core.ruler.push('atlas_app_links', (state) => {
             ['data-atlas-target', href],
           ];
           if (section) token.attrs.push(['data-atlas-section', section]);
+          if (moment) token.attrs.push(['data-atlas-moment', moment]);
         } else {
           token.tag = 'span';
           token.attrs = [['class', 'app-link-missing']];
@@ -187,7 +215,9 @@ markdown.core.ruler.push('atlas_app_links', (state) => {
             token.attrs.push(['data-unread', ''], ['title', unreadPage]);
           }
         }
-        if (title !== null && title !== '' && !section) token.attrSet('title', String(title));
+        if (title !== null && title !== '' && !section && !moment) {
+          token.attrSet('title', String(title));
+        }
       } else if (token.type === 'link_close' && open) {
         token.tag = open.tag;
         open = null;
@@ -506,12 +536,19 @@ export const isInlinePicture = (size: ShownSize | null): boolean =>
 
 markdown.core.ruler.push('atlas_pictures', (state) => {
   const pictureOf = (state.env as MarkdownOptions | undefined)?.picture;
+  const videoOf = (state.env as MarkdownOptions | undefined)?.video;
   for (const block of state.tokens) {
     if (block.type !== 'inline' || !block.children) continue;
     for (const token of block.children) {
       if (token.type !== 'image') continue;
       const src = String(token.attrGet('src') ?? '');
       const alt = token.children ? altText(token.children) : token.content;
+      if (parseId(src)?.kind === 'video') {
+        token.type = 'atlas_video';
+        token.meta = { alt, video: videoOf?.(src) ?? null } satisfies VideoMeta;
+        token.children = null;
+        continue;
+      }
       const picture = parseId(src)?.kind === 'picture' ? (pictureOf?.(src) ?? null) : null;
       token.type = 'atlas_picture';
       const shown = shownSize(String(token.attrGet('title') ?? ''));
@@ -553,6 +590,42 @@ markdown.renderer.rules.atlas_picture = (tokens, index) => {
     `<span class="guide-picture"><img src="${escape(picture.url)}"${full} alt="${escape(alt)}"${size} loading="lazy" decoding="async">` +
     (note ? `<span class="guide-picture-note">${escape(note)}</span>` : '') +
     '</span>'
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Videos: the pack's own, by id
+
+interface VideoMeta {
+  alt: string;
+  video: GuideVideo | null;
+}
+
+markdown.renderer.rules.atlas_video = (tokens, index) => {
+  const { alt, video } = tokens[index]!.meta as unknown as VideoMeta;
+  const escape = markdown.utils.escapeHtml;
+  if (!video) return alt ? `<span class="picture-alt">${escape(alt)}</span>` : '';
+  const words = alt || video.title;
+  const note = [words, video.credit ? `By ${video.credit}` : null, video.site]
+    .filter(Boolean)
+    .join(' · ');
+  const poster = video.posterUrl ? ` poster="${escape(video.posterUrl)}"` : '';
+  if (video.url) {
+    // Its file is here: a player, which loads nothing until it plays.
+    return (
+      `<span class="guide-video" data-atlas-video="${escape(video.id)}">` +
+      `<video controls preload="none"${poster} src="${escape(video.url)}" aria-label="${escape(words)}"></video>` +
+      `<span class="guide-picture-note">${escape(note)}</span></span>`
+    );
+  }
+  // Not kept: its picture, when there is one, and its title, opening it on the web.
+  return (
+    `<a class="guide-video-tile" href="${escape(video.webUrl)}" target="_blank" rel="noopener noreferrer" data-atlas-video="${escape(video.id)}">` +
+    (video.posterUrl
+      ? `<img src="${escape(video.posterUrl)}" alt="" loading="lazy" decoding="async">`
+      : '') +
+    `<span class="guide-video-tile-words"><strong>${escape(words)}</strong>` +
+    `<span>Open on the web · ${escape(video.site)}</span></span></a>`
   );
 };
 
@@ -1023,6 +1096,12 @@ export function appLinkTarget(target: EventTarget | null): string | null {
 export function appLinkGame(target: EventTarget | null): string | null {
   if (!(target instanceof Element)) return null;
   return target.closest('[data-atlas-target]')?.getAttribute('data-atlas-game') ?? null;
+}
+
+/** The moment of a video the in-app link an event happened in names (its title), if any. */
+export function appLinkMoment(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null;
+  return target.closest('[data-atlas-target]')?.getAttribute('data-atlas-moment') ?? null;
 }
 
 /** The section of its page the in-app link an event happened in names, if any. */

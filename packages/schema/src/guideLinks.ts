@@ -27,14 +27,24 @@ import { gameIdSchema, idOf, parseId } from './ids';
 export const GUIDE_LINKS_FORMAT = 'atlas-guide-links';
 /**
  * The newest version of the guide links file this app reads and writes.
- * Version 2 adds a target of one location (`location`). A file is written
- * as version 2 only when it has such a target; without one it stays version
- * 1, which Atlas 0.6.3 and earlier read and write too. An app older than a
- * file's version uses its links and does not change the file.
+ * Version 2 adds a target of one location (`location`). Version 3 adds a
+ * moment of a video to such a target (`at` or `chapter`, for a page of a
+ * video guide). A file is written at the lowest version that holds what
+ * it has: without a moment it stays version 2, and without a target of
+ * one location version 1, which Atlas 0.6.3 and earlier read and write
+ * too. An app older than a file's version uses its links (an app of
+ * version 2 shows a moment's page at its location, from its start) and
+ * does not change the file.
  */
-export const GUIDE_LINKS_VERSION = 2;
+export const GUIDE_LINKS_VERSION = 3;
+/** The version of a file with a target of one location and no moment of a video. */
+export const GUIDE_LINKS_VERSION_WITH_LOCATIONS = 2;
 /** The version of a file without a target of one location. */
 export const GUIDE_LINKS_VERSION_WITHOUT_LOCATIONS = 1;
+/** The longest a chapter's name kept in a moment may be (see `sections.ts` in `@atlas/core`). */
+export const MAX_MOMENT_CHAPTER_LENGTH = 120;
+/** The latest a moment may be, in seconds (100 hours). */
+export const MAX_MOMENT_SECONDS = 360_000;
 
 /** The most targets one page may be linked to. */
 export const MAX_LINK_TARGETS = 20;
@@ -55,7 +65,16 @@ const isoTime = z.iso.datetime({ offset: true });
  * - `region`: a region (`id`), with the locations in it and in the regions
  *   inside it;
  * - `location`: one location (`id`), and no other of its name (version 2).
+ *   For a page that is a video of a video guide, it may name the moment
+ *   of the video the location is seen at (version 3): `at`, a time in
+ *   seconds, or `chapter`, the name of a chapter (its title as a section's
+ *   name, see `sections.ts` in `@atlas/core`). The location's card then
+ *   offers to watch the video from there; without a moment it plays from
+ *   its start.
  */
+const momentAt = z.number().min(0).max(MAX_MOMENT_SECONDS);
+const momentChapter = z.string().trim().min(1).max(MAX_MOMENT_CHAPTER_LENGTH);
+
 export const linkTargetSchema = z.discriminatedUnion('to', [
   z.strictObject({ to: z.literal('type'), id: idOf('cat') }),
   z.strictObject({
@@ -63,7 +82,12 @@ export const linkTargetSchema = z.discriminatedUnion('to', [
     name: z.string().trim().min(1).max(MAX_LINK_NAME_LENGTH),
   }),
   z.strictObject({ to: z.literal('region'), id: idOf('region') }),
-  z.strictObject({ to: z.literal('location'), id: idOf('loc') }),
+  z.strictObject({
+    to: z.literal('location'),
+    id: idOf('loc'),
+    at: momentAt.optional(),
+    chapter: momentChapter.optional(),
+  }),
 ]);
 
 export type LinkTarget = z.infer<typeof linkTargetSchema>;
@@ -88,6 +112,7 @@ export const guideLinksFileSchema = z
     format: z.literal(GUIDE_LINKS_FORMAT),
     version: z.union([
       z.literal(GUIDE_LINKS_VERSION_WITHOUT_LOCATIONS),
+      z.literal(GUIDE_LINKS_VERSION_WITH_LOCATIONS),
       z.literal(GUIDE_LINKS_VERSION),
     ]),
     gameId: gameIdSchema,
@@ -107,19 +132,24 @@ export const guideLinksFileSchema = z
       }
       seen.add(from.gameId);
     });
-    const needed = hasLocationTarget(file.choices)
-      ? GUIDE_LINKS_VERSION
-      : GUIDE_LINKS_VERSION_WITHOUT_LOCATIONS;
+    const needed = versionFor(file.choices);
     if (file.version !== needed) {
       context.addIssue({
         code: 'custom',
         path: ['version'],
-        message: `must be ${needed}: version 2 only with a target of one location`,
+        message: `must be ${needed}: version 2 only with a target of one location, version 3 only with a moment of a video`,
       });
     }
     for (const [guideId, choice] of Object.entries(file.choices)) {
       if (choice.state !== 'linked') continue;
       choice.targets.forEach((target, i) => {
+        if (target.to === 'location' && target.at !== undefined && target.chapter !== undefined) {
+          context.addIssue({
+            code: 'custom',
+            path: ['choices', guideId, 'targets', i],
+            message: 'a moment is a time or a chapter, not both',
+          });
+        }
         if (target.to !== 'name' && parseId(target.id)?.gameId !== file.gameId) {
           context.addIssue({
             code: 'custom',
@@ -162,7 +192,12 @@ const readTarget = z.discriminatedUnion('to', [
   z.object({ to: z.literal('type'), id: idOf('cat') }),
   z.object({ to: z.literal('name'), name: z.string().trim().min(1).max(MAX_LINK_NAME_LENGTH) }),
   z.object({ to: z.literal('region'), id: idOf('region') }),
-  z.object({ to: z.literal('location'), id: idOf('loc') }),
+  z.object({
+    to: z.literal('location'),
+    id: idOf('loc'),
+    at: momentAt.optional().catch(undefined),
+    chapter: momentChapter.optional().catch(undefined),
+  }),
 ]);
 
 const readChoice = z.object({ state: z.string(), targets: z.array(z.unknown()).optional() });
@@ -174,6 +209,14 @@ function readOneTarget(value: unknown, gameId: string): LinkTarget | null {
   const target = parsed.data;
   if (target.to === 'name') return { to: 'name', name: target.name };
   if (parseId(target.id)?.gameId !== gameId) return null;
+  if (target.to === 'location') {
+    // A time wins over a chapter, should a file name both.
+    if (target.at !== undefined) return { to: 'location', id: target.id, at: target.at };
+    if (target.chapter !== undefined) {
+      return { to: 'location', id: target.id, chapter: target.chapter };
+    }
+    return { to: 'location', id: target.id };
+  }
   return { to: target.to, id: target.id };
 }
 
@@ -235,9 +278,7 @@ export function writeGuideLinksFile(gameId: string, links: GuideLinks, now: Date
   const file: GuideLinksFile = guideLinksFileSchema.parse({
     format: GUIDE_LINKS_FORMAT,
     // The newer version only when an older app could not keep what is in it.
-    version: hasLocationTarget(choices)
-      ? GUIDE_LINKS_VERSION
-      : GUIDE_LINKS_VERSION_WITHOUT_LOCATIONS,
+    version: versionFor(choices),
     gameId,
     updatedAt: now.toISOString(),
     guidesFrom: links.guidesFrom.map((from) => ({ gameId: from })),
@@ -254,8 +295,32 @@ export function hasLocationTarget(choices: Readonly<Record<string, LinkChoice>>)
   );
 }
 
-/** Whether two targets are the same (a name compared as written). */
+/** Whether any page is linked to a location at a moment of its video (which needs version 3). */
+export function hasMomentTarget(choices: Readonly<Record<string, LinkChoice>>): boolean {
+  return Object.values(choices).some(
+    (choice) =>
+      choice.state === 'linked' &&
+      choice.targets.some(
+        (target) =>
+          target.to === 'location' && (target.at !== undefined || target.chapter !== undefined),
+      ),
+  );
+}
+
+/** The lowest version of the file that holds these choices. */
+function versionFor(choices: Readonly<Record<string, LinkChoice>>): number {
+  if (hasMomentTarget(choices)) return GUIDE_LINKS_VERSION;
+  if (hasLocationTarget(choices)) return GUIDE_LINKS_VERSION_WITH_LOCATIONS;
+  return GUIDE_LINKS_VERSION_WITHOUT_LOCATIONS;
+}
+
+/** Whether two targets are the same (a name compared as written; a location with its moment). */
 export function sameLinkTarget(a: LinkTarget, b: LinkTarget): boolean {
   if (a.to !== b.to) return false;
-  return a.to === 'name' ? a.name === (b as typeof a).name : a.id === (b as typeof a).id;
+  if (a.to === 'name') return a.name === (b as typeof a).name;
+  if (a.to === 'location') {
+    const other = b as typeof a;
+    return a.id === other.id && a.at === other.at && a.chapter === other.chapter;
+  }
+  return a.id === (b as typeof a).id;
 }

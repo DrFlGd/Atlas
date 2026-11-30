@@ -783,6 +783,122 @@ impl SharedPictures {
     }
 }
 
+/// The videos a pack file carries (see [`PackSource::videos`]): `list` is
+/// the pack's `videos.json` as the file holds it, and `files` the files of
+/// the videos and subtitles it carries; none when the pack has no videos.
+pub struct SharedVideos {
+    pub list: Vec<Value>,
+    pub files: Vec<Entry>,
+}
+
+impl SharedVideos {
+    /// The list as the file's `videos.json`.
+    pub fn list_bytes(&self) -> Vec<u8> {
+        let mut list =
+            serde_json::to_vec_pretty(&Value::Array(self.list.clone())).expect("JSON serialises");
+        list.push(b'\n');
+        list
+    }
+}
+
+/// The pack's videos as a pack file carries them: with `include`, each
+/// video's file and subtitles that are here; without it, none, each
+/// video then listed without them and marked as left out of the file.
+pub fn shared_videos(root: &Path, include: bool) -> Result<Option<SharedVideos>, String> {
+    let path = root.join(atlas_pack::VIDEOS_FILE);
+    if fs::symlink_metadata(&path).is_err() {
+        return Ok(None);
+    }
+    let Value::Array(videos) = read_json_capped(&path, crate::library::MAX_PACK_FILE_BYTES as u64)?
+    else {
+        return Err(format!(
+            "The pack's {} is not a list.",
+            atlas_pack::VIDEOS_FILE
+        ));
+    };
+    let here = |file: &str| -> Option<(PathBuf, u64)> {
+        if !atlas_pack::is_video_file_name(file) {
+            return None;
+        }
+        let on_disk = root.join(relative_path(file)?);
+        match fs::symlink_metadata(&on_disk) {
+            Ok(metadata) if metadata.is_file() => Some((on_disk, metadata.len())),
+            _ => None,
+        }
+    };
+    let mut list = Vec::with_capacity(videos.len());
+    let mut files = Vec::new();
+    for mut video in videos {
+        let Some(object) = video.as_object_mut() else {
+            continue;
+        };
+        let file = object
+            .get("file")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        match file.as_deref().map(|file| (file, here(file))) {
+            Some((name, Some((on_disk, size)))) if include => {
+                files.push(Entry {
+                    name: name.to_owned(),
+                    data: EntryData::File(on_disk),
+                    size,
+                });
+                let mut kept = Vec::new();
+                for subtitle in object
+                    .get("subtitles")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+                {
+                    let found = subtitle
+                        .get("file")
+                        .and_then(Value::as_str)
+                        .and_then(|file| here(file).map(|found| (file.to_owned(), found)));
+                    if let Some((name, (on_disk, size))) = found {
+                        files.push(Entry {
+                            name,
+                            data: EntryData::File(on_disk),
+                            size,
+                        });
+                        kept.push(subtitle);
+                    }
+                }
+                if kept.is_empty() {
+                    object.remove("subtitles");
+                } else {
+                    object.insert("subtitles".to_owned(), Value::Array(kept));
+                }
+            }
+            Some(_) => {
+                // Kept on this device, not in the file.
+                object.remove("file");
+                object.remove("bytes");
+                object.remove("subtitles");
+                object.insert("notKept".to_owned(), Value::from("leftOut"));
+                object.remove("notKeptReason");
+            }
+            None => {
+                object.remove("subtitles");
+            }
+        }
+        list.push(video);
+    }
+    Ok(Some(SharedVideos { list, files }))
+}
+
+/// How many videos have their file here, and the bytes of their files and
+/// subtitles: what "Include videos" would add to a file.
+pub fn videos_here(root: &Path) -> Result<(u64, u64), String> {
+    Ok(shared_videos(root, true)?.map_or((0, 0), |videos| {
+        let count = videos
+            .files
+            .iter()
+            .filter(|entry| entry.name.ends_with(".mp4"))
+            .count() as u64;
+        (count, videos.files.iter().map(|entry| entry.size).sum())
+    }))
+}
+
 /// How many pictures kept for the person's own use have their file here,
 /// and their bytes: what "Include downloaded photos" would add to a file.
 pub fn own_use_pictures(root: &Path, images: &Path) -> Result<(u64, u64), String> {
@@ -1192,6 +1308,11 @@ pub struct PackSource {
     /// The person chose "Pictures in the file: Smaller": the pictures it
     /// carries are made smaller as they are written (see [`smaller`]).
     pub smaller_pictures: bool,
+    /// The person ticked "Include videos": the files of the pack's videos
+    /// and their subtitles go in the file. Without it the file lists the
+    /// videos without their files, each a tile that opens it on the web
+    /// (`notKept: "leftOut"`).
+    pub videos: bool,
     /// The title the game is shown under with other games, when it is in a
     /// group: the text `gamegroups::carried` gives, read whether or not the
     /// person's own files go in the file, as the description's game title
@@ -1508,6 +1629,10 @@ pub struct ExportOptions {
     /// file" is about, with those for the person's own use.
     pub pictures: u64,
     pub picture_bytes: u64,
+    /// The videos whose file is here, which "Include videos" would add, and
+    /// the bytes of their files and subtitles; 0 when there are none.
+    pub videos: u64,
+    pub video_bytes: u64,
 }
 
 /// The default file name of an export.
@@ -1563,7 +1688,10 @@ pub fn export_options(source: &PackSource) -> Result<ExportOptions, String> {
     let (type_pictures, type_picture_bytes) = type_pictures_here(&source.root, &source.images)?;
     let shared = shared_pictures(&source.root, &source.images, false)?
         .map_or(Vec::new(), |shared| shared.files);
+    let (videos, video_bytes) = videos_here(&source.root)?;
     Ok(ExportOptions {
+        videos,
+        video_bytes,
         own_use_pictures,
         own_use_picture_bytes,
         type_pictures,

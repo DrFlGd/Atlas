@@ -399,3 +399,63 @@ describe('a picture kept at full size', () => {
     expect(read.data!.pictures!.at(-1)).toEqual(full());
   });
 });
+
+describe('a video guide', () => {
+  const videoPack = () => {
+    const base = makeGuidesFixturePack();
+    const guide = { ...base.guides[0]!, video: 'pages:video:crossing' };
+    return {
+      ...base,
+      guides: [guide, ...base.guides.slice(1)],
+      videos: [
+        {
+          id: 'pages:video:crossing',
+          title: 'The crossing',
+          file: 'videos/crossing.mp4',
+          bytes: 1000,
+          duration: 120,
+          chapters: [
+            { title: 'Start', start: 0 },
+            { title: 'The bridge', start: 60 },
+          ],
+          source: {
+            url: 'https://clips.example.org/watch/crossing',
+            site: 'Clips',
+            credit: 'Made-up Maker',
+            readAt: '2026-11-30',
+          },
+        },
+      ],
+    };
+  };
+
+  it('is a valid pack: a page that shows a video of videos.json', () => {
+    const pack = videoPack();
+    expect(packDataSchema.safeParse(pack).error?.issues ?? []).toEqual([]);
+    expect(checkPackIntegrity(packDataSchema.parse(pack))).toEqual([]);
+  });
+
+  it('has each video kept or saying why not, and its chapters in order', () => {
+    const pack = packDataSchema.parse(videoPack());
+    const video = pack.videos![0]!;
+    const without = { ...video, file: undefined, bytes: undefined };
+    expect(checkPackIntegrity({ ...pack, videos: [without] }).length).toBeGreaterThan(0);
+    expect(checkPackIntegrity({ ...pack, videos: [{ ...without, notKept: 'tooLarge' }] })).toEqual(
+      [],
+    );
+    const backwards = { ...video, chapters: [...video.chapters!].reverse() };
+    expect(checkPackIntegrity({ ...pack, videos: [backwards] }).length).toBeGreaterThan(0);
+    // A video no page is the video of is a clip shown in a page's text: no problem.
+    expect(
+      checkPackIntegrity({ ...pack, guides: pack.guides.map((g) => ({ ...g, video: undefined })) }),
+    ).toEqual([]);
+  });
+
+  it('keeps its files in videos/, as MP4', () => {
+    const pack = videoPack();
+    const bad = { ...pack, videos: [{ ...pack.videos[0]!, file: 'videos/../x.mp4' }] };
+    expect(packDataSchema.safeParse(bad).success).toBe(false);
+    const webm = { ...pack, videos: [{ ...pack.videos[0]!, file: 'videos/crossing.webm' }] };
+    expect(packDataSchema.safeParse(webm).success).toBe(false);
+  });
+});

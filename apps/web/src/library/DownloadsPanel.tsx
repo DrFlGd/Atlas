@@ -17,6 +17,12 @@ import {
   useDownloadsView,
 } from '../state/downloadsView';
 import { runWhyItWaits, stopRun, useImport, type ImportPhase } from '../state/importing';
+import {
+  stopVideos,
+  useVideoImport,
+  videosGoing,
+  type VideoImportState,
+} from '../state/videoImport';
 import { foundText, stopReasonText, waitingForPerson, type RunState } from '../state/importRun';
 import { openSettings, setDownloadsOpen, showLibraryAdd, useLibrary } from '../state/libraryView';
 import { useAtlas } from '../state/store';
@@ -58,6 +64,29 @@ function runDone(run: RunState): number {
   ).length;
 }
 
+/** The videos of a video guide being read, in a line, with how far the one in hand is. */
+function videosNowText(videos: VideoImportState): { text: string; share: number } {
+  const ticked = videos.rows.filter((row) => row.ticked);
+  const current = videos.current === null ? null : videos.rows[videos.current];
+  const at = current
+    ? ticked.indexOf(current) + 1
+    : ticked.filter((r) => r.state !== 'waiting').length;
+  const progress = videos.progress;
+  const share = progress && progress.total > 0 ? progress.done / progress.total : 0;
+  const how =
+    videos.step === 'saving'
+      ? ', saving the guide'
+      : videos.pausing !== null
+        ? `, the next in ${videos.pausing} s`
+        : progress && progress.total > 0
+          ? `, ${Math.round(share * 100)}%`
+          : '';
+  return {
+    text: `Downloading video ${Math.max(1, at)} of ${ticked.length} for “${videos.title}”${how}${videos.stopRequested ? ', stopping' : ''}`,
+    share,
+  };
+}
+
 const moves = (entry: JobEntry) =>
   entry.job.state === 'running' || entry.job.state === 'queued' || entry.job.state === 'waiting';
 
@@ -70,6 +99,7 @@ export function DownloadsStrip() {
   const open = useLibrary((s) => s.downloads);
   const pane = useLibrary((s) => s.pane);
   const run = runningRun(phase);
+  const videos = useVideoImport((v) => (videosGoing(v) ? v : null));
   // Browsing a wiki whose pages are kept: its own strip, with Stop browsing.
   if (phase.kind === 'browse' && !phase.ended) return <BrowseStrip phase={phase} />;
   const now = jobs.find((entry) => entry.job.state === 'running');
@@ -77,7 +107,11 @@ export function DownloadsStrip() {
   const stopped = jobs.filter((entry) => entry.job.state === 'stopped').length;
   let text: string;
   let share: number | null = null;
-  if (run) {
+  if (videos && !run) {
+    const words = videosNowText(videos);
+    text = words.text;
+    share = words.share;
+  } else if (run) {
     const done = runDone(run);
     const found = foundText(run);
     text = `Reading page ${Math.min(done + 1, run.pages.length)} of ${run.pages.length}${found ? `, ${found}` : ''}${run.stopRequested ? ', stopping after this page' : ''}${waitingForPerson(run) ? `. The page window is waiting for you${whyText(run)}` : ''}${licence ? '. A page waits for you to choose the wiki’s licence' : ''}`;
@@ -121,6 +155,18 @@ export function DownloadsStrip() {
           See the pages
         </button>
       ) : null}
+      {videos ? (
+        <button
+          type="button"
+          className="button button-small"
+          data-testid="strip-videos-stop"
+          disabled={videos.stopRequested}
+          title="Stops the video being downloaded; the videos kept so far are saved"
+          onClick={stopVideos}
+        >
+          Stop the videos
+        </button>
+      ) : null}
       {run || jobs.some(moves) ? (
         <button
           type="button"
@@ -161,6 +207,7 @@ export function DownloadsPanel() {
     void loadDownloadSettings();
   }, []);
   const run = runningRun(phase);
+  const videos = useVideoImport((v) => (videosGoing(v) ? v : null));
   const now = jobs.filter((entry) => entry.job.state === 'running');
   const next = jobs.filter(
     (entry) =>
@@ -178,7 +225,10 @@ export function DownloadsPanel() {
     (entry) => (entry.job.state === 'done' || entry.job.state === 'cancelled') && endedToday(entry),
   );
   const anything =
-    run !== null || now.length + next.length + stopped.length + today.length > 0 || runStopped;
+    videos !== null ||
+    run !== null ||
+    now.length + next.length + stopped.length + today.length > 0 ||
+    runStopped;
 
   const stop = (entry: JobEntry) =>
     cancelling === entry.key ? (
@@ -231,9 +281,30 @@ export function DownloadsPanel() {
           </p>
         ) : null}
 
-        {run || now.length > 0 ? (
+        {videos || run || now.length > 0 ? (
           <section className="library-downloads-group" data-testid="downloads-now">
             <h3>Now</h3>
+            {videos ? (
+              <div className="library-job" data-kind="videos" data-testid="downloads-videos">
+                <span className="library-job-title">{videosNowText(videos).text}</span>
+                <span className="meter meter-small" aria-hidden="true">
+                  <span
+                    className="meter-fill"
+                    style={{ width: `${videosNowText(videos).share * 100}%` }}
+                  />
+                </span>
+                <span className="row-actions">
+                  <button
+                    type="button"
+                    className="button button-small"
+                    disabled={videos.stopRequested}
+                    onClick={stopVideos}
+                  >
+                    Stop
+                  </button>
+                </span>
+              </div>
+            ) : null}
             {run ? (
               <div className="library-job" data-kind="pages">
                 <span className="library-job-title">

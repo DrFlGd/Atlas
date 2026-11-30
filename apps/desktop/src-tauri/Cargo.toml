@@ -20,7 +20,7 @@ crate-type = ["cdylib", "rlib"]
 # turns it on with ATLAS_ENABLE_DOWNLOADS=1 (see README, "Building another
 # app from the shell"), which passes `--features downloads` to tauri build.
 default = []
-downloads = ["dep:reqwest", "dep:rustls", "dep:image", "dep:httpdate", "dep:resvg", "dep:atlas-scene"]
+downloads = ["dep:reqwest", "dep:rustls", "dep:image", "dep:httpdate", "dep:resvg", "dep:atlas-scene", "dep:sha2"]
 
 [build-dependencies]
 tauri-build = { version = "2.7.4", features = [] }
@@ -51,6 +51,10 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"], optional = true }
 httpdate = { version = "1.0.3", optional = true }
+# Checking the video tools the app gets (yt-dlp, FFmpeg, Deno) against
+# their release's checksum file (the `downloads` feature only; MIT OR
+# Apache-2.0, already in the build through Tauri).
+sha2 = { version = "0.10.9", optional = true }
 # Pictures of guide pages that are SVG drawings (the `downloads` feature
 # only): drawn once to a PNG, JPEG or WebP picture when they are downloaded,
 # so every app shows them as it shows any picture (MIT/Apache-2.0). Text is

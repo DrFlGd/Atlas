@@ -222,6 +222,7 @@ fn source(dir: &Path) -> PackSource {
         own_use_pictures: false,
         type_pictures: false,
         smaller_pictures: false,
+        videos: false,
         group: None,
     }
 }

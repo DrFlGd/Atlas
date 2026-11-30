@@ -3,6 +3,23 @@ import { parseId } from '@atlas/schema';
 import { applyProgress, goToLocation, goToRegion, notify, setPane, showMap } from './actions';
 import { guidesOf, pictureOf } from './guides';
 import { mapLinkOf } from './mapLinks';
+import { followVideoLink, shownVideo } from './videoPlayer';
+import type { GuideVideo } from '../markdown';
+
+/** A video as a page's text shows it where its Markdown names it as a picture. */
+function videoTileOf(game: LoadedGame, id: string): GuideVideo | null {
+  const shown = shownVideo(game, id);
+  if (!shown) return null;
+  return {
+    id: shown.video.id,
+    title: shown.video.title,
+    url: shown.url,
+    posterUrl: shown.posterUrl,
+    webUrl: shown.video.source.url,
+    ...(shown.video.source.credit ? { credit: shown.video.source.credit } : {}),
+    site: shown.video.source.site,
+  };
+}
 import { ownItemById } from './ownLists';
 import { useAtlas, type ChecklistPage, type LeftTab, type LoadedGame } from './store';
 
@@ -127,7 +144,7 @@ export function showItemPlace(itemId: string, locationId: string): void {
 }
 
 /** What an in-app link to a content id does, or null when it cannot be followed. */
-export type AppLinkKind = 'location' | 'region' | 'map' | 'checklist' | 'item' | 'guide';
+export type AppLinkKind = 'location' | 'region' | 'map' | 'checklist' | 'item' | 'guide' | 'video';
 
 /**
  * The kind of thing an in-app link points at, if the pack has it. Ids from
@@ -150,6 +167,9 @@ export function appLinkKind(game: LoadedGame, rawId: string): AppLinkKind | null
     case 'guide':
       // A guide of the game, or of another game whose pages are read with it.
       return checklists.guide(id) || guidesOf(game).contents.isPage(id) ? 'guide' : null;
+    case 'video':
+      // A video of the game, or of another game whose pages are read with it.
+      return shownVideo(game, id) ? 'video' : null;
     default:
       return null;
   }
@@ -160,7 +180,12 @@ export function appLinkKind(game: LoadedGame, rawId: string): AppLinkKind | null
  * needed), a region or map is shown, and a checklist, item or guide opens on
  * the checklists screen.
  */
-export function followAppLink(rawId: string, section?: string | null): void {
+export function followAppLink(
+  rawId: string,
+  section?: string | null,
+  /** For a link to a video: its title, which may name a moment (`"@12:34"`, `"#the-boss"`). */
+  moment?: string | null,
+): void {
   const { game } = get();
   if (!game) return;
   const id = game.pack.currentId(rawId);
@@ -185,6 +210,11 @@ export function followAppLink(rawId: string, section?: string | null): void {
     case 'guide':
       openGuide(id, at);
       break;
+    case 'video':
+      followVideoLink(game, id, moment, (guideId) => {
+        openGuide(guideId);
+      });
+      break;
     case null:
       break;
   }
@@ -198,6 +228,7 @@ export function markdownOptionsFor(game: LoadedGame) {
   return {
     isAppTarget: (id: string) => appLinkKind(game, id) !== null,
     picture: (id: string) => pictureOf(game, id),
+    video: (id: string) => videoTileOf(game, id),
     mapLink: (href: string) => mapLinkOf(game, href),
   };
 }

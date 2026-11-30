@@ -757,3 +757,48 @@ describe('tiles', () => {
     }
   });
 });
+
+describe('videos', () => {
+  const video = (id: string) =>
+    id === 'demo:video:crossing'
+      ? {
+          id,
+          title: 'The crossing',
+          url: 'packs/demo/videos/crossing.mp4',
+          posterUrl: null,
+          webUrl: 'https://clips.example.org/watch/crossing',
+          site: 'Clips',
+        }
+      : id === 'demo:video:gone'
+        ? {
+            id,
+            title: 'Gone',
+            url: null,
+            posterUrl: null,
+            webUrl: 'https://clips.example.org/watch/gone',
+            site: 'Clips',
+          }
+        : null;
+  const options = { isAppTarget: (id: string) => video(id) !== null, video };
+
+  it('links to a moment of a video, the moment no tooltip', () => {
+    const html = renderGuideMarkdown(
+      '[the bridge](demo:video:crossing "@12:34") and [the boss](demo:video:crossing "#the-boss") and [it](demo:video:crossing "A tip")',
+      options,
+    );
+    expect(html).toContain('data-atlas-target="demo:video:crossing" data-atlas-moment="@12:34"');
+    expect(html).toContain('data-atlas-moment="#the-boss"');
+    expect(html).not.toContain('title="@12:34"');
+    expect(html).toContain('title="A tip"');
+  });
+
+  it('shows a video kept as a player, and one not kept as a tile that opens it on the web', () => {
+    const kept = renderGuideMarkdown('![the crossing](demo:video:crossing)', options);
+    expect(kept).toContain('<video controls preload="none"');
+    expect(kept).toContain('src="packs/demo/videos/crossing.mp4"');
+    const gone = renderGuideMarkdown('![gone](demo:video:gone)', options);
+    expect(gone).toContain('href="https://clips.example.org/watch/gone"');
+    expect(gone).not.toContain('<video');
+    expect(renderGuideMarkdown('![nothing](demo:video:none)', options)).toContain('picture-alt');
+  });
+});

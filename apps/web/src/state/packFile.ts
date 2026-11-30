@@ -145,6 +145,8 @@ export async function exportPackFile(
   smallerPictures = false,
   /** "Include this map's icons": the pictures of the pack's types go in the file. */
   withTypePictures = false,
+  /** "Include videos": the files of the pack's videos go in the file. */
+  withVideos = false,
 ): Promise<PackFileExported | null> {
   const progress = withProgress
     ? `${JSON.stringify(await exportProgress({ scope: 'all' }), null, 2)}\n`
@@ -167,6 +169,7 @@ export async function exportPackFile(
     withPhotos,
     smallerPictures,
     withTypePictures,
+    withVideos,
   );
 }
 

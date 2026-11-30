@@ -306,6 +306,8 @@ function ExportView({
   // The map's icons: off until asked for, as the photos are.
   const [withIcons, setWithIcons] = useState(false);
   const iconsId = useId();
+  const [withVideos, setWithVideos] = useState(false);
+  const videosId = useId();
   // Full size until asked otherwise: the file is then as large as the pictures here.
   const [picturesInFile, setPicturesInFile] = useState<PicturesInFile>('full');
   const sizeName = useId();
@@ -356,6 +358,7 @@ function ExportView({
 
   const ownUse = options?.ownUsePictures ?? 0;
   const icons = options?.typePictures ?? 0;
+  const videos = options?.videos ?? 0;
   // The pictures the file would carry, and their bytes at full size.
   const carried = (options?.pictures ?? 0) + (withPhotos ? ownUse : 0) + (withIcons ? icons : 0);
   const carriedBytes =
@@ -378,6 +381,7 @@ function ExportView({
       withPhotos && ownUse > 0,
       sizeOffered && carried > 0 && picturesInFile === 'smaller',
       withIcons && icons > 0,
+      withVideos && videos > 0,
     )
       .then(setResult, (reason: unknown) => {
         setError(errorText(reason));
@@ -430,6 +434,31 @@ function ExportView({
           <span id={`${iconsId}-name`}>Include this map’s icons</span>
           <span id={`${iconsId}-hint`} className="muted small pack-file-hint">
             {iconsHint(icons, formatBytes(options.typePictureBytes ?? 0))}
+          </span>
+        </span>
+      </label>
+    ) : null;
+  // Videos stay out of a file unless the person ticks them: they are kept for their own use.
+  const videosBox =
+    options && kind && videos > 0 ? (
+      <label className="checkbox-row pack-file-check">
+        <input
+          type="checkbox"
+          data-testid="export-with-videos"
+          aria-labelledby={`${videosId}-name`}
+          aria-describedby={`${videosId}-hint`}
+          checked={withVideos}
+          disabled={running}
+          onChange={(event) => {
+            setWithVideos(event.target.checked);
+          }}
+        />
+        <span>
+          <span id={`${videosId}-name`}>Include videos</span>
+          <span id={`${videosId}-hint`} className="muted small pack-file-hint">
+            {videos === 1 ? 'The video' : `The ${videos} videos`} kept on this computer, about{' '}
+            {formatBytes(options.videoBytes ?? 0)} in all. Without them, each video is a tile that
+            opens it on the web. Share videos only where their makers allow it.
           </span>
         </span>
       </label>
@@ -563,6 +592,7 @@ function ExportView({
           </label>
           {pages ? null : photosBox}
           {iconsBox}
+          {videosBox}
           {sizeOffered ? (
             <fieldset
               className="detail-options pack-file-pictures"

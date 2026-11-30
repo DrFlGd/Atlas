@@ -1,0 +1,88 @@
+{
+  "format": "atlas-video-tools",
+  "version": 1,
+  "tools": [
+    {
+      "id": "yt-dlp",
+      "name": "yt-dlp",
+      "use": "Reads videos, their chapters and descriptions from video sites.",
+      "licence": "Unlicense",
+      "licenceUrl": "https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE",
+      "home": "https://github.com/yt-dlp/yt-dlp",
+      "needed": true,
+      "program": "yt-dlp",
+      "versionArg": "--version",
+      "builds": {
+        "windows-x86_64": {
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+          "sums": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS",
+          "asset": "yt-dlp.exe"
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux",
+          "sums": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS",
+          "asset": "yt-dlp_linux"
+        },
+        "linux-aarch64": {
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64",
+          "sums": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS",
+          "asset": "yt-dlp_linux_aarch64"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
+          "sums": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS",
+          "asset": "yt-dlp_macos"
+        },
+        "macos-aarch64": {
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
+          "sums": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS",
+          "asset": "yt-dlp_macos"
+        }
+      }
+    },
+    {
+      "id": "ffmpeg",
+      "name": "FFmpeg",
+      "use": "Puts a video's picture and sound together into one MP4 file. Run as a separate program.",
+      "licence": "GPL-3.0 (this build of FFmpeg)",
+      "licenceUrl": "https://github.com/yt-dlp/FFmpeg-Builds/blob/master/LICENSE",
+      "home": "https://github.com/yt-dlp/FFmpeg-Builds",
+      "needed": true,
+      "program": "ffmpeg",
+      "versionArg": "-version",
+      "builds": {
+        "windows-x86_64": {
+          "url": "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip",
+          "sums": "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/checksums.sha256",
+          "asset": "ffmpeg-master-latest-win64-gpl.zip",
+          "unpack": ["bin/ffmpeg.exe", "bin/ffprobe.exe", "LICENSE.txt"]
+        }
+      }
+    },
+    {
+      "id": "deno",
+      "name": "Deno",
+      "use": "Runs the scripts some video sites need before yt-dlp can read a video. Optional.",
+      "licence": "MIT",
+      "licenceUrl": "https://github.com/denoland/deno/blob/main/LICENSE.md",
+      "home": "https://github.com/denoland/deno",
+      "needed": false,
+      "program": "deno",
+      "versionArg": "--version",
+      "builds": {
+        "windows-x86_64": {
+          "url": "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip",
+          "sums": "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip.sha256sum",
+          "asset": "deno-x86_64-pc-windows-msvc.zip",
+          "unpack": ["deno.exe"]
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip",
+          "sums": "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip.sha256sum",
+          "asset": "deno-x86_64-unknown-linux-gnu.zip",
+          "unpack": ["deno"]
+        }
+      }
+    }
+  ]
+}

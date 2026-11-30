@@ -16,6 +16,7 @@ import {
   presetSchema,
   regionSchema,
   sectionSchema,
+  videoSchema,
 } from './entities';
 import { routesReadSchema, routesWriteSchema } from './routes';
 
@@ -119,6 +120,14 @@ export const PACK_COLLECTIONS = {
     schema: z.array(pictureSchema),
     readSchema: z.array(read.pictureSchema),
   },
+  // Videos: the pages of a video guide and clips shown in any page (see
+  // `videoSchema`). Written only when the pack has one.
+  videos: {
+    file: 'videos.json',
+    required: false,
+    schema: z.array(videoSchema),
+    readSchema: z.array(read.videoSchema),
+  },
   // Routes: ordered paths on the maps, with a short guide at each step
   // (see `routes.ts`). Written only when the pack has one.
   routes: {
@@ -171,6 +180,7 @@ export const packDataSchema = z.strictObject({
   sections: PACK_COLLECTIONS.sections.schema.transform(noneWhenEmpty).optional(),
   pictures: PACK_COLLECTIONS.pictures.schema.transform(noneWhenEmpty).optional(),
   routes: PACK_COLLECTIONS.routes.schema.transform(noneWhenEmpty).optional(),
+  videos: PACK_COLLECTIONS.videos.schema.transform(noneWhenEmpty).optional(),
 });
 
 /**
@@ -194,6 +204,7 @@ export const packDataReadSchema = z.object({
   sections: PACK_COLLECTIONS.sections.readSchema.optional(),
   pictures: PACK_COLLECTIONS.pictures.readSchema.optional(),
   routes: PACK_COLLECTIONS.routes.readSchema.optional(),
+  videos: PACK_COLLECTIONS.videos.readSchema.optional(),
 });
 
 export type PackData = z.infer<typeof packDataSchema>;

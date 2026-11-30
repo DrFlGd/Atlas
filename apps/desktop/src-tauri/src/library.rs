@@ -166,6 +166,9 @@ pub const PACK_FILES: &[&str] = &[
     // Routes: ordered paths on the maps (see `routes.ts` in the schema
     // package). A pack file carries it only when it holds a route.
     "routes.json",
+    // Videos: the pages of a video guide, and clips pages show (see
+    // `videos.json` in the schema package, and `videos.rs`).
+    "videos.json",
 ];
 pub const MAX_PACK_FILE_BYTES: usize = 64 << 20;
 pub const MAX_PACK_BYTES: usize = 256 << 20;
@@ -553,6 +556,37 @@ pub struct SaveImport {
     /// `tiles/<folder>/`, in place of what was there.
     #[serde(default)]
     pub scene_builds: Vec<SceneBuildUse>,
+    /// Files of videos the app downloaded for this import (see `videos`),
+    /// each moved from the hidden folder of downloads into the pack's
+    /// `videos/` (a video's file or its subtitles) or `pictures/` (its
+    /// picture), in place of what was there. The app with downloads only.
+    #[serde(default)]
+    pub video_files: Vec<VideoFileUse>,
+}
+
+/// A file a video download left that an import keeps: the download's
+/// folder, the file's name in it, and its place in the pack.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoFileUse {
+    pub staged: String,
+    pub file: String,
+    pub to: String,
+}
+
+/// Whether a video file an import keeps is one the app downloaded, kept
+/// where a pack keeps such a file: a video or its subtitles in `videos/`,
+/// its picture in `pictures/`.
+#[cfg(feature = "downloads")]
+fn usable_video_file(file: &VideoFileUse) -> bool {
+    crate::videos::usable_staged(&file.staged)
+        && (1..=100).contains(&file.file.len())
+        && file
+            .file
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        && !file.file.starts_with('.')
+        && (atlas_pack::is_video_file_name(&file.to) || crate::packfile::is_picture_path(&file.to))
 }
 
 /// A build an import's map uses: the app's name of the build, and the
@@ -2088,6 +2122,40 @@ impl Library {
             }
             keep_source_model(&dir, &builds.join(&build.build), &build.folder);
             let _ = fs::remove_dir_all(builds.join(&build.build));
+        }
+        // The files of videos downloaded for this import.
+        #[cfg(feature = "downloads")]
+        {
+            let staging = self.maps_folder().join(crate::videos::STAGING_DIR);
+            for file in &request.video_files {
+                if !usable_video_file(file) {
+                    return Err(format!("{} is not a file of a video download.", file.to));
+                }
+                let source = staging.join(&file.staged).join(&file.file);
+                let Some(relative) = crate::tiles::pyramid::relative_path(&file.to) else {
+                    return Err(format!("{} is not a file of a video download.", file.to));
+                };
+                let target = dir.join(relative);
+                let moved = target
+                    .parent()
+                    .map_or(Ok(()), fs::create_dir_all)
+                    .and_then(|()| match fs::symlink_metadata(&target) {
+                        Ok(_) => fs::remove_file(&target),
+                        Err(_) => Ok(()),
+                    })
+                    .and_then(|()| move_file(&source, &target));
+                if let Err(error) = moved {
+                    return Err(format!("Could not keep {}: {error}", file.to));
+                }
+            }
+            let staged: std::collections::BTreeSet<&str> = request
+                .video_files
+                .iter()
+                .map(|file| file.staged.as_str())
+                .collect();
+            for name in staged {
+                let _ = fs::remove_dir_all(staging.join(name));
+            }
         }
         // Original models kept for maps the game has no 3D model of any more.
         if let Some(maps) = request.files.get("maps.json") {
@@ -3693,6 +3761,7 @@ mod tests {
             pictures: BTreeMap::new(),
             cut_pictures: Vec::new(),
             scene_builds: Vec::new(),
+            video_files: Vec::new(),
         }
     }
 
@@ -4006,6 +4075,7 @@ mod tests {
             own_use_pictures: false,
             type_pictures: false,
             smaller_pictures: false,
+            videos: false,
             group: None,
         })
         .unwrap();

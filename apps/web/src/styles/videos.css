@@ -1,0 +1,284 @@
+/* Video guides: the player of a page, a video in a page's text, a tile for a video not kept,
+   the moments on a location's card, and the steps of adding videos. Colours come from the
+   theme, so light and dark follow it. */
+
+.video-player {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 16px;
+  max-width: 960px;
+}
+
+.video-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: var(--atlas-radius);
+  overflow: hidden;
+}
+
+.video-frame video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  background: #000;
+}
+
+.video-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.video-controls .touch-button {
+  flex: none;
+  min-width: 40px;
+  min-height: 40px;
+  justify-content: center;
+}
+
+.video-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--atlas-muted);
+  font-size: 13px;
+}
+
+.video-bar {
+  position: relative;
+  flex: 1;
+  min-width: 80px;
+  display: flex;
+  align-items: center;
+}
+
+.video-position {
+  width: 100%;
+  accent-color: var(--atlas-accent);
+  margin: 0;
+}
+
+.video-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.video-mark {
+  position: absolute;
+  top: 50%;
+  width: 3px;
+  height: 12px;
+  margin-left: -1px;
+  transform: translateY(-50%);
+  background: var(--atlas-text);
+  opacity: 0.7;
+  border-radius: 1px;
+}
+
+.video-now {
+  margin: 0;
+}
+
+.video-chapters-title {
+  font-size: 15px;
+  margin: 8px 0 4px;
+}
+
+.video-chapters ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.video-chapter {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--atlas-radius-small);
+  background: transparent;
+  color: var(--atlas-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.video-chapter:hover {
+  background: var(--atlas-surface-hover);
+}
+
+.video-chapter[aria-current='true'] {
+  background: var(--atlas-accent-soft);
+  font-weight: 600;
+}
+
+.video-chapter-time {
+  flex: none;
+  min-width: 4.5em;
+  color: var(--atlas-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.video-credit {
+  margin: 0;
+}
+
+/* A video's description, folded to its first lines under its player. */
+.video-description.folded .video-description-body {
+  max-height: 9em;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 60%, transparent);
+}
+
+/* A video in a page's text, and a tile for one whose file is not here. */
+.guide-video {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+  margin: 4px 0;
+}
+
+.guide-video video {
+  width: min(640px, 100%);
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: var(--atlas-radius-small);
+}
+
+.guide-video-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(640px, 100%);
+  padding: 10px 12px;
+  border: 1px solid var(--atlas-border);
+  border-radius: var(--atlas-radius);
+  background: var(--atlas-surface-raised);
+  color: var(--atlas-text);
+  text-decoration: none;
+}
+
+.guide-video-tile:hover {
+  background: var(--atlas-surface-hover);
+}
+
+.guide-video-tile img {
+  flex: none;
+  width: 128px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--atlas-radius-small);
+  background: #000;
+}
+
+.guide-video-tile-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.guide-video-tile-words span {
+  color: var(--atlas-accent);
+  font-size: 13px;
+}
+
+/* A video guide in the list of games read with one, and on the location card. */
+.guide-type-video {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--atlas-muted);
+  font-size: 12px;
+}
+
+.place-moments {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.place-moment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.moment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--atlas-border);
+  border-radius: var(--atlas-radius);
+  background: var(--atlas-surface-raised);
+}
+
+.moment-form .row-actions {
+  flex-wrap: wrap;
+}
+
+/* The steps of adding videos. */
+.video-flow-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+
+.video-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.video-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.video-row-title {
+  overflow-wrap: anywhere;
+}
+
+.video-going {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.video-tools {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.video-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+@media (max-width: 600px) {
+  .video-time {
+    font-size: 12px;
+  }
+
+  .guide-video-tile img {
+    width: 96px;
+  }
+}
