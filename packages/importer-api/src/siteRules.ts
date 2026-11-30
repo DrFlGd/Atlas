@@ -87,6 +87,8 @@ export const REFUSAL_SUFFIX = `.refused${SITE_RULES_SUFFIX}`;
 
 /** The `reader` of a part read by the general reader, which follows the file. */
 export const RULES_READER = 'rules';
+/** The reader of a part whose addresses are videos and lists of videos, read with yt-dlp. */
+export const VIDEO_READER = 'video';
 /** Parts one site file holds at most. */
 export const MAX_SITE_PARTS = 6;
 /** Problems of one file reported at most. */
@@ -200,8 +202,8 @@ const reader = z
   .max(40)
   .regex(READER_NAME_PATTERN, 'must be the name of a reader: lowercase letters, digits and dashes');
 
-const builtInReader = reader.refine((name) => name !== RULES_READER, {
-  message: `must be the name of a built-in reader; ${RULES_READER} has no defaults of its own`,
+const builtInReader = reader.refine((name) => name !== RULES_READER && name !== VIDEO_READER, {
+  message: `must be the name of a built-in reader; ${RULES_READER} and ${VIDEO_READER} have no defaults of their own`,
 });
 
 // ---------------------------------------------------------------------------
@@ -1149,8 +1151,78 @@ function rulesModelMapPartSchema<L extends z.ZodType>(licence: L) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Video parts (`reader: "video"`)
+
+/** The identities a video part may read with: the app's own (`atlas`) or yt-dlp's (`tool`). */
+export const VIDEO_IDENTITIES = ['atlas', 'tool'] as const;
+export type VideoIdentity = (typeof VIDEO_IDENTITIES)[number];
+/** The heights a video part may cap its quality at, in pixels. */
+export const VIDEO_QUALITIES = [144, 240, 360, 480, 720, 1080, 1440, 2160] as const;
+/** The pause between videos a file may give (`video.pause`), in seconds. */
+export const VIDEO_PAUSE_SECONDS = { min: 1, max: 600 } as const;
+/** The pause between videos when a file gives none, in seconds. */
+export const DEFAULT_VIDEO_PAUSE = 5;
+/** The most a video part may let a video be, in megabytes. */
+export const MAX_VIDEO_MEGABYTES = 65_536;
+/** The most subtitle languages a video part may keep. */
+export const MAX_VIDEO_SUBTITLES = 10;
+
+/**
+ * `video`: what a site lets the app take of its videos and how fast. Every
+ * field may be left out: the app then reads as `atlas`, pauses
+ * {@link DEFAULT_VIDEO_PAUSE} seconds between videos, keeps the quality the
+ * person chooses, keeps videos of any size, and keeps descriptions and
+ * thumbnails but no subtitles.
+ */
+const videoLimitsSchema = z.strictObject({
+  identity: z.enum(VIDEO_IDENTITIES).optional(),
+  pause: z.number().int().min(VIDEO_PAUSE_SECONDS.min).max(VIDEO_PAUSE_SECONDS.max).optional(),
+  quality: z
+    .number()
+    .int()
+    .refine((height) => (VIDEO_QUALITIES as readonly number[]).includes(height), {
+      message: `must be one of ${VIDEO_QUALITIES.join(', ')}`,
+    })
+    .optional(),
+  rate: z.number().int().min(50).max(1_000_000).optional(),
+  maxSize: z.number().int().min(1).max(MAX_VIDEO_MEGABYTES).optional(),
+  description: z.boolean().optional(),
+  thumbnail: z.boolean().optional(),
+  subtitles: once(
+    z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/u, 'must be a language code, such as en'),
+    'language',
+  )
+    .max(MAX_VIDEO_SUBTITLES)
+    .optional(),
+  playlists: z.boolean().optional(),
+});
+
+export type VideoLimits = z.infer<typeof videoLimitsSchema>;
+
+const notForVideos = z
+  .never({ error: 'is not for a video part: its addresses are videos, not pages' })
+  .optional();
+
+function videoPartSchema<L extends z.ZodType>(licence: L) {
+  return z.strictObject({
+    type: z.literal('video'),
+    reader: z.literal(VIDEO_READER),
+    name: text(80).optional(),
+    licence: licence.optional(),
+    notes: text(2000).optional(),
+    video: videoLimitsSchema.optional(),
+    // What only parts read from pages have: never in a video part, named so code may ask any part.
+    start: notForVideos,
+    reading: notForVideos,
+    pictures: notForVideos,
+    layout: notForVideos,
+    menu: notForVideos,
+  });
+}
+
 /** The forms of a part: by its reader, and for `rules` its type (and for a map, its form). */
-type PartForm = 'builtIn' | 'wiki' | 'guide' | 'map' | 'pictures' | 'models';
+type PartForm = 'builtIn' | 'wiki' | 'guide' | 'map' | 'pictures' | 'models' | 'video';
 
 /** Which of the six forms of a part a value is meant to be: by its reader, and for `rules` its type. */
 function partFormOf(value: unknown): PartForm {
@@ -1159,6 +1231,7 @@ function partFormOf(value: unknown): PartForm {
     type?: unknown;
   };
   const { reader: name, type } = record;
+  if (name === VIDEO_READER || (name === undefined && type === 'video')) return 'video';
   if (name !== RULES_READER) return 'builtIn';
   if (type === 'map') {
     if (Object.hasOwn(record, 'models')) return 'models';
@@ -1175,6 +1248,7 @@ function partSchemas<L extends z.ZodType>(licence: L) {
     map: rulesMapPartSchema(licence),
     pictures: rulesPictureMapPartSchema(licence),
     models: rulesModelMapPartSchema(licence),
+    video: videoPartSchema(licence),
   };
 }
 
@@ -1395,6 +1469,7 @@ const partSchema = z.union([
   fullParts.map,
   fullParts.pictures,
   fullParts.models,
+  fullParts.video,
 ]);
 
 /** A site file, as the JSON Schema describes it. */
@@ -1420,6 +1495,8 @@ export type RulesMapPart = z.infer<typeof fullParts.map>;
 export type RulesPictureMapPart = z.infer<typeof fullParts.pictures>;
 /** A map part read by `rules` whose maps are 3D models (`models`). */
 export type RulesModelMapPart = z.infer<typeof fullParts.models>;
+/** A part whose addresses are videos, read with yt-dlp (`reader: "video"`). */
+export type VideoPart = z.infer<typeof fullParts.video>;
 export type SitePart = z.infer<typeof partSchema>;
 export type SiteFile = z.infer<typeof siteFileSchema>;
 export type ReaderDefaultsFile = z.infer<typeof readerDefaultsFileSchema>;
@@ -1459,6 +1536,9 @@ export const readByRules = (
 ): part is
   RulesWikiPart | RulesGuidePart | RulesMapPart | RulesPictureMapPart | RulesModelMapPart =>
   part.reader === RULES_READER;
+
+/** Whether a part's addresses are videos, read with yt-dlp. */
+export const isVideoPart = (part: SitePart): part is VideoPart => part.reader === VIDEO_READER;
 
 /** Whether a part is a map part read by `rules` whose maps are whole pictures listed on a page. */
 export const isPictureMapPart = (part: SitePart): part is RulesPictureMapPart =>
@@ -2861,7 +2941,7 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
     (record.parts as unknown[]).slice(0, MAX_SITE_PARTS).forEach((part, index) => {
       const form = partFormOf(part);
       const type = (part as { type?: unknown } | null)?.type;
-      if (form !== 'builtIn' && !partType.safeParse(type).success) {
+      if (form !== 'builtIn' && form !== 'video' && !partType.safeParse(type).success) {
         // A part read by rules whose type is none of the three: its fields depend on it.
         problems.push(...checkAgainst(partType, type, ['parts', index, 'type']).problems);
         return;
@@ -2870,7 +2950,20 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
         ...checkAgainst(looseParts[form] as z.ZodType, part, ['parts', index], true).problems,
       );
       const licence = (part as { licence?: unknown } | null)?.licence;
-      problems.push(...licenceProblems(licence, ['parts', index, 'licence'], form !== 'builtIn'));
+      problems.push(
+        ...licenceProblems(
+          licence,
+          ['parts', index, 'licence'],
+          form !== 'builtIn' && form !== 'video',
+        ),
+      );
+      if (form === 'video' && licenceFormOf(licence) === 'ask') {
+        problems.push({
+          field: fieldPath(['parts', index, 'licence']),
+          message:
+            'must not ask: a video states no licence the app can read, so a video part gives known, permission or blank, or no licence block',
+        });
+      }
     });
   }
   if (problems.length > 0) return fail(problems);

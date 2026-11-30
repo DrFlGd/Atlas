@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { buildRowAt, enhanceBuildRows, type RowThing } from '../buildRows';
 import {
   appLinkGame,
+  appLinkMoment,
   appLinkSection,
   appLinkTarget,
   renderGuideMarkdown,
@@ -271,7 +272,7 @@ export function MarkdownBody({
         // A location of a map of another game of the title: that game opens, at the location.
         const other = appLinkGame(event.target);
         if (other) void followMapLink(other, id);
-        else followAppLink(id, appLinkSection(event.target));
+        else followAppLink(id, appLinkSection(event.target), appLinkMoment(event.target));
       }}
       onKeyDown={(event) => {
         const large = largePictureAt(event.target);

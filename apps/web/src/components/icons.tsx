@@ -142,6 +142,9 @@ const UI_PATHS = {
   pinPlace:
     'M10 17s5-4.6 5-8.5a5 5 0 0 0-10 0C5 12.4 10 17 10 17zM10 6.7a1.8 1.8 0 1 1 0 3.6a1.8 1.8 0 1 1 0-3.6z',
   pause: 'M7 4.5v11M13 4.5v11',
+  play: 'M6 4l10 6l-10 6z',
+  expand: 'M3.5 8V3.5H8M12 3.5h4.5V8M16.5 12v4.5H12M8 16.5H3.5V12',
+  video: 'M2.5 5h11v10h-11zM13.5 8.5l4-2.5v8l-4-2.5',
   power: 'M10 2.5v7M6 5.2a6 6 0 1 0 8 0',
   // The width of a game's guide pages (PageWidthMenu.tsx): arrows apart.
   width: 'M2.5 10h15M5.5 6.5L2 10l3.5 3.5M14.5 6.5L18 10l-3.5 3.5',

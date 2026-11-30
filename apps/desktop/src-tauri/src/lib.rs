@@ -79,6 +79,10 @@ pub mod styles;
 pub mod tiles;
 // Updating the viewer itself (on Windows and Linux, without downloads).
 pub mod updates;
+// Video guides: the programs that read videos, and running them (the app
+// with downloads only).
+#[cfg(feature = "downloads")]
+mod videos;
 
 use std::{fs, path::PathBuf, sync::Arc};
 
@@ -302,6 +306,13 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         keep::commands::kept_packs_write_again,
         keep::commands::kept_packs_cancel,
         keep::commands::kept_packs_reveal,
+        videos::commands::video_tools_status,
+        videos::commands::video_tools_get,
+        videos::commands::video_inspect,
+        videos::commands::video_download,
+        videos::commands::video_progress,
+        videos::commands::video_stop,
+        videos::commands::video_discard,
     ];
     #[cfg(not(feature = "downloads"))]
     viewer_commands![]
@@ -357,7 +368,8 @@ pub fn run() {
     #[cfg(feature = "downloads")]
     let builder = builder
         .manage(pageview::PageViews::default())
-        .manage(Arc::new(gamefolders::GameFolders::default()));
+        .manage(Arc::new(gamefolders::GameFolders::default()))
+        .manage(Arc::new(videos::Videos::default()));
     builder
         .invoke_handler(invoke_handler())
         .register_asynchronous_uri_scheme_protocol(PACK_SCHEME, move |ctx, request, responder| {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import '../styles/videos.css';
 import { UiIcon } from '../components/icons';
 import {
   addGuidesFrom,
@@ -79,8 +80,13 @@ export function GuidesFromGames({
           <ul className="touch-plain-list guides-from-list">
             {others.map((other) => (
               <li key={other.gameId} className="guides-from-row" data-testid="guides-from-game">
-                <UiIcon name="book" size={18} />
+                <UiIcon name={other.pack.data.videos?.length ? 'video' : 'book'} size={18} />
                 <span className="guides-from-name">{other.title}</span>
+                {other.pack.data.videos?.length ? (
+                  <span className="guide-type-video" data-testid="guide-type-video">
+                    A video guide
+                  </span>
+                ) : null}
                 {other.ofTitle ? (
                   <span className="guides-from-note" data-testid="guides-from-title">
                     With this title
@@ -162,8 +168,13 @@ export function GuidesFromGames({
                         });
                       }}
                     >
-                      <UiIcon name="book" size={20} />
+                      <UiIcon name={other.video ? 'video' : 'book'} size={20} />
                       <span className="guides-entry-name">{other.title}</span>
+                      {other.video ? (
+                        <span className="guide-type-video" data-testid="guide-type-video">
+                          A video guide
+                        </span>
+                      ) : null}
                       {other.guides !== null ? (
                         <span className="touch-figure">
                           {other.guides === 1 ? '1 page' : `${other.guides} pages`}

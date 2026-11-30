@@ -429,6 +429,12 @@ fn file_inside(root: &Path, relative: &Path) -> Result<PathBuf, StatusCode> {
     Ok(canonical)
 }
 
+/// The most bytes one answer to a range open at its end (`bytes=N-`)
+/// holds: a video player asks for the rest of a file of gigabytes that
+/// way, and reads on with the next range from where the answer ended, as
+/// HTTP allows. Ranges with an end are answered as asked.
+const MAX_OPEN_RANGE: u64 = 8 << 20;
+
 /// The byte range a request asks for, as inclusive offsets.
 #[derive(Debug, PartialEq, Eq)]
 enum ByteRange {
@@ -468,7 +474,7 @@ fn parse_range(header: Option<&str>, len: u64) -> ByteRange {
         return ByteRange::Whole;
     };
     let end = if to.is_empty() {
-        u64::MAX
+        start.saturating_add(MAX_OPEN_RANGE - 1)
     } else {
         match to.parse::<u64>() {
             Ok(end) if end >= start => end,
@@ -607,6 +613,9 @@ fn content_type(path: &Path) -> &'static str {
         // The models of a 3D map (see `packfile::scene`).
         Some("glb") => "model/gltf-binary",
         Some("ktx2") => "image/ktx2",
+        // The videos of a video guide and their subtitles (see `videos.json`).
+        Some("mp4") => "video/mp4",
+        Some("vtt") => "text/vtt; charset=utf-8",
         _ => "application/octet-stream",
     }
 }
@@ -721,6 +730,32 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=0-1,5-6"), 100), ByteRange::Whole);
         assert_eq!(parse_range(Some("bytes=9-0"), 100), ByteRange::Whole);
         assert_eq!(parse_range(Some("items=0-9"), 100), ByteRange::Whole);
+        // A range open at its end, as a video player asks for the rest of
+        // a long video, is answered in parts.
+        let gigabytes = 3 << 30;
+        assert_eq!(
+            parse_range(Some("bytes=0-"), gigabytes),
+            ByteRange::Part {
+                start: 0,
+                end: MAX_OPEN_RANGE - 1
+            }
+        );
+        assert_eq!(
+            parse_range(Some("bytes=1000-"), gigabytes),
+            ByteRange::Part {
+                start: 1000,
+                end: 1000 + MAX_OPEN_RANGE - 1
+            }
+        );
+        assert_eq!(
+            parse_range(Some("bytes=0-"), 100),
+            ByteRange::Part { start: 0, end: 99 }
+        );
+        assert_eq!(content_type(Path::new("videos/a.mp4")), "video/mp4");
+        assert_eq!(
+            content_type(Path::new("videos/a.en.vtt")),
+            "text/vtt; charset=utf-8"
+        );
     }
 
     #[test]

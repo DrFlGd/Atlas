@@ -63,6 +63,44 @@ const picturePath = z
   .string()
   .regex(PICTURE_PATH_PATTERN, 'must be pictures/<name>.png, .jpg, .jpeg, .webp or .gif');
 
+/**
+ * Where a video's file lives in a pack: an MP4 file directly in its
+ * `videos/` folder. Only MP4 (H.264 video, AAC sound) is kept, the one
+ * format every window of the app plays.
+ */
+export const VIDEO_PATH_PATTERN = /^videos\/[A-Za-z0-9][A-Za-z0-9_.-]{0,120}\.mp4$/;
+/** Where a video's subtitles live in a pack: a WebVTT file beside it in `videos/`. */
+export const SUBTITLE_PATH_PATTERN = /^videos\/[A-Za-z0-9][A-Za-z0-9_.-]{0,120}\.vtt$/;
+/** The folder that holds a pack's videos and their subtitles (see `videos.json`). */
+export const VIDEOS_DIR = 'videos';
+/** The longest video a pack may describe, in seconds (100 hours). */
+export const MAX_VIDEO_SECONDS = 360_000;
+/** The most chapters one video may have. */
+export const MAX_CHAPTERS = 500;
+/** The most subtitle files one video may have. */
+export const MAX_SUBTITLES = 20;
+/**
+ * Why a video's file is not in the pack, when it is not (see the video's
+ * `notKept`):
+ *
+ * - `tooLarge`: it is larger than the site's rules file or the person's
+ *   settings let a video be;
+ * - `refused`: the site refused it (it asks for a sign-in, or whether the
+ *   reader is a person, which the app never answers);
+ * - `failed`: reading it failed for another reason;
+ * - `notPlayable`: the site had no MP4 of it the app can play;
+ * - `leftOut`: it was left out of a pack file ("Include videos" not ticked);
+ * - `notAsked`: the person did not tick it to be kept, only listed.
+ */
+export const VIDEO_NOT_KEPT = [
+  'tooLarge',
+  'refused',
+  'failed',
+  'notPlayable',
+  'leftOut',
+  'notAsked',
+] as const;
+
 /** The widest and tallest a picture's cut (`cut`) may be, and where it may start, in pixels. */
 export const MAX_CUT_SIDE = 16_384;
 
@@ -188,7 +226,16 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
    * `OWN_ID_PREFIX`); reading takes any.
    */
   const packId = (
-    kind: 'checklist' | 'checkitem' | 'loc' | 'cat' | 'catgroup' | 'region' | 'guide' | 'picture',
+    kind:
+      | 'checklist'
+      | 'checkitem'
+      | 'loc'
+      | 'cat'
+      | 'catgroup'
+      | 'region'
+      | 'guide'
+      | 'picture'
+      | 'video',
   ) =>
     reading || ownIds
       ? idOf(kind)
@@ -908,6 +955,88 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
     height: z.int().positive().optional(),
   });
 
+  // ---------------------------------------------------------------------------
+  // Videos: the pages of a video guide, and clips shown in any page
+
+  /** A chapter of a video, as its site lists it: its title and where it starts and ends, in seconds. */
+  const chapterSchema = record({
+    title: nonEmpty.max(300),
+    start: z.number().min(0).max(MAX_VIDEO_SECONDS),
+    end: z.number().min(0).max(MAX_VIDEO_SECONDS).optional(),
+  });
+
+  /** A subtitle file of a video, and its language (`en`, `pt-BR`). */
+  const subtitleSchema = record({
+    file: z.string().regex(SUBTITLE_PATH_PATTERN, 'must be videos/<name>.vtt'),
+    language: z
+      .string()
+      .regex(
+        /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}$/u,
+        'must be a language such as en or pt-BR',
+      ),
+    label: nonEmpty.max(100).optional(),
+  });
+
+  /**
+   * Where a video was read: its page on the site, the site's name, who
+   * made it (the uploader, shown as the credit), the licence its site's
+   * rules file states (none when it states none), and when it was read.
+   */
+  const videoSourceSchema = record({
+    /** The video's own page, which "Open on the web" opens. */
+    url: webUrl,
+    /** The site's name, as its rules file gives it. */
+    site: nonEmpty.max(200),
+    /** Who made it, as the site names them: the credit under it. */
+    credit: nonEmpty.max(500).optional(),
+    /** The page of who made it on the site. */
+    creditUrl: webUrl.optional(),
+    /** The licence the site's rules file states; none when it states none. */
+    license: licenseSchema.optional(),
+    /** The day the site says it was published. */
+    publishedOn: z.iso.date().optional(),
+    /** When it was read: a date (`2026-11-30`) or a time. */
+    readAt: z.union([z.iso.date(), isoTime]),
+  });
+
+  /**
+   * A video of the pack (`videos.json`): a page of a video guide shows one
+   * (the guide's `video`), and any page can show one where its Markdown
+   * names it as a picture (`![the boss fight](demo:video:boss)`). Its file
+   * is in the pack's `videos/` folder when it was kept; one whose file was
+   * not kept (`notKept` says why) keeps its entry and shows as a tile that
+   * opens its page on the web. Added without a schema version change; apps
+   * before it never read `videos.json` and show a video guide's pages as
+   * their text (the video's description).
+   */
+  const videoSchema = record({
+    id: packId('video'),
+    title: nonEmpty.max(500),
+    /** `videos/<name>.mp4`, relative to the pack root; absent when the file was not kept. */
+    file: z.string().regex(VIDEO_PATH_PATTERN, 'must be videos/<name>.mp4').optional(),
+    /** The file's size in bytes, when it is kept. */
+    bytes: nonNegativeInt.optional(),
+    /** How long it is, in seconds. */
+    duration: z.number().positive().max(MAX_VIDEO_SECONDS).optional(),
+    width: z.int().positive().max(16_384).optional(),
+    height: z.int().positive().max(16_384).optional(),
+    /** The picture shown before it plays: a picture of `pictures.json`. */
+    poster: idOf('picture').optional(),
+    /** Its chapters, in order, as its site lists them. */
+    chapters: reading
+      ? descriptive(z.array(chapterSchema).max(MAX_CHAPTERS))
+      : z.array(chapterSchema).max(MAX_CHAPTERS).optional(),
+    /** Its subtitles, when the site's rules file asks for them. */
+    subtitles: reading
+      ? descriptive(z.array(subtitleSchema).max(MAX_SUBTITLES))
+      : z.array(subtitleSchema).max(MAX_SUBTITLES).optional(),
+    source: videoSourceSchema,
+    /** Why its file is not here, when it is not (see {@link VIDEO_NOT_KEPT}). */
+    notKept: optionalEnum(z.enum(VIDEO_NOT_KEPT)),
+    /** What the site or the app said, in a sentence, when its file is not here. */
+    notKeptReason: z.string().trim().max(500).optional(),
+  });
+
   /**
    * A guide in Markdown. A guide that belongs to exactly one location is that
    * location's note; any other guide (a walkthrough page, a chapter) is listed
@@ -944,6 +1073,14 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
      * read is left out.
      */
     filedUnder: reading ? descriptive(filedUnderSchema) : filedUnderSchema.optional(),
+    /**
+     * The page is a video of a video guide (a video of `videos.json`): it
+     * shows the video, with its chapters beside it, and its body is the
+     * video's description, as its site gave it. Added without a schema
+     * version change; apps before it drop it when reading and show the
+     * description. Read leniently: one that cannot be read is left out.
+     */
+    video: reading ? descriptive(idOf('video')) : idOf('video').optional(),
   });
 
   /** A directed relation between two pieces of content, e.g. a portal between two locations. */
@@ -997,6 +1134,10 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
     guideSourceSchema,
     sectionSchema,
     pictureSchema,
+    chapterSchema,
+    subtitleSchema,
+    videoSourceSchema,
+    videoSchema,
   };
 }
 
@@ -1035,6 +1176,10 @@ export const {
   guideSourceSchema,
   sectionSchema,
   pictureSchema,
+  chapterSchema,
+  subtitleSchema,
+  videoSourceSchema,
+  videoSchema,
 } = packSchemas('write');
 
 /**
@@ -1104,3 +1249,8 @@ export type LicenseBasis = z.infer<typeof licenseBasisSchema>;
 export type Section = z.infer<typeof sectionSchema>;
 export type Picture = z.infer<typeof pictureSchema>;
 export type Photo = z.infer<typeof photoSchema>;
+export type Video = z.infer<typeof videoSchema>;
+export type VideoChapter = z.infer<typeof chapterSchema>;
+export type VideoSubtitle = z.infer<typeof subtitleSchema>;
+export type VideoSource = z.infer<typeof videoSourceSchema>;
+export type VideoNotKept = (typeof VIDEO_NOT_KEPT)[number];

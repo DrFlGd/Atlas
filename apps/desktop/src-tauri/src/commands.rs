@@ -1909,6 +1909,8 @@ fn progress_file_beside(pack_file: &std::path::Path) -> PathBuf {
 /// `smaller_pictures` ("Pictures in the file: Smaller"), the pictures in
 /// the file are made smaller as they are written (see
 /// `packfile::smaller`); the files on this computer stay as they are.
+/// With `include_videos` ("Include videos"), the files of the game's videos
+/// go in too; without it the file lists them without their files.
 /// `None` when the person closes the
 /// dialog. `packfile_progress` reports how far it is and `packfile_cancel`
 /// stops it.
@@ -1927,6 +1929,7 @@ pub async fn packfile_export<R: Runtime>(
     include_photos: Option<bool>,
     include_type_pictures: Option<bool>,
     smaller_pictures: Option<bool>,
+    include_videos: Option<bool>,
 ) -> Result<Option<PackFileExported>, String> {
     desktop_only()?;
     listed(&library, &id)?;
@@ -1981,6 +1984,7 @@ pub async fn packfile_export<R: Runtime>(
             include_photos.unwrap_or(false),
             include_type_pictures.unwrap_or(false),
             smaller_pictures.unwrap_or(false),
+            include_videos.unwrap_or(false),
             &mut |done| turn.update(done),
             &|| turn.cancelled(),
         );

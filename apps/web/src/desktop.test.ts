@@ -131,6 +131,7 @@ describe('desktop bridge', () => {
           includePhotos: false,
           smallerPictures: false,
           includeTypePictures: false,
+          includeVideos: false,
         },
       ],
       [
@@ -143,6 +144,7 @@ describe('desktop bridge', () => {
           includePhotos: false,
           smallerPictures: false,
           includeTypePictures: false,
+          includeVideos: false,
         },
       ],
       [
@@ -155,6 +157,7 @@ describe('desktop bridge', () => {
           includePhotos: false,
           smallerPictures: true,
           includeTypePictures: false,
+          includeVideos: false,
         },
       ],
       [
@@ -167,6 +170,7 @@ describe('desktop bridge', () => {
           includePhotos: false,
           smallerPictures: false,
           includeTypePictures: true,
+          includeVideos: false,
         },
       ],
     ]);

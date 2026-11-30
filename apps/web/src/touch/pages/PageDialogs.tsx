@@ -22,6 +22,7 @@ import {
 } from '../../state/ownPictures';
 import type { LoadedGame } from '../../state/store';
 import { GuideFinder, LocationFinder } from '../editor/StepPanel';
+import { VideoLinkDialog } from './VideoLinkDialog';
 import {
   addDraftPicture,
   answerLeave,
@@ -141,6 +142,16 @@ export function ToolDialogs({
       );
     case 'web-link':
       return <WebLinkDialog onClose={onClose} />;
+    case 'video-link':
+      return (
+        <VideoLinkDialog
+          game={game}
+          onClose={onClose}
+          onLink={(link, text) => {
+            linkSelection(link, text);
+          }}
+        />
+      );
     case 'picture':
       return <PictureDialog game={game} onClose={onClose} replace={null} />;
     case null:

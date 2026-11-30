@@ -510,6 +510,7 @@ pub(crate) fn write_made_with(
         // So are the map's icons: the folder becomes this file.
         type_pictures: true,
         smaller_pictures: false,
+        videos: false,
         group: crate::gamegroups::carried(&maps, id).ok().flatten(),
     };
     let path = target.path().to_path_buf();

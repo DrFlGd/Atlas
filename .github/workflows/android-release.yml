@@ -192,6 +192,12 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.38.0
+
+          - **Video guides** play on the phone too, with their chapters, and links to a moment of a video work from pages and location cards. Exports leave videos out unless you tick **Include videos**.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.37.2
 
           - Nothing new on Android in this version: it keeps step with Atlas for Windows and the Atlas Importer.

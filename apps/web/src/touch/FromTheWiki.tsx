@@ -54,7 +54,8 @@ export function FromTheWiki({ game, locationId }: { game: LoadedGame; locationId
       opener.current?.focus();
     }
   });
-  const pages = pagesAt(game, locationId);
+  // A page of a video guide is on the card as a moment of its video (see `VideoMoments.tsx`).
+  const pages = pagesAt(game, locationId).filter((page) => !page.guide.video);
   const location = game.pack.locations.get(locationId);
   const searchable = location !== undefined && hasWikiPages(game);
   const first = pages[0];

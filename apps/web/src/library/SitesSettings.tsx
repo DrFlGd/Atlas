@@ -402,6 +402,13 @@ function SiteTrialCard({ trying, entry }: { trying: SiteTrying; entry: SiteEntry
           {trying.error}
         </p>
       ) : null}
+      {trying.words && trying.words.length > 0 ? (
+        <ul className="sites-trial-facts" data-testid="site-trial-facts">
+          {trying.words.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      ) : null}
       {result && lines.length > 0 ? (
         <ul className="sites-trial-facts" data-testid="site-trial-facts">
           {lines.map((line) => (

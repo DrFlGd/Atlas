@@ -136,6 +136,35 @@ export function linkPageAt(
 }
 
 /**
+ * Links a page of a video guide to one location at a moment of its video
+ * (a time in seconds, or a chapter by its name), or from its start with
+ * none: the location's card then offers to watch it from there. A link of
+ * the page to the same location at another moment stays. Why it could
+ * not be linked, in words; null when it was.
+ */
+export function linkMomentAt(
+  guideId: string,
+  locationId: string,
+  moment: { at: number } | { chapter: string } | null,
+): string | null {
+  if (!canChangeGuideLinks()) {
+    return (
+      useGuideLinks.getState().readOnly ??
+      'Your links between pages and the map cannot be changed now. Try again in a moment.'
+    );
+  }
+  const target: LinkTarget = { to: 'location', id: locationId, ...(moment ?? {}) };
+  const choice = choiceOf(guideId);
+  const before = choice?.state === 'linked' ? choice.targets : [];
+  if (before.some((t) => sameLinkTarget(t, target))) return null;
+  if (before.length >= MAX_LINK_TARGETS) {
+    return `That video is linked to ${MAX_LINK_TARGETS} things on the map already, the most there can be. Take one of its moments off first.`;
+  }
+  linkPage(guideId, [...before, target]);
+  return null;
+}
+
+/**
  * Takes the link off that puts a page on a location's card (`via`, one of
  * the page's targets), and says so with a way to undo it.
  */

@@ -17,10 +17,10 @@ use super::{
     preview::make_previews,
     refusal,
     scene::{scene_export, MAPS_FILE, VERSION_WITH_SCENES},
-    shared_pictures_with, smaller, space, type_picture_ids, unavailable, AppInfo, Counts, DirCache,
-    Entry, EntryData, Header, ImagesFacts, LayerFacts, Mine, PackSource, Progress, Stop,
-    CATEGORIES_FILE, FORMAT, HEADER_FILE, MINE_PICTURES_DIR, PICTURES_FILE, ROUTES_FILE,
-    VERSION_WITHOUT_MINE, VERSION_WITH_PREVIEWS, VERSION_WITH_ROUTES,
+    shared_pictures_with, shared_videos, smaller, space, type_picture_ids, unavailable, AppInfo,
+    Counts, DirCache, Entry, EntryData, Header, ImagesFacts, LayerFacts, Mine, PackSource,
+    Progress, Stop, CATEGORIES_FILE, FORMAT, HEADER_FILE, MINE_PICTURES_DIR, PICTURES_FILE,
+    ROUTES_FILE, VERSION_WITHOUT_MINE, VERSION_WITH_PREVIEWS, VERSION_WITH_ROUTES,
 };
 use crate::{
     library::PackLock,
@@ -248,12 +248,24 @@ pub fn write_part(
         })
         .collect();
     let with_previews = !entries.is_empty();
+    // The videos: listed, with their files only when the person asked.
+    let videos = shared_videos(&source.root, source.videos)?;
+    let with_videos = videos.is_some();
     let pack_entries = pack_file_entries(&source.root)?;
     let with_routes = pack_entries.iter().any(|entry| entry.name == ROUTES_FILE);
     for entry in pack_entries {
         if entry.name == PICTURES_FILE {
             if let Some(pictures) = &pictures {
                 let list = pictures.list_bytes();
+                entries.push(Entry {
+                    name: entry.name,
+                    size: list.len() as u64,
+                    data: EntryData::Bytes(list),
+                });
+            }
+        } else if entry.name == atlas_pack::VIDEOS_FILE {
+            if let Some(videos) = &videos {
+                let list = videos.list_bytes();
                 entries.push(Entry {
                     name: entry.name,
                     size: list.len() as u64,
@@ -314,6 +326,7 @@ pub fn write_part(
     let with_scenes = !scenes.maps.is_empty();
     entries.extend(scenes.files);
     entries.extend(pictures.map(|pictures| pictures.files).unwrap_or_default());
+    entries.extend(videos.map(|videos| videos.files).unwrap_or_default());
     for (name, _, text) in mine.files() {
         entries.push(Entry {
             name: name.to_owned(),
@@ -338,7 +351,9 @@ pub fn write_part(
         format: FORMAT.to_owned(),
         // The lowest version that holds what the file carries, so an older
         // app reads every file it can.
-        version: if with_scenes {
+        version: if with_videos {
+            carried.max(atlas_pack::VERSION_WITH_VIDEOS)
+        } else if with_scenes {
             carried.max(VERSION_WITH_SCENES)
         } else if with_routes || with_type_pictures {
             carried.max(VERSION_WITH_ROUTES)
@@ -499,7 +514,11 @@ fn write_file(
                 let mut file = File::open(path).map_err(|error| {
                     Stop::Failed(format!("Could not read {}: {error}", path.display()))
                 })?;
-                writer.add(&entry.name, json, &mut file)
+                if json {
+                    writer.add(&entry.name, json, &mut file)
+                } else {
+                    writer.add_stored(&entry.name, entry.size, &mut file)
+                }
             }
         }
         .map_err(|error| failed(&error))?;
@@ -528,6 +547,8 @@ pub struct PackWriter<W: Write + Seek> {
     zip: ZipWriter<W>,
     json: SimpleFileOptions,
     stored: SimpleFileOptions,
+    /// For an entry of 4 GB or more (a long video's file).
+    large: SimpleFileOptions,
 }
 
 impl<W: Write + Seek> PackWriter<W> {
@@ -541,7 +562,23 @@ impl<W: Write + Seek> PackWriter<W> {
             // A single image is never near 4 GB; `large_file` would only
             // add a ZIP64 field to every entry.
             stored: base.compression_method(CompressionMethod::Stored),
+            large: base
+                .compression_method(CompressionMethod::Stored)
+                .large_file(true),
         }
+    }
+
+    /// Adds one stored entry of `size` bytes, with a ZIP64 field when it
+    /// needs one (4 GB or more), copying it from `data`.
+    pub fn add_stored(&mut self, name: &str, size: u64, data: &mut dyn Read) -> io::Result<()> {
+        if size < u64::from(u32::MAX) {
+            return self.add(name, false, data);
+        }
+        self.zip
+            .start_file(name, self.large)
+            .map_err(io::Error::other)?;
+        io::copy(data, &mut self.zip)?;
+        Ok(())
     }
 
     /// Adds one entry, copying it from `data`.

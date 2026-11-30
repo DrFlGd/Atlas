@@ -22,7 +22,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use atlas_pack::MAX_GUIDEBOOK_TEXT_BYTES;
+use atlas_pack::{
+    is_video_file_name, MAX_GUIDEBOOK_TEXT_BYTES, MAX_SUBTITLE_BYTES, MAX_VIDEO_BYTES,
+    VERSION_WITH_VIDEOS, VIDEOS_FILE,
+};
 use serde_json::Value;
 use zip::ZipArchive;
 
@@ -220,7 +223,8 @@ pub(crate) fn import_with_record(
         | Kind::Picture
         | Kind::Scene
         | Kind::Guidebook
-        | Kind::GuidebookText => 0,
+        | Kind::GuidebookText
+        | Kind::Video => 0,
         Kind::Status(_) => 1,
         Kind::PackFile | Kind::Mine(_) | Kind::MinePicture | Kind::Preview => 2,
     };
@@ -454,6 +458,9 @@ pub(crate) enum Kind {
     GuidebookText,
     /// A model file of a 3D map that `maps.json` names (`scene/…`).
     Scene,
+    /// A video's file or its subtitles, as `videos.json` names them
+    /// (`videos/…`, version 12).
+    Video,
 }
 
 struct Checked {
@@ -545,6 +552,9 @@ pub(crate) struct Rules {
     /// gives it (a guidebook's file). The issues of a magazine are held
     /// alike: each issue's file with its size, its text and its cover.
     guidebooks: HashMap<String, Option<u64>>,
+    /// The files of the videos `videos.json` names, and their subtitles,
+    /// the only ones it may hold, and only from the version that has them.
+    videos: HashSet<String>,
     /// The manifest says the game was made in the app (`madeInApp`).
     pub(crate) made_in_app: bool,
 }
@@ -609,6 +619,18 @@ impl Rules {
         } else {
             HashSet::new()
         };
+        // The files of its videos, the only ones it may hold, and only from
+        // the version that has them.
+        let videos = if header.version >= VERSION_WITH_VIDEOS && entries.has(VIDEOS_FILE) {
+            let text = text_of(entries, VIDEOS_FILE)?;
+            named_video_files(&text).ok_or_else(|| {
+                refuse(format!(
+                    "The {VIDEOS_FILE} in this pack file is not a list."
+                ))
+            })?
+        } else {
+            HashSet::new()
+        };
         // The small pictures of the maps the header lists, the only ones it
         // may hold, and only from the version that has them.
         let previews: HashSet<String> = if header.version >= VERSION_WITH_PREVIEWS {
@@ -656,9 +678,37 @@ impl Rules {
             scenes,
             previews,
             guidebooks,
+            videos,
             made_in_app,
         })
     }
+}
+
+/// The files `videos.json` names: each video's `file` and its subtitles'
+/// `file`s that are names of such files; none when it is not a list.
+pub(crate) fn named_video_files(text: &str) -> Option<HashSet<String>> {
+    let list: Vec<Value> = serde_json::from_str(text).ok()?;
+    let mut files = HashSet::new();
+    for video in &list {
+        if let Some(file) = video.get("file").and_then(Value::as_str) {
+            if is_video_file_name(file) && file.ends_with(".mp4") {
+                files.insert(file.to_owned());
+            }
+        }
+        for subtitle in video
+            .get("subtitles")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(file) = subtitle.get("file").and_then(Value::as_str) {
+                if is_video_file_name(file) && file.ends_with(".vtt") {
+                    files.insert(file.to_owned());
+                }
+            }
+        }
+    }
+    Some(files)
 }
 
 /// One entry of a pack file, as its archive's list of contents says.
@@ -771,6 +821,23 @@ pub(crate) fn check_entry(
             {
                 return Err(too_large());
             }
+        }
+        Kind::Video => {
+            // Stored, so a player reads any part of it.
+            if entry.compression != zip::CompressionMethod::Stored {
+                return Err(refuse(format!(
+                    "{shown} in this pack file is packed in a way Atlas does not read."
+                )));
+            }
+            let limit = if name.ends_with(".vtt") {
+                MAX_SUBTITLE_BYTES
+            } else {
+                MAX_VIDEO_BYTES
+            };
+            if size > limit {
+                return Err(too_large());
+            }
+            tally.bytes = tally.bytes.saturating_add(size);
         }
         Kind::Guidebook | Kind::GuidebookText => {
             // Stored, so a reader reads any part of it; a guidebook of the
@@ -909,7 +976,8 @@ fn check_entries<R: Read + io::Seek>(
             | Kind::Picture
             | Kind::Scene
             | Kind::Guidebook
-            | Kind::GuidebookText => {}
+            | Kind::GuidebookText
+            | Kind::Video => {}
         }
         let json = match kind {
             Kind::PackFile | Kind::Status(_) => {
@@ -966,6 +1034,7 @@ fn classify(name: &str, rules: &Rules) -> Option<Kind> {
         scenes,
         previews,
         guidebooks,
+        videos,
         ..
     } = rules;
     // A plain relative path: no `..`, nothing absolute, no drive letter, no
@@ -993,6 +1062,9 @@ fn classify(name: &str, rules: &Rules) -> Option<Kind> {
     }
     if scenes.contains(name) {
         return Some(Kind::Scene);
+    }
+    if videos.contains(name) {
+        return Some(Kind::Video);
     }
     if let Some(size) = guidebooks.get(name) {
         return Some(if size.is_some() {

@@ -48,6 +48,23 @@ function namesPhotos(raw: unknown): boolean {
   );
 }
 
+/**
+ * Whether a raw list of guides names a video: a page of a video guide
+ * (`video`), or a page that shows or links to one (`:video:` in its text).
+ */
+function namesVideos(raw: unknown): boolean {
+  return (
+    Array.isArray(raw) &&
+    raw.some((record: unknown) => {
+      const guide = record as { video?: unknown; body?: unknown } | null;
+      return (
+        typeof guide?.video === 'string' ||
+        (typeof guide?.body === 'string' && guide.body.includes(':video:'))
+      );
+    })
+  );
+}
+
 /** Whether a raw list of types names a picture of its own. */
 function namesPictures(raw: unknown): boolean {
   return (
@@ -135,8 +152,9 @@ export async function loadPack(
     return readJson(spec.file, spec.required && !mapFiles.includes(name));
   };
   // The contents belong to the guides, and the pictures to the guides and
-  // to the photos of locations and entries: a pack without them is not
-  // asked for those files, so older packs cause no extra requests.
+  // to the photos of locations and entries, and the videos to the pages
+  // that show them: a pack without them is not asked for those files, so
+  // older packs cause no extra requests.
   const guides = read('guides');
   const locations = read('locations');
   const items = read('checklistItems');
@@ -149,6 +167,8 @@ export async function loadPack(
       if (name === 'checklistItems') return items;
       if (name === 'categories') return types;
       if (name === 'sections') return hasGuides.then((yes) => (yes ? read(name) : undefined));
+      if (name === 'videos')
+        return guides.then((raw) => (namesVideos(raw) ? read(name) : undefined));
       if (name === 'pictures') {
         return Promise.all([hasGuides, locations, items, types]).then(([yes, l, i, t]) =>
           yes || namesPhotos(l) || namesPhotos(i) || namesPictures(t) ? read(name) : undefined,

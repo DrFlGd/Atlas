@@ -40,6 +40,22 @@ export type LicenceDefault = 'ask' | 'none';
 export type LookDefault = 'press' | 'every';
 /** What is added from a source: the person ticks, or everything listed. */
 export type TakeDefault = 'tick' | 'all';
+/** The quality videos are kept at, by the height of the picture, or the best there is. */
+export type VideoQuality = '360' | '480' | '720' | '1080' | '1440' | '2160' | 'best';
+/** The largest a video may be, in megabytes, or no limit. */
+export type VideoSize = 'none' | '500' | '1000' | '2000' | '4000' | '8000';
+/** The fastest a video downloads, in kilobytes a second, or as fast as the site's file allows. */
+export type VideoRate = 'none' | '1000' | '2500' | '5000' | '10000';
+
+export const VIDEO_QUALITIES: readonly VideoQuality[] = [
+  '360',
+  '480',
+  '720',
+  '1080',
+  '1440',
+  '2160',
+  'best',
+];
 
 export interface AddingDefaults {
   /** 1. How a site's pages are read. */
@@ -62,6 +78,12 @@ export interface AddingDefaults {
   look: LookDefault;
   /** 9. What is added from a source. */
   take: TakeDefault;
+  /** 10. The quality videos are kept at; each import can choose another. */
+  videoQuality: VideoQuality;
+  /** 11. The largest a video may be: none by default. A site's rules file may set a smaller one. */
+  videoSize: VideoSize;
+  /** 12. The fastest a video downloads. A site's rules file may set a slower one. */
+  videoRate: VideoRate;
 }
 
 export const DEFAULT_ADDING: Readonly<AddingDefaults> = Object.freeze({
@@ -75,6 +97,9 @@ export const DEFAULT_ADDING: Readonly<AddingDefaults> = Object.freeze({
   oneTitle: true,
   look: 'press',
   take: 'tick',
+  videoQuality: '720',
+  videoSize: 'none',
+  videoRate: 'none',
 });
 
 const isWayDefault = (value: unknown): value is WayDefault =>
@@ -97,6 +122,16 @@ function partOf(key: keyof AddingDefaults, value: unknown): unknown {
       return value === 'press' || value === 'every' ? value : undefined;
     case 'take':
       return value === 'tick' || value === 'all' ? value : undefined;
+    case 'videoQuality':
+      return (VIDEO_QUALITIES as readonly unknown[]).includes(value) ? value : undefined;
+    case 'videoSize':
+      return typeof value === 'string' && Object.hasOwn(VIDEO_SIZE_LABELS, value)
+        ? value
+        : undefined;
+    case 'videoRate':
+      return typeof value === 'string' && Object.hasOwn(VIDEO_RATE_LABELS, value)
+        ? value
+        : undefined;
     case 'askFirst':
     case 'downloadImages':
     case 'measure':
@@ -184,6 +219,37 @@ export const LICENCE_DEFAULT_LABELS: Record<LicenceDefault, string> = {
   none: 'Record none and keep it for my own use',
 };
 
+export const VIDEO_QUALITY_LABELS: Record<VideoQuality, string> = {
+  '360': '360p',
+  '480': '480p',
+  '720': '720p',
+  '1080': '1080p',
+  '1440': '1440p',
+  '2160': '2160p (4K)',
+  best: 'Best there is',
+};
+
+export const VIDEO_SIZE_LABELS: Record<VideoSize, string> = {
+  none: 'No limit',
+  '500': '500 MB',
+  '1000': '1 GB',
+  '2000': '2 GB',
+  '4000': '4 GB',
+  '8000': '8 GB',
+};
+
+export const VIDEO_RATE_LABELS: Record<VideoRate, string> = {
+  none: 'As fast as its site file allows',
+  '1000': '1 MB a second',
+  '2500': '2.5 MB a second',
+  '5000': '5 MB a second',
+  '10000': '10 MB a second',
+};
+
+/** The height a quality asks for; null for the best there is. */
+export const qualityHeight = (quality: VideoQuality): number | null =>
+  quality === 'best' ? null : Number(quality);
+
 export const LOOK_DEFAULT_LABELS: Record<LookDefault, string> = {
   press: 'Ask a site only when I press its button',
   every: 'Ask every site as I look',
@@ -212,6 +278,12 @@ export const DEFAULT_SENTENCES: Record<keyof AddingDefaults, string> = {
     'When this is ticked, the maps, wikis and guides you add for one game are shown under one title when their names are the same.',
   look: 'When you look for a game by its name, whether this app asks each site only when you press its button, or every site one after another.',
   take: 'Whether you tick the maps and pages of a game’s page or a wiki before they are added, or everything it lists is added.',
+  videoQuality:
+    'The quality a video guide’s videos are kept at. You can choose another each time you add videos; a site’s file may keep a lower one.',
+  videoSize:
+    'The largest a video may be. A larger one is not kept: its page shows a tile that opens it on the web. A site’s file may set a smaller limit.',
+  videoRate:
+    'The fastest a video downloads. A site’s file may set a slower pace, which then counts.',
 };
 
 /**
@@ -240,6 +312,15 @@ export function defaultsInWords(used: AddingDefaults, options: { downloads: bool
   if (!used.oneTitle) words.push('sources of one game kept apart');
   if (used.look === 'every') words.push('every site asked as you look');
   if (used.take === 'all') words.push('everything listed is added');
+  if (options.downloads && used.videoQuality !== DEFAULT_ADDING.videoQuality) {
+    words.push(`videos at ${VIDEO_QUALITY_LABELS[used.videoQuality]}`);
+  }
+  if (options.downloads && used.videoSize !== 'none') {
+    words.push(`videos up to ${VIDEO_SIZE_LABELS[used.videoSize]}`);
+  }
+  if (options.downloads && used.videoRate !== 'none') {
+    words.push(`videos at most ${VIDEO_RATE_LABELS[used.videoRate]}`);
+  }
   return words;
 }
 

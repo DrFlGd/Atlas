@@ -62,6 +62,8 @@ import { BrowseKeep, CHOOSE_HOW, ChooseHowOffer, HowStep, LicenceQuestion } from
 import { Advanced } from './Advanced';
 import { ThisTimeChoices, UsedDefaults } from './AddingChoices';
 import { FindResults, FoundAddingBar } from './FindResults';
+import { VideoFlow } from './VideoFlow';
+import { useVideoImport, videosGoing } from '../state/videoImport';
 import { loadAddingDefaults, useAdding } from '../state/addingDefaults';
 import { findByName, isNameTyped } from '../state/findSources';
 import { useFoundAdding } from '../state/foundAdding';
@@ -100,7 +102,9 @@ export function AddBox() {
     (phase.kind === 'games' && phase.step === 'going') ||
     (phase.kind === 'browse' && !phase.ended) ||
     ((phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running');
-  const adding = useFoundAdding((s) => s.going);
+  const foundGoing = useFoundAdding((s) => s.going);
+  const videos = useVideoImport(videosGoing);
+  const adding = foundGoing || videos;
   useEffect(() => {
     if (focus > 0) input.current?.focus();
   }, [focus]);
@@ -166,7 +170,7 @@ export function AddBox() {
       <p className="library-hint" id={hintId}>
         {name
           ? 'Find looks for this game’s maps, wikis and guides on the sites this app reads. Nothing is read from a site until you press its button.'
-          : 'Type a game’s name to find its maps, wikis and guides, or paste the address of a map page, a game’s page or a wiki’s start page.'}
+          : 'Type a game’s name to find its maps, wikis and guides, or paste the address of a map page, a game’s page, a wiki’s start page, or a video or a list of videos for a video guide.'}
       </p>
       <UsedDefaults part="add" />
       {__ATLAS_DOWNLOADS__ ? <GameFilesButton /> : null}
@@ -233,6 +237,7 @@ export function AddFlow() {
         <GameFilesFlow />
         {phase.kind === 'idle' && !gameFiles ? <AddHelp /> : null}
         {phase.kind === 'find' ? <FindResults /> : null}
+        {phase.kind === 'videos' ? <VideoFlow /> : null}
         {phase.kind === 'how' ? <HowStep phase={phase} /> : null}
         {phase.kind === 'browse' ? <BrowseKeep phase={phase} /> : null}
         {phase.kind === 'failed' ? <Failure message={phase.message} how={phase.how} /> : null}

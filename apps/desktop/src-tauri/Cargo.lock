@@ -215,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-desktop"
-version = "0.37.3"
+version = "0.38.0"
 dependencies = [
  "atlas-pack",
  "atlas-scene",
@@ -234,6 +234,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "snap",
  "tauri",
  "tauri-build",

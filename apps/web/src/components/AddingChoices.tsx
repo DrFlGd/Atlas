@@ -10,6 +10,9 @@ import {
   LOOK_DEFAULT_LABELS,
   PICTURES_DEFAULT_LABELS,
   TAKE_DEFAULT_LABELS,
+  VIDEO_QUALITY_LABELS,
+  VIDEO_RATE_LABELS,
+  VIDEO_SIZE_LABELS,
   WAY_DEFAULT_LABELS,
   clearThisTime,
   setAdvancedOpen,
@@ -306,6 +309,54 @@ export function AddingForm({
           {say('take')}
         </div>
       ) : null}
+      {__ATLAS_DOWNLOADS__ && shows('videoQuality') ? (
+        <div className="adding-setting">
+          <div className="settings-grid">
+            <Choice
+              label="Video quality"
+              value={values.videoQuality}
+              labels={VIDEO_QUALITY_LABELS}
+              testId={`${testPrefix}-videoQuality`}
+              onChange={(value) => {
+                change('videoQuality', value);
+              }}
+            />
+          </div>
+          {say('videoQuality')}
+        </div>
+      ) : null}
+      {__ATLAS_DOWNLOADS__ && shows('videoSize') ? (
+        <div className="adding-setting">
+          <div className="settings-grid">
+            <Choice
+              label="Largest video kept"
+              value={values.videoSize}
+              labels={VIDEO_SIZE_LABELS}
+              testId={`${testPrefix}-videoSize`}
+              onChange={(value) => {
+                change('videoSize', value);
+              }}
+            />
+          </div>
+          {say('videoSize')}
+        </div>
+      ) : null}
+      {__ATLAS_DOWNLOADS__ && shows('videoRate') ? (
+        <div className="adding-setting">
+          <div className="settings-grid">
+            <Choice
+              label="Video download speed"
+              value={values.videoRate}
+              labels={VIDEO_RATE_LABELS}
+              testId={`${testPrefix}-videoRate`}
+              onChange={(value) => {
+                change('videoRate', value);
+              }}
+            />
+          </div>
+          {say('videoRate')}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -332,6 +383,8 @@ export function ThisTimeChoices() {
           'oneTitle',
           'look',
           'take',
+          'videoSize',
+          'videoRate',
         ]}
         change={(key, value) => {
           setThisTime(key, value);

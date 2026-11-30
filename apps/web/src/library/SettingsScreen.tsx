@@ -10,6 +10,7 @@ import { AddingSettings, FindingSites } from './AddingSettings';
 import { SteamLaunchSettings } from './SteamLaunchSettings';
 import { SteamShortcutSettings } from './SteamShortcutSettings';
 import { UpdateSettings } from './UpdateSettings';
+import { VideoToolsSettings } from '../components/VideoTools';
 import { ActivityLogSetting, DownloadSpeed, Locations, MapsFolder } from './StorageSettings';
 
 /**
@@ -54,6 +55,7 @@ export function SettingsScreen({ general }: { general: boolean }) {
         <DownloadSpeed />
         {__ATLAS_DOWNLOADS__ ? <AddingSettings /> : null}
         {__ATLAS_DOWNLOADS__ ? <SitesSettings /> : null}
+        {__ATLAS_DOWNLOADS__ ? <VideoToolsSettings /> : null}
         {__ATLAS_DOWNLOADS__ ? <FindingSites standalone /> : null}
         {__ATLAS_DOWNLOADS__ ? <KeptPacks /> : null}
         <UpdateSettings />
