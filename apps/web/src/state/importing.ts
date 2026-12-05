@@ -606,11 +606,12 @@ async function readPage(
   /** For a page read in the window: run once its data is read, while the window shows it. */
   afterRead?: () => Promise<void>,
   window?: { pages: PageWindows; bridge: ImportWindowBridge },
+  pace?: FetchPace,
 ): Promise<PageRead> {
   // A site read only as the person browses it: nothing is opened or fetched by itself.
   if (way === 'browse') return { state: 'failed', message: BROWSE_ONLY };
   const fetcher = fetcherFor(importer, reading, url, way);
-  if (fetcher) return fetchPage(shell, url, fetcher, importer, id, reading);
+  if (fetcher) return fetchPage(shell, url, fetcher, importer, id, reading, pace);
   const { pageReader, waitSeconds } = readerFor(importer, reading, url);
   return (window?.pages ?? pageWindows).read(
     window?.bridge ?? shell.importWindow,
@@ -685,6 +686,7 @@ function withWindowHint(message: string, site: SiteReading | undefined): string 
 }
 
 /** When the app last asked a site for a page. */
+type FetchPace = { lastFetchAt: number };
 let lastFetchAt = 0;
 let rateStopped: { session: number; message: string } | null = null;
 const crawlTurns = new Map<string, Promise<void>>();
@@ -745,8 +747,9 @@ async function fetchAsApp<T = ShellFetchedPage>(
   ask: (address: string) => Promise<T> = (at) => shell.tiles.fetchPage(at) as unknown as Promise<T>,
   /** A longer pause than the app's own, as the site's rules file sets it. */
   pauseMs = 0,
+  pace?: FetchPace,
 ): Promise<T | null> {
-  const wait = Math.max(0, lastFetchAt + pauseMs - Date.now());
+  const wait = Math.max(0, (pace?.lastFetchAt ?? lastFetchAt) + pauseMs - Date.now());
   if (wait > 0) await sleep(wait);
   if (id !== session || rateStopped?.session === id) return null;
   try {
@@ -765,6 +768,7 @@ async function fetchAsApp<T = ShellFetchedPage>(
     return answer;
   } finally {
     lastFetchAt = Date.now();
+    if (pace) pace.lastFetchAt = lastFetchAt;
   }
 }
 
@@ -820,6 +824,7 @@ async function askAsApp<T = ShellFetchedPage>(
   limits: SiteLimits,
   /** How the address is asked for, and the site's own pause (see {@link fetchAsApp}). */
   how?: { ask: (address: string) => Promise<T>; pauseMs: number },
+  pace?: FetchPace,
 ): Promise<AppAsk<T>> {
   if (keptOff(limits, address)) return { kind: 'kept-off' };
   const robots = await robotsFor(shell, new URL(address).origin, id);
@@ -829,9 +834,10 @@ async function askAsApp<T = ShellFetchedPage>(
   if (verdict === 'kept-off') return { kind: 'kept-off' };
   if (verdict === 'robots') return { kind: 'robots' };
   const pauseMs = Math.max(how?.pauseMs ?? limits.pauseMs ?? 1000, (robots.crawlDelay ?? 0) * 1000);
+  const pacing = (robots.crawlDelay ?? 0) > 0 ? undefined : pace;
   const ask = () => how
-    ? fetchAsApp(shell, address, id, how.ask, pauseMs)
-    : fetchAsApp(shell, address, id, undefined, pauseMs) as Promise<T | null>;
+    ? fetchAsApp(shell, address, id, how.ask, pauseMs, pacing)
+    : fetchAsApp(shell, address, id, undefined, pauseMs, pacing) as Promise<T | null>;
   // A positive Crawl-delay applies across all workers of the origin, not just one.
   const origin = new URL(address).origin;
   let answer: T | null;
@@ -1115,6 +1121,7 @@ async function fetchPage(
   importer: AtlasImporter,
   id: number,
   reading: Reading,
+  pace?: FetchPace,
 ): Promise<PageRead> {
   if (keptOff(limitsOf(importer, url), url)) {
     return { state: 'failed', message: keptOffMessage(url) };
@@ -1135,7 +1142,7 @@ async function fetchPage(
         continue;
       }
       const limits = limitsOf(importer, address);
-      const asked = await askAsApp(shell, address, id, limits);
+      const asked = await askAsApp(shell, address, id, limits, undefined, pace);
       if (asked.kind === 'cancelled') return { state: 'cancelled' };
       if (asked.kind === 'kept-off') return { state: 'failed', message: keptOffMessage(address) };
       if (asked.kind === 'refused') {
@@ -1951,6 +1958,7 @@ async function runPages(
     return { key: `${page.importer.id}:${info.key}:${way}`, count: way === 'browse' ? 1 : info.concurrency ?? 1 };
   };
   const workerWindows = new Map<number, { pages: PageWindows; bridge: ImportWindowBridge }>();
+  const workerPaces = new Map<number, FetchPace>();
   // Only the page reads overlap; licence prompts, conversion and saving remain ordered.
   let saveTail = Promise.resolve();
   const run = new ImportRun(
@@ -1965,6 +1973,7 @@ async function runPages(
         await Promise.all([...workerWindows.values()].map(({ pages, bridge }) => pages.close(bridge)));
         for (const { pages } of workerWindows.values()) pageWindows.releasedAt = Math.max(pageWindows.releasedAt, pages.releasedAt);
         workerWindows.clear();
+        workerPaces.clear();
       },
       async importPage(index, url, update, worker) {
         const { importer, listed } = pages[index]!;
@@ -1975,6 +1984,11 @@ async function runPages(
         if (worker !== undefined && !window && site?.way !== 'browse' && !fetcherFor(importer, 'map', url, site?.way)) {
           window = { pages: newPageWindows(), bridge: windowFor(shell, worker) };
           workerWindows.set(worker, window);
+        }
+        let pace = worker === undefined ? undefined : workerPaces.get(worker);
+        if (worker !== undefined && !pace) {
+          pace = { lastFetchAt: 0 };
+          workerPaces.set(worker, pace);
         }
         const styles = kept ? windowStyles(shell, importer, url, window?.bridge) : null;
         const read = await readPage(
@@ -1991,6 +2005,7 @@ async function runPages(
           site?.way,
           styles?.afterRead,
           window,
+          pace,
         );
         if (read.state !== 'ready') {
           if (read.state === 'cancelled') {

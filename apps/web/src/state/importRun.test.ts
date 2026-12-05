@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ImportRun,
   MAX_RUN_ADDRESSES,
@@ -194,6 +194,39 @@ function fakeRun(outcomes: PageOutcome[], hooks: { onPage?: (index: number) => v
 }
 
 describe('ImportRun', () => {
+  it('waits the configured pause independently after each worker reads a page', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(0);
+      const starts: [number, number][] = [];
+      const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      const run = new ImportRun(
+        [page(1), page(2), page(3), page(4)],
+        0,
+        {
+          async importPage(index): Promise<PageOutcome> {
+            starts.push([index, Date.now()]);
+            await wait(index === 0 ? 10 : 20);
+            return index === 0
+              ? { kind: 'failed', message: 'The site refused to serve this page (403).' }
+              : added(index + 1);
+          },
+          sleep: wait,
+          onChange: () => undefined,
+        },
+        250,
+        0,
+        2,
+      );
+      const final = run.run();
+      await vi.runAllTimersAsync();
+      expect(states(await final)).toEqual(['failed', 'added', 'added', 'added']);
+      expect(starts).toEqual([[0, 0], [1, 0], [2, 260], [3, 270]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('stops claiming pages on a rate limit but saves the other in-flight page', async () => {
     const opened: number[] = [];
     let finish: (outcome: PageOutcome) => void = () => undefined;
