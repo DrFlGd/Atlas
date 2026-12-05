@@ -638,7 +638,8 @@ function entriesOf(state: SitesState, importers: readonly AtlasImporter[]): Site
     readers.flatMap((importer) => inWords(siteRulesProblemsOf(importer, rules)));
 
   const legacyPause = (rules: SiteRules | null) =>
-    rules !== null && (isReaderDefaults(rules)
+    rules !== null &&
+    (isReaderDefaults(rules)
       ? rules.readerDefaults.reading?.pause !== undefined
       : isSiteFile(rules) && rules.parts.some((part) => part.reading?.pause !== undefined));
   const own = state.own.map((file): SiteEntry => {

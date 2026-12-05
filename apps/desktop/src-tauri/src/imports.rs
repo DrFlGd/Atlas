@@ -890,37 +890,38 @@ impl Imports {
             },
             start.host_str().unwrap_or_default()
         );
-        let builder = WebviewWindowBuilder::new(app, self.label.clone(), WebviewUrl::External(start))
-            .title(title)
-            .inner_size(1100.0, 760.0)
-            .center()
-            .focused(true)
-            .incognito(true)
-            .on_navigation(move |next| {
-                let allowed = same_site(&navigation_start, next);
-                if !allowed {
-                    crate::activity::warn(
-                        crate::activity::Area::Import,
-                        format!(
-                            "The import window stays on its site; not opening {}{}",
-                            next.origin().ascii_serialization(),
-                            next.path()
-                        ),
-                    );
-                }
-                allowed
-            })
-            .on_new_window(|_, _| NewWindowResponse::Deny)
-            .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }))
-            .on_page_load(move |_, payload| {
-                if let Some(session) = lock(&session).as_mut() {
-                    let started = matches!(payload.event(), PageLoadEvent::Started);
-                    session.loading = started;
-                    if let Some(visit) = session.kept.as_mut() {
-                        visit.page_load(started, payload.url(), Instant::now());
+        let builder =
+            WebviewWindowBuilder::new(app, self.label.clone(), WebviewUrl::External(start))
+                .title(title)
+                .inner_size(1100.0, 760.0)
+                .center()
+                .focused(true)
+                .incognito(true)
+                .on_navigation(move |next| {
+                    let allowed = same_site(&navigation_start, next);
+                    if !allowed {
+                        crate::activity::warn(
+                            crate::activity::Area::Import,
+                            format!(
+                                "The import window stays on its site; not opening {}{}",
+                                next.origin().ascii_serialization(),
+                                next.path()
+                            ),
+                        );
                     }
-                }
-            });
+                    allowed
+                })
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }))
+                .on_page_load(move |_, payload| {
+                    if let Some(session) = lock(&session).as_mut() {
+                        let started = matches!(payload.event(), PageLoadEvent::Started);
+                        session.loading = started;
+                        if let Some(visit) = session.kept.as_mut() {
+                            visit.page_load(started, payload.url(), Instant::now());
+                        }
+                    }
+                });
         // A page's map only loads the images in its view: as large as the
         // screen allows while it is measured.
         #[cfg(feature = "downloads")]

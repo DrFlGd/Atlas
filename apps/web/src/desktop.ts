@@ -2583,9 +2583,10 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           ...(importer ? { importerId: importer.id, waitSeconds: importer.waitSeconds } : {}),
           ...(slot !== undefined ? { slot } : {}),
         }),
-      poll: (slot) => slot === undefined ? call('import_poll') : call('import_poll', { slot }),
-      runOnce: (script, argument, slot) => call('import_run_once', { script, argument, ...(slot !== undefined ? { slot } : {}) }),
-      close: (slot) => slot === undefined ? call('import_close') : call('import_close', { slot }),
+      poll: (slot) => (slot === undefined ? call('import_poll') : call('import_poll', { slot })),
+      runOnce: (script, argument, slot) =>
+        call('import_run_once', { script, argument, ...(slot !== undefined ? { slot } : {}) }),
+      close: (slot) => (slot === undefined ? call('import_close') : call('import_close', { slot })),
       report: (report) => call('import_report', { report }),
     },
     activityLog: {

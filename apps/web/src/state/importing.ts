@@ -168,7 +168,6 @@ import {
   type KeptCatalogue,
   type RecordedPage,
 } from './gameChoice';
-import { RUN_PAUSE_MS } from './importRun';
 import { applyListing } from './library';
 import { gameKind, useGameFacts } from './gameFacts';
 import { offerSameTitle } from './gameGroups';
@@ -548,7 +547,7 @@ function windowFor(shell: NonNullable<typeof desktop>, slot: number): ImportWind
 }
 
 /** What is left of the pause after the page window last let go of a page (closed it, or read a kept window's page). */
-const pauseLeft = () => Math.max(0, pageWindows.releasedAt + RUN_PAUSE_MS - Date.now());
+const pauseLeft = (pauseMs: number) => Math.max(0, pageWindows.releasedAt + pauseMs - Date.now());
 
 const closeWindow = (shell: NonNullable<typeof desktop>) => pageWindows.close(shell.importWindow);
 
@@ -1944,16 +1943,13 @@ async function runPages(
   const inGo = new Set(pages.map((page) => pageKey(page.url)));
   const following = follow !== undefined && pages.every((page) => page.importer.fetch);
   const id = ++session;
-  const firstSite = sites[0];
-  const concurrency =
-    firstSite && firstSite.way !== 'browse' &&
-    pages.every((page, index) =>
-      sites[index]?.way === firstSite.way &&
-      sites[index]?.info.key === firstSite.info.key &&
-      page.importer.id === pages[0]?.importer.id
-    )
-      ? firstSite.info.concurrency ?? 1
-      : 1;
+  const concurrency = (index: number) => {
+    const page = pages[index]!;
+    const site = sites[index];
+    const info = site?.info ?? siteInfoOf(page.importer, page.url);
+    const way = site?.way ?? (fetcherFor(page.importer, 'map', page.url) ? 'fetch' : 'window');
+    return { key: `${page.importer.id}:${info.key}:${way}`, count: way === 'browse' ? 1 : info.concurrency ?? 1 };
+  };
   const workerWindows = new Map<number, { pages: PageWindows; bridge: ImportWindowBridge }>();
   // Only the page reads overlap; licence prompts, conversion and saving remain ordered.
   let saveTail = Promise.resolve();
@@ -1965,13 +1961,18 @@ async function runPages(
       onChange: (state) => {
         if (id === session) setPhase({ kind: 'run', run: state, shownPackId: null, update });
       },
+      async groupEnded() {
+        await Promise.all([...workerWindows.values()].map(({ pages, bridge }) => pages.close(bridge)));
+        for (const { pages } of workerWindows.values()) pageWindows.releasedAt = Math.max(pageWindows.releasedAt, pages.releasedAt);
+        workerWindows.clear();
+      },
       async importPage(index, url, update, worker) {
         const { importer, listed } = pages[index]!;
         const site = sites[index];
         currentImporter = importer.id;
         const kept = keptInWindow(importer, url, site?.way);
         let window = worker === undefined ? undefined : workerWindows.get(worker);
-        if (worker !== undefined && !window && site?.way === 'window') {
+        if (worker !== undefined && !window && site?.way !== 'browse' && !fetcherFor(importer, 'map', url, site?.way)) {
           window = { pages: newPageWindows(), bridge: windowFor(shell, worker) };
           workerWindows.set(worker, window);
         }
@@ -2102,7 +2103,7 @@ async function runPages(
       const info = sites[index]?.info;
       return info?.pauseMs ?? (info?.pause === undefined ? 1000 : info.pause * 1000);
     },
-    firstPauseMs,
+    Math.max(firstPauseMs, pages[0] ? pauseLeft(sitePauseMs(pages[0].importer, pages[0].url)) : 0),
     concurrency,
   );
   /** Adds the pages a page read links to, as `follow` says, within the go's limit. */
@@ -2231,7 +2232,15 @@ async function runPages(
   return final;
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const sleep = async (ms: number): Promise<void> => {
+  // Browsers cannot schedule a timer longer than a signed 32-bit integer.
+  // Split longer file values into timers rather than shortening the pause.
+  while (ms > 0) {
+    const part = Math.min(ms, 2_147_483_647);
+    await new Promise<void>((resolve) => setTimeout(resolve, part));
+    ms -= part;
+  }
+};
 
 /**
  * "Download a map's images as soon as it is added" (a default setting of
@@ -3576,8 +3585,8 @@ async function readListings(
         return { kind: 'listed', game: '', count: result.games.length, other: 0 };
       },
     },
-    RUN_PAUSE_MS,
-    pauseLeft(),
+    (index) => sitePauseMs(items[index]!.importer, items[index]!.url),
+    items[0] ? pauseLeft(sitePauseMs(items[0].importer, items[0].url)) : 0,
   );
   currentRun = run;
   const final = await run.run();
@@ -4093,7 +4102,7 @@ export function addGamePages(
       listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
     })),
     0,
-    { firstPauseMs: pauseLeft(), show: false },
+    { show: false },
   );
 }
 
@@ -4183,7 +4192,7 @@ export async function runJobPages(pages: readonly JobPage[]): Promise<RunState |
       };
     }),
     0,
-    { firstPauseMs: pauseLeft(), show: false },
+    { show: false },
   );
 }
 
@@ -4613,7 +4622,7 @@ export async function confirmChoice(): Promise<void> {
       listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
     })),
     0,
-    { update: phase.choice.mode === 'update', firstPauseMs: pauseLeft(), follow },
+    { update: phase.choice.mode === 'update', follow },
   );
   await requeueUnread(now, final);
 }
@@ -4766,7 +4775,7 @@ async function readChosen(
       listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
     })),
     0,
-    { firstPauseMs: pauseLeft(), follow: new Map([[importer.id, follow]]) },
+    { follow: new Map([[importer.id, follow]]) },
   );
   await requeueUnread(chosen, final);
 }

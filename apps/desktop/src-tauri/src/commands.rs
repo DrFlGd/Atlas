@@ -2784,7 +2784,10 @@ pub async fn import_open<R: Runtime>(
     } else {
         ""
     };
-    match imports.for_slot(slot).open(&app, &url, reader, measure, keep, browse) {
+    match imports
+        .for_slot(slot)
+        .open(&app, &url, reader, measure, keep, browse)
+    {
         Ok(()) => {
             activity::info(
                 Area::Import,
@@ -2984,7 +2987,10 @@ pub async fn import_run_once<R: Runtime>(
     slot: Option<u32>,
 ) -> Result<Option<String>, String> {
     desktop_only()?;
-    imports.for_slot(slot).run_once(&app, &script, &argument).await
+    imports
+        .for_slot(slot)
+        .run_once(&app, &script, &argument)
+        .await
 }
 
 #[tauri::command]

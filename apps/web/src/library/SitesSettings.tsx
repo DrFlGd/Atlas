@@ -212,7 +212,9 @@ function SiteRow({ entry }: { entry: SiteEntry }) {
           </span>
         ) : null}
         {entry.legacyPause ? (
-          <span className="small">This file uses the old pause field in seconds. Use pauseMs in milliseconds instead.</span>
+          <span className="small">
+            This file uses the old pause field in seconds. Use pauseMs in milliseconds instead.
+          </span>
         ) : null}
         {entry.widens.length > 0 ? (
           <div className="small" data-testid="site-widens">

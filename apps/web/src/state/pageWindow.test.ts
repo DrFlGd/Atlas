@@ -3,7 +3,6 @@ import type { PollResult } from '../desktop';
 import {
   ImportRun,
   RUN_PAUSE_MS,
-  WINDOW_PAGE_PAUSE_MS,
   type PageOutcome,
   type RunState,
 } from './importRun';
@@ -175,14 +174,15 @@ async function go(
         return { kind: 'failed', message: 'failed' };
       },
     },
-    // As `importing.ts` pauses: shorter before a page read in the window kept from the page before.
-    (index) =>
-      kept(urls[index]!) ? windows.pauseBefore(goId, 'example-wiki', urls[index]!) : RUN_PAUSE_MS,
+    // These fixture sites state their own pause, regardless of whether the window is kept.
+    (index) => (kept(urls[index]!) ? WIKI_PAUSE_MS : RUN_PAUSE_MS),
   );
   const final = await run.run();
   await windows.release(fake.shell, goId);
   return { final, reads, waiting, windows };
 }
+
+const WIKI_PAUSE_MS = 1000;
 
 const opened = (log: string[]) => log.filter((line) => / (open|navigate|close)/.test(line));
 
@@ -222,41 +222,34 @@ describe('a go of pages read in a window kept for it', () => {
   it('asks the page every half second, and keeps the whole pause of a second between a page read and the next move', async () => {
     const fake = fakeWindow();
     await go(fake, [page('Welcome'), page('Bells'), page('Gates')], () => true);
-    expect(WINDOW_PAGE_PAUSE_MS).toBe(1000);
+    expect(WIKI_PAUSE_MS).toBe(1000);
     expect(fake.sleeps).toEqual([
       KEPT_POLL_MS,
       KEPT_POLL_MS,
-      WINDOW_PAGE_PAUSE_MS,
+      WIKI_PAUSE_MS,
       KEPT_POLL_MS,
       KEPT_POLL_MS,
-      WINDOW_PAGE_PAUSE_MS,
+      WIKI_PAUSE_MS,
       KEPT_POLL_MS,
       KEPT_POLL_MS,
     ]);
     const at = (what: string) =>
       Number(fake.log.find((line) => line.endsWith(what))!.split(' ')[0]);
     expect(at(`navigate ${page('Bells')}`) - at(`read ${page('Welcome')}`)).toBe(
-      WINDOW_PAGE_PAUSE_MS,
+      WIKI_PAUSE_MS,
     );
     expect(at(`navigate ${page('Gates')}`) - at(`read ${page('Bells')}`)).toBe(
-      WINDOW_PAGE_PAUSE_MS,
+      WIKI_PAUSE_MS,
     );
   });
 
   it('keeps the pause of any run before a page that gets a window of its own', async () => {
-    const windows = new PageWindows({
-      sleep: () => Promise.resolve(),
-      now: () => 0,
-      report: () => undefined,
-    });
-    // No window is kept yet: the first page of a go, a page of another go, site or importer.
-    expect(windows.pauseBefore(1, 'example-wiki', page('Welcome'))).toBe(RUN_PAUSE_MS);
     const fake = fakeWindow();
     const urls = [page('Welcome'), 'https://maps.example.com/demo-maps/a/b', page('Bells')];
     await go(fake, urls, (url) => url.startsWith(WIKI));
-    // The map page after a kept page, and the wiki page after it (its window was closed), wait the run's pause.
-    expect(fake.sleeps.filter((ms) => ms === RUN_PAUSE_MS)).toHaveLength(2);
-    expect(fake.sleeps).not.toContain(WINDOW_PAGE_PAUSE_MS);
+    // Each previous page's own pause applies before the next page.
+    expect(fake.sleeps.filter((ms) => ms === RUN_PAUSE_MS)).toHaveLength(1);
+    expect(fake.sleeps.filter((ms) => ms === WIKI_PAUSE_MS)).toHaveLength(1);
   });
 
   it('never takes the page shown before for the page asked for', async () => {

@@ -39,17 +39,6 @@ export const MAX_RUN_ADDRESSES = 25;
  * on one site, before the window moves to the next page.
  */
 export const RUN_PAUSE_MS = 3000;
-/**
- * The pause between two pages of a go read in the window kept for it
- * (pages an importer names through `fetch.inWindow`): after one page has
- * been read and before the window moves to the next. It is the pace sites
- * that show their pages only to a person ask of archiving programs, about
- * two seconds a page with the page's own loading. It starts when a page
- * has been read, and the window moves only after it; it is never skipped.
- * Every other pause stays: {@link RUN_PAUSE_MS} for map pages and between
- * pages the app fetches itself, with the pause of its requests.
- */
-export const WINDOW_PAGE_PAUSE_MS = 1000;
 /** Pages in a row that end without their map data before the run stops. */
 export const NO_DATA_IN_A_ROW = 2;
 
@@ -452,6 +441,8 @@ export interface RunDriver {
   sleep(ms: number): Promise<void>;
   /** Called with every new state of the run. */
   onChange(run: RunState): void;
+  /** Close idle worker windows before switching to another site's pages. */
+  groupEnded?(): Promise<void>;
 }
 
 /**
@@ -474,7 +465,7 @@ export class ImportRun {
     /** A pause before the first page too, when a page closed just before the run. */
     private readonly firstPauseMs = 0,
     /** Number of workers for a session that may read pages concurrently. */
-    private readonly concurrency = 1,
+    private readonly concurrency: number | ((index: number) => { key: string; count: number }) = 1,
   ) {
     this.state = newRun(urls, leftOut);
   }
@@ -536,13 +527,16 @@ export class ImportRun {
       for (const wake of this.workerWakes) wake();
     };
     await wait(this.firstPauseMs);
-    const worker = async (_: unknown, workerIndex: number) => {
+    const pace = (index: number) => typeof this.concurrency === 'number'
+      ? { key: '', count: this.concurrency }
+      : this.concurrency(index);
+    const worker = (key: string) => async (_: unknown, workerIndex: number) => {
       let previous: number | null = null;
-      while (!stopped() && next < this.state.pages.length) {
+      while (!stopped() && next < this.state.pages.length && pace(next).key === key) {
         if (previous !== null) {
           await wait(typeof this.pauseMs === 'function' ? this.pauseMs(previous) : this.pauseMs);
         }
-        if (stopped() || next >= this.state.pages.length) break;
+        if (stopped() || next >= this.state.pages.length || pace(next).key !== key) break;
         const index = next++;
         const outcome = await this.driver.importPage(index, this.state.pages[index]!.url, (state) => {
           this.set(updatePage(this.state, index, state));
@@ -553,24 +547,31 @@ export class ImportRun {
         else if (outcome.kind === 'cancelled') stop('cancelled');
         else if (outcome.kind === 'no-data') {
           const pages = this.state.pages;
-          if (isNoData(pages[index - 1]) || isNoData(pages[index + 1])) stop('no-data');
+          if (next < pages.length && (isNoData(pages[index - 1]) || isNoData(pages[index + 1]))) stop('no-data');
         }
         previous = index;
       }
     };
-    await Promise.all(Array.from({ length: Math.min(this.concurrency, this.state.pages.length) }, worker));
+    while (!stopped() && next < this.state.pages.length) {
+      const { key, count } = pace(next);
+      await Promise.all(Array.from({ length: Math.min(count, this.state.pages.length - next) }, worker(key)));
+      await this.driver.groupEnded?.();
+      if (next < this.state.pages.length && !stopped()) {
+        await wait(typeof this.pauseMs === 'function' ? this.pauseMs(next - 1) : this.pauseMs);
+      }
+    }
     this.set(endRun(this.state, reason ?? (this.cancelled ? 'cancelled' : this.state.stopRequested && next < this.state.pages.length ? 'stop' : null)));
     return this.state;
   }
 
   async run(): Promise<RunState> {
-    if (this.concurrency > 1) return this.runWorkers();
+    if (typeof this.concurrency === 'function' || this.concurrency > 1) return this.runWorkers();
     for (let index = 0; index < this.state.pages.length; index++) {
       const pause =
         index === 0
           ? this.firstPauseMs
           : typeof this.pauseMs === 'function'
-            ? this.pauseMs(index)
+            ? this.pauseMs(index - 1)
             : this.pauseMs;
       if (index > 0 || pause > 0) {
         this.set({ ...this.state, pausing: true });
