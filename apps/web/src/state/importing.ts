@@ -686,13 +686,18 @@ function withWindowHint(message: string, site: SiteReading | undefined): string 
 }
 
 /** When the app last asked a site for a page. */
-type FetchPace = { lastFetchAt: number };
+interface FetchPace {
+  lastFetchAt: number;
+}
 let lastFetchAt = 0;
 let rateStopped: { session: number; message: string } | null = null;
 const crawlTurns = new Map<string, Promise<void>>();
 
 /** The robots.txt rules of each site, read once in a go (`session`), or in a session held. */
-const robotsOf = new Map<string, { session: number | symbol; rules: Promise<RobotsRules | { refusal: string } | null> }>();
+const robotsOf = new Map<
+  string,
+  { session: number | symbol; rules: Promise<RobotsRules | { refusal: string } | null> }
+>();
 
 /** Pages fetched for an address at one of their anchors, and what robots.txt rules are kept for. */
 const anchoredPages = new AnchoredPages();
@@ -754,11 +759,15 @@ async function fetchAsApp<T = ShellFetchedPage>(
   if (id !== session || rateStopped?.session === id) return null;
   try {
     const answer = await ask(address);
-    if (id === session && typeof answer === 'object' && answer !== null &&
-        'status' in answer && typeof answer.status === 'number') {
-      const retryAfter = 'retryAfter' in answer && typeof answer.retryAfter === 'string'
-        ? answer.retryAfter
-        : null;
+    if (
+      id === session &&
+      typeof answer === 'object' &&
+      answer !== null &&
+      'status' in answer &&
+      typeof answer.status === 'number'
+    ) {
+      const retryAfter =
+        'retryAfter' in answer && typeof answer.retryAfter === 'string' ? answer.retryAfter : null;
       const message = refusalOf(answer.status, retryAfter);
       if (message) {
         rateStopped = { session: id, message };
@@ -828,23 +837,29 @@ async function askAsApp<T = ShellFetchedPage>(
 ): Promise<AppAsk<T>> {
   if (keptOff(limits, address)) return { kind: 'kept-off' };
   const robots = await robotsFor(shell, new URL(address).origin, id);
-  if (!robots) return rateStopped?.session === id ? { kind: 'refused', refusal: rateStopped.message } : { kind: 'cancelled' };
+  if (!robots)
+    return rateStopped?.session === id
+      ? { kind: 'refused', refusal: rateStopped.message }
+      : { kind: 'cancelled' };
   if ('refusal' in robots) return { kind: 'refused', refusal: robots.refusal };
   const verdict = fetchVerdict(robots, limits, address).verdict;
   if (verdict === 'kept-off') return { kind: 'kept-off' };
   if (verdict === 'robots') return { kind: 'robots' };
   const pauseMs = Math.max(how?.pauseMs ?? limits.pauseMs ?? 1000, (robots.crawlDelay ?? 0) * 1000);
   const pacing = (robots.crawlDelay ?? 0) > 0 ? undefined : pace;
-  const ask = () => how
-    ? fetchAsApp(shell, address, id, how.ask, pauseMs, pacing)
-    : fetchAsApp(shell, address, id, undefined, pauseMs, pacing) as Promise<T | null>;
+  const ask = () =>
+    how
+      ? fetchAsApp(shell, address, id, how.ask, pauseMs, pacing)
+      : fetchAsApp<T>(shell, address, id, undefined, pauseMs, pacing);
   // A positive Crawl-delay applies across all workers of the origin, not just one.
   const origin = new URL(address).origin;
   let answer: T | null;
   if ((robots.crawlDelay ?? 0) > 0) {
     const previous = crawlTurns.get(origin) ?? Promise.resolve();
     let release: () => void = () => undefined;
-    const turn = new Promise<void>((resolve) => { release = resolve; });
+    const turn = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     crawlTurns.set(origin, turn);
     await previous;
     try {
@@ -1148,14 +1163,22 @@ async function fetchPage(
       if (asked.kind === 'refused') {
         return stop(`${asked.refusal} This app stopped and read no more pages.`);
       }
-      if (asked.kind === 'robots') return { state: 'failed', message: robotsStopMessage(address, limits) };
+      if (asked.kind === 'robots')
+        return { state: 'failed', message: robotsStopMessage(address, limits) };
       const answer = asked.answer;
       const refusal = refusalOf(answer.status, answer.retryAfter);
       if (refusal) return stop(`${refusal} This app stopped and read no more pages.`);
       if ([401, 403, 407, 451].includes(answer.status)) {
         // A check page can use an ordinary refusal status. Let the reader recognise it.
-        if (!/<title[^>]*>\s*(?:just a moment|attention required|verify you are human|are you a robot|ddos-guard)|\bid=["'](?:challenge-form|challenge-running|cf-wrapper)["']/iu.test(answer.text)) {
-          return { state: 'failed', message: `The site refused to serve this page (${answer.status}).` };
+        if (
+          !/<title[^>]*>\s*(?:just a moment|attention required|verify you are human|are you a robot|ddos-guard)|\bid=["'](?:challenge-form|challenge-running|cf-wrapper)["']/iu.test(
+            answer.text,
+          )
+        ) {
+          return {
+            state: 'failed',
+            message: `The site refused to serve this page (${answer.status}).`,
+          };
         }
       }
       const { retryAfter: _, ...page } = answer;
@@ -1955,7 +1978,10 @@ async function runPages(
     const site = sites[index];
     const info = site?.info ?? siteInfoOf(page.importer, page.url);
     const way = site?.way ?? (fetcherFor(page.importer, 'map', page.url) ? 'fetch' : 'window');
-    return { key: `${page.importer.id}:${info.key}:${way}`, count: way === 'browse' ? 1 : info.concurrency ?? 1 };
+    return {
+      key: `${page.importer.id}:${info.key}:${way}`,
+      count: way === 'browse' ? 1 : (info.concurrency ?? 1),
+    };
   };
   const workerWindows = new Map<number, { pages: PageWindows; bridge: ImportWindowBridge }>();
   const workerPaces = new Map<number, FetchPace>();
@@ -1970,8 +1996,11 @@ async function runPages(
         if (id === session) setPhase({ kind: 'run', run: state, shownPackId: null, update });
       },
       async groupEnded() {
-        await Promise.all([...workerWindows.values()].map(({ pages, bridge }) => pages.close(bridge)));
-        for (const { pages } of workerWindows.values()) pageWindows.releasedAt = Math.max(pageWindows.releasedAt, pages.releasedAt);
+        await Promise.all(
+          [...workerWindows.values()].map(({ pages, bridge }) => pages.close(bridge)),
+        );
+        for (const { pages } of workerWindows.values())
+          pageWindows.releasedAt = Math.max(pageWindows.releasedAt, pages.releasedAt);
         workerWindows.clear();
         workerPaces.clear();
       },
@@ -1981,7 +2010,12 @@ async function runPages(
         currentImporter = importer.id;
         const kept = keptInWindow(importer, url, site?.way);
         let window = worker === undefined ? undefined : workerWindows.get(worker);
-        if (worker !== undefined && !window && site?.way !== 'browse' && !fetcherFor(importer, 'map', url, site?.way)) {
+        if (
+          worker !== undefined &&
+          !window &&
+          site?.way !== 'browse' &&
+          !fetcherFor(importer, 'map', url, site?.way)
+        ) {
           window = { pages: newPageWindows(), bridge: windowFor(shell, worker) };
           workerWindows.set(worker, window);
         }
@@ -2020,95 +2054,97 @@ async function runPages(
         }
         const previousSave = saveTail;
         let releaseSave: () => void = () => undefined;
-        saveTail = new Promise<void>((resolve) => { releaseSave = resolve; });
+        saveTail = new Promise<void>((resolve) => {
+          releaseSave = resolve;
+        });
         await previousSave;
         try {
-        if (id !== session) return { kind: 'cancelled', message: 'The session was stopped.' };
-        // A page of a wiki is written into a game of pages: no map is built.
-        const of = importer.fetch ? ({ of: 'pages' } as const) : {};
-        update({ kind: 'converting', ...of });
-        // The pages it asks to lay out, with the sheets kept for its site's game, if known yet.
-        const layouts = layoutsFor(
-          gameOfSite(importer, url, useAtlas.getState().library?.packs ?? []),
-        );
-        const outcome = await convertAndSave(
-          importer,
-          {
-            url,
-            pageData: read.data,
-            importedAt: new Date().toISOString(),
-            observations: read.page,
-            listed,
-            ...(site ? { way: site.way } : {}),
-          },
-          false,
-          false,
-          () => {
-            update({ kind: 'converting', measuring: true });
-          },
-          {
-            onWaiting: () => {
-              update({ kind: 'converting', waiting: true, ...of });
-            },
-            layouts,
-          },
-        );
-        layouts?.close();
-        if (outcome.kind === 'done') noteUnlaid(id, outcome.packId, layouts?.tally() ?? null);
-        // The person did not confirm the site's licence: nothing more is read.
-        if (outcome.kind === 'failed' && outcome.declined) run.stop();
-        reportPhase(importer.id, outcome);
-        if (outcome.kind === 'done') {
-          keepStylesOf(
-            shell,
+          if (id !== session) return { kind: 'cancelled', message: 'The session was stopped.' };
+          // A page of a wiki is written into a game of pages: no map is built.
+          const of = importer.fetch ? ({ of: 'pages' } as const) : {};
+          update({ kind: 'converting', ...of });
+          // The pages it asks to lay out, with the sheets kept for its site's game, if known yet.
+          const layouts = layoutsFor(
+            gameOfSite(importer, url, useAtlas.getState().library?.packs ?? []),
+          );
+          const outcome = await convertAndSave(
             importer,
-            url,
-            outcome.packId,
-            id,
-            sheetsOf(importer, url, site, read, styles),
+            {
+              url,
+              pageData: read.data,
+              importedAt: new Date().toISOString(),
+              observations: read.page,
+              listed,
+              ...(site ? { way: site.way } : {}),
+            },
+            false,
+            false,
+            () => {
+              update({ kind: 'converting', measuring: true });
+            },
+            {
+              onWaiting: () => {
+                update({ kind: 'converting', waiting: true, ...of });
+              },
+              layouts,
+            },
           );
-        }
-        if (importer.fetch && outcome.kind === 'done') {
-          // The game shown takes in the page now and then during a long go.
-          packWritten(outcome.packId, { duringGo: true });
-          const { links = [], writtenAgain = [], pageAddress } = outcome;
-          // Read under another name of it: that name is in the go now too.
-          if (pageAddress) inGo.add(pageKey(pageAddress));
-          void noteWikiRead(importer.id, url, links, pageAddress).then(() =>
-            noteWikiLinks(importer.id, writtenAgain),
-          );
-          // The pages it links to join this go, when the person chose that.
-          if (following && links.length > 0) {
-            await followFrom(index, url, importer, links);
+          layouts?.close();
+          if (outcome.kind === 'done') noteUnlaid(id, outcome.packId, layouts?.tally() ?? null);
+          // The person did not confirm the site's licence: nothing more is read.
+          if (outcome.kind === 'failed' && outcome.declined) run.stop();
+          reportPhase(importer.id, outcome);
+          if (outcome.kind === 'done') {
+            keepStylesOf(
+              shell,
+              importer,
+              url,
+              outcome.packId,
+              id,
+              sheetsOf(importer, url, site, read, styles),
+            );
           }
-        } else if (importer.fetch && outcome.kind === 'failed') {
-          void noteWikiFailed(importer.id, url, outcome.message);
-        }
-        if (outcome.kind === 'done') {
+          if (importer.fetch && outcome.kind === 'done') {
+            // The game shown takes in the page now and then during a long go.
+            packWritten(outcome.packId, { duringGo: true });
+            const { links = [], writtenAgain = [], pageAddress } = outcome;
+            // Read under another name of it: that name is in the go now too.
+            if (pageAddress) inGo.add(pageKey(pageAddress));
+            void noteWikiRead(importer.id, url, links, pageAddress).then(() =>
+              noteWikiLinks(importer.id, writtenAgain),
+            );
+            // The pages it links to join this go, when the person chose that.
+            if (following && links.length > 0) {
+              await followFrom(index, url, importer, links);
+            }
+          } else if (importer.fetch && outcome.kind === 'failed') {
+            void noteWikiFailed(importer.id, url, outcome.message);
+          }
+          if (outcome.kind === 'done') {
+            return {
+              kind: 'added',
+              game: outcome.summary.game,
+              map: outcome.summary.map,
+              packId: outcome.packId,
+              ...(outcome.mapId ? { mapId: outcome.mapId } : {}),
+              refreshed: outcome.summary.refreshed,
+              ...(outcome.summary.checklist ? { checklist: outcome.summary.checklist } : {}),
+              ...(outcome.summary.picture ? { picture: outcome.summary.picture } : {}),
+              ...(outcome.summary.leftOut && outcome.summary.leftOut.length > 0
+                ? { leftOut: outcome.summary.leftOut }
+                : {}),
+              ...(outcome.guideId ? { guide: true } : {}),
+              ...(outcome.pictures ? { pictures: true } : {}),
+              ...(outcome.photos ? { photos: true } : {}),
+            };
+          }
+          if (outcome.kind === 'failed' && outcome.refused) {
+            return { kind: 'refused', message: withWindowHint(outcome.message, site) };
+          }
           return {
-            kind: 'added',
-            game: outcome.summary.game,
-            map: outcome.summary.map,
-            packId: outcome.packId,
-            ...(outcome.mapId ? { mapId: outcome.mapId } : {}),
-            refreshed: outcome.summary.refreshed,
-            ...(outcome.summary.checklist ? { checklist: outcome.summary.checklist } : {}),
-            ...(outcome.summary.picture ? { picture: outcome.summary.picture } : {}),
-            ...(outcome.summary.leftOut && outcome.summary.leftOut.length > 0
-              ? { leftOut: outcome.summary.leftOut }
-              : {}),
-            ...(outcome.guideId ? { guide: true } : {}),
-            ...(outcome.pictures ? { pictures: true } : {}),
-            ...(outcome.photos ? { photos: true } : {}),
+            kind: 'failed',
+            message: outcome.kind === 'failed' ? outcome.message : 'Nothing was added.',
           };
-        }
-        if (outcome.kind === 'failed' && outcome.refused) {
-          return { kind: 'refused', message: withWindowHint(outcome.message, site) };
-        }
-        return {
-          kind: 'failed',
-          message: outcome.kind === 'failed' ? outcome.message : 'Nothing was added.',
-        };
         } finally {
           releaseSave();
         }

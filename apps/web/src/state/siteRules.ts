@@ -640,7 +640,7 @@ function entriesOf(state: SitesState, importers: readonly AtlasImporter[]): Site
   const legacyPause = (rules: SiteRules | null) =>
     rules !== null &&
     (isReaderDefaults(rules)
-      ? rules.readerDefaults.reading?.pause !== undefined
+      ? rules.readerDefaults.reading.pause !== undefined
       : isSiteFile(rules) && rules.parts.some((part) => part.reading?.pause !== undefined));
   const own = state.own.map((file): SiteEntry => {
     const on = isOn(file, state.switches);

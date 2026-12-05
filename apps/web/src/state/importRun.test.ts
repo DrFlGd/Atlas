@@ -221,7 +221,12 @@ describe('ImportRun', () => {
       const final = run.run();
       await vi.runAllTimersAsync();
       expect(states(await final)).toEqual(['failed', 'added', 'added', 'added']);
-      expect(starts).toEqual([[0, 0], [1, 0], [2, 260], [3, 270]]);
+      expect(starts).toEqual([
+        [0, 0],
+        [1, 0],
+        [2, 260],
+        [3, 270],
+      ]);
     } finally {
       vi.useRealTimers();
     }

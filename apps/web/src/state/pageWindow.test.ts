@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PollResult } from '../desktop';
-import {
-  ImportRun,
-  RUN_PAUSE_MS,
-  type PageOutcome,
-  type RunState,
-} from './importRun';
+import { ImportRun, RUN_PAUSE_MS, type PageOutcome, type RunState } from './importRun';
 import {
   KEPT_POLL_MS,
   MAX_NOTE_CHARS,
@@ -235,12 +230,8 @@ describe('a go of pages read in a window kept for it', () => {
     ]);
     const at = (what: string) =>
       Number(fake.log.find((line) => line.endsWith(what))!.split(' ')[0]);
-    expect(at(`navigate ${page('Bells')}`) - at(`read ${page('Welcome')}`)).toBe(
-      WIKI_PAUSE_MS,
-    );
-    expect(at(`navigate ${page('Gates')}`) - at(`read ${page('Bells')}`)).toBe(
-      WIKI_PAUSE_MS,
-    );
+    expect(at(`navigate ${page('Bells')}`) - at(`read ${page('Welcome')}`)).toBe(WIKI_PAUSE_MS);
+    expect(at(`navigate ${page('Gates')}`) - at(`read ${page('Bells')}`)).toBe(WIKI_PAUSE_MS);
   });
 
   it('keeps the pause of any run before a page that gets a window of its own', async () => {

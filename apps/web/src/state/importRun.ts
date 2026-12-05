@@ -509,8 +509,8 @@ export class ImportRun {
   /** Concurrent readers drain in-flight work before the session is ended. */
   private async runWorkers(): Promise<RunState> {
     let next = 0;
-    let reason: StopReason | null = null;
-    const stopped = () => reason !== null || this.cancelled || this.state.stopRequested;
+    const ending: { reason: StopReason | null } = { reason: null };
+    const stopped = () => ending.reason !== null || this.cancelled || this.state.stopRequested;
     const wait = async (ms: number) => {
       if (ms <= 0 || stopped()) return;
       await new Promise<void>((resolve) => {
@@ -523,13 +523,14 @@ export class ImportRun {
       });
     };
     const stop = (why: StopReason) => {
-      reason ??= why;
+      ending.reason ??= why;
       for (const wake of this.workerWakes) wake();
     };
     await wait(this.firstPauseMs);
-    const pace = (index: number) => typeof this.concurrency === 'number'
-      ? { key: '', count: this.concurrency }
-      : this.concurrency(index);
+    const pace = (index: number) =>
+      typeof this.concurrency === 'number'
+        ? { key: '', count: this.concurrency }
+        : this.concurrency(index);
     const worker = (key: string) => async (_: unknown, workerIndex: number) => {
       let previous: number | null = null;
       while (!stopped() && next < this.state.pages.length && pace(next).key === key) {
@@ -538,29 +539,47 @@ export class ImportRun {
         }
         if (stopped() || next >= this.state.pages.length || pace(next).key !== key) break;
         const index = next++;
-        const outcome = await this.driver.importPage(index, this.state.pages[index]!.url, (state) => {
-          this.set(updatePage(this.state, index, state));
-        }, workerIndex + 1);
+        const outcome = await this.driver.importPage(
+          index,
+          this.state.pages[index]!.url,
+          (state) => {
+            this.set(updatePage(this.state, index, state));
+          },
+          workerIndex + 1,
+        );
         this.set(updatePage(this.state, index, pageState(outcome)));
         if (outcome.kind === 'refused') stop('refused');
         else if (outcome.kind === 'closed') stop('closed');
         else if (outcome.kind === 'cancelled') stop('cancelled');
         else if (outcome.kind === 'no-data') {
           const pages = this.state.pages;
-          if (next < pages.length && (isNoData(pages[index - 1]) || isNoData(pages[index + 1]))) stop('no-data');
+          if (next < pages.length && (isNoData(pages[index - 1]) || isNoData(pages[index + 1])))
+            stop('no-data');
         }
         previous = index;
       }
     };
     while (!stopped() && next < this.state.pages.length) {
       const { key, count } = pace(next);
-      await Promise.all(Array.from({ length: Math.min(count, this.state.pages.length - next) }, worker(key)));
+      await Promise.all(
+        Array.from({ length: Math.min(count, this.state.pages.length - next) }, worker(key)),
+      );
       await this.driver.groupEnded?.();
       if (next < this.state.pages.length && !stopped()) {
         await wait(typeof this.pauseMs === 'function' ? this.pauseMs(next - 1) : this.pauseMs);
       }
     }
-    this.set(endRun(this.state, reason ?? (this.cancelled ? 'cancelled' : this.state.stopRequested && next < this.state.pages.length ? 'stop' : null)));
+    this.set(
+      endRun(
+        this.state,
+        ending.reason ??
+          (this.cancelled
+            ? 'cancelled'
+            : this.state.stopRequested && next < this.state.pages.length
+              ? 'stop'
+              : null),
+      ),
+    );
     return this.state;
   }
 
