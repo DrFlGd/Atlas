@@ -115,9 +115,10 @@ describe('what a site’s rules file says of the addresses the app opens on its 
 
 describe('answers that stop a go', () => {
   it('stops on a refusal, a request to slow down or a site not serving', () => {
-    for (const status of [401, 403, 407, 429, 451, 503]) expect(refusalOf(status)).not.toBeNull();
+    for (const status of [429, 503]) expect(refusalOf(status)).not.toBeNull();
     expect(refusalOf(200, '120')).toMatch(/slow down/);
-    for (const status of [200, 301, 404, 410, 500]) expect(refusalOf(status)).toBeNull();
+    for (const status of [200, 301, 401, 403, 404, 407, 410, 451, 500])
+      expect(refusalOf(status)).toBeNull();
   });
 });
 

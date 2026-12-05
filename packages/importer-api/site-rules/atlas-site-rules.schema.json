@@ -380,6 +380,16 @@
                         "minimum": 1,
                         "maximum": 60
                       },
+                      "pauseMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "concurrency": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
                       "keepOff": {
                         "maxItems": 50,
                         "type": "array",
@@ -866,6 +876,16 @@
                         "type": "number",
                         "minimum": 1,
                         "maximum": 60
+                      },
+                      "pauseMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "concurrency": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
                       },
                       "keepOff": {
                         "maxItems": 50,
@@ -1501,6 +1521,16 @@
                         "type": "number",
                         "minimum": 1,
                         "maximum": 60
+                      },
+                      "pauseMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "concurrency": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
                       },
                       "keepOff": {
                         "maxItems": 50,
@@ -2159,6 +2189,16 @@
                         "type": "number",
                         "minimum": 1,
                         "maximum": 60
+                      },
+                      "pauseMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "concurrency": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
                       },
                       "keepOff": {
                         "maxItems": 50,
@@ -3060,6 +3100,16 @@
                         "minimum": 1,
                         "maximum": 60
                       },
+                      "pauseMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "concurrency": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
                       "keepOff": {
                         "maxItems": 50,
                         "type": "array",
@@ -3398,6 +3448,16 @@
                         "type": "number",
                         "minimum": 1,
                         "maximum": 60
+                      },
+                      "pauseMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "concurrency": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
                       },
                       "keepOff": {
                         "maxItems": 50,
@@ -4162,6 +4222,16 @@
                   "type": "number",
                   "minimum": 1,
                   "maximum": 60
+                },
+                "pauseMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "concurrency": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
                 },
                 "keepOff": {
                   "maxItems": 50,

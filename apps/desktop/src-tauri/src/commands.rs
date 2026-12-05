@@ -2747,6 +2747,7 @@ pub async fn import_open<R: Runtime>(
     measure: Option<String>,
     keep: Option<bool>,
     browse: Option<bool>,
+    slot: Option<u32>,
 ) -> Result<(), String> {
     desktop_only()?;
     #[cfg(feature = "downloads")]
@@ -2783,7 +2784,10 @@ pub async fn import_open<R: Runtime>(
     } else {
         ""
     };
-    match imports.open(&app, &url, reader, measure, keep, browse) {
+    match imports
+        .for_slot(slot)
+        .open(&app, &url, reader, measure, keep, browse)
+    {
         Ok(()) => {
             activity::info(
                 Area::Import,
@@ -2814,6 +2818,7 @@ pub async fn import_navigate<R: Runtime>(
     reader: String,
     importer_id: Option<String>,
     wait_seconds: Option<u32>,
+    slot: Option<u32>,
 ) -> Result<Navigated, String> {
     desktop_only()?;
     #[cfg(feature = "downloads")]
@@ -2827,7 +2832,7 @@ pub async fn import_navigate<R: Runtime>(
     let wait = wait_seconds.map_or_else(String::new, |seconds| {
         format!(", waiting up to {seconds} s for its page data")
     });
-    match imports.navigate(&app, &url, reader) {
+    match imports.for_slot(slot).navigate(&app, &url, reader) {
         Ok(Navigated::Navigated) => {
             activity::info(
                 Area::Import,
@@ -2907,8 +2912,9 @@ fn lock_listing() -> std::sync::MutexGuard<'static, bool> {
 pub async fn import_poll<R: Runtime>(
     app: AppHandle<R>,
     imports: State<'_, Imports>,
+    slot: Option<u32>,
 ) -> Result<PollResult, String> {
-    let result = imports.poll(&app).await;
+    let result = imports.for_slot(slot).poll(&app).await;
     let listing = *lock_listing();
     let what = if listing { "list" } else { "page data" };
     // What the page holds is never logged; only what the app saw happen.
@@ -2978,17 +2984,22 @@ pub async fn import_run_once<R: Runtime>(
     imports: State<'_, Imports>,
     script: String,
     argument: serde_json::Value,
+    slot: Option<u32>,
 ) -> Result<Option<String>, String> {
     desktop_only()?;
-    imports.run_once(&app, &script, &argument).await
+    imports
+        .for_slot(slot)
+        .run_once(&app, &script, &argument)
+        .await
 }
 
 #[tauri::command]
 pub async fn import_close<R: Runtime>(
     app: AppHandle<R>,
     imports: State<'_, Imports>,
+    slot: Option<u32>,
 ) -> Result<(), String> {
-    imports.close(&app);
+    imports.for_slot(slot).close(&app);
     Ok(())
 }
 

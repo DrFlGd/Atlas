@@ -73,6 +73,7 @@
 //! replace the app's screen and a private session is not available.
 
 use std::{
+    collections::HashMap,
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
@@ -567,9 +568,21 @@ struct Measure {
 }
 
 /// The current import, if any. Lives in Tauri's managed state.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Imports {
     session: Arc<Mutex<Option<Session>>>,
+    label: String,
+    workers: Arc<Mutex<HashMap<u32, Imports>>>,
+}
+
+impl Default for Imports {
+    fn default() -> Self {
+        Self {
+            session: Arc::new(Mutex::new(None)),
+            label: IMPORT_WINDOW.to_owned(),
+            workers: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -756,6 +769,20 @@ enum OnceAnswer {
 }
 
 impl Imports {
+    /// The independent window and reader state for a session's worker.
+    pub fn for_slot(&self, slot: Option<u32>) -> Self {
+        match slot {
+            None => self.clone(),
+            Some(slot) => lock(&self.workers)
+                .entry(slot)
+                .or_insert_with(|| Self {
+                    label: format!("{IMPORT_WINDOW}-{slot}"),
+                    ..Self::default()
+                })
+                .clone(),
+        }
+    }
+
     /// The import window is not available on Android.
     #[cfg(mobile)]
     pub fn open<R: Runtime>(
@@ -863,37 +890,38 @@ impl Imports {
             },
             start.host_str().unwrap_or_default()
         );
-        let builder = WebviewWindowBuilder::new(app, IMPORT_WINDOW, WebviewUrl::External(start))
-            .title(title)
-            .inner_size(1100.0, 760.0)
-            .center()
-            .focused(true)
-            .incognito(true)
-            .on_navigation(move |next| {
-                let allowed = same_site(&navigation_start, next);
-                if !allowed {
-                    crate::activity::warn(
-                        crate::activity::Area::Import,
-                        format!(
-                            "The import window stays on its site; not opening {}{}",
-                            next.origin().ascii_serialization(),
-                            next.path()
-                        ),
-                    );
-                }
-                allowed
-            })
-            .on_new_window(|_, _| NewWindowResponse::Deny)
-            .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }))
-            .on_page_load(move |_, payload| {
-                if let Some(session) = lock(&session).as_mut() {
-                    let started = matches!(payload.event(), PageLoadEvent::Started);
-                    session.loading = started;
-                    if let Some(visit) = session.kept.as_mut() {
-                        visit.page_load(started, payload.url(), Instant::now());
+        let builder =
+            WebviewWindowBuilder::new(app, self.label.clone(), WebviewUrl::External(start))
+                .title(title)
+                .inner_size(1100.0, 760.0)
+                .center()
+                .focused(true)
+                .incognito(true)
+                .on_navigation(move |next| {
+                    let allowed = same_site(&navigation_start, next);
+                    if !allowed {
+                        crate::activity::warn(
+                            crate::activity::Area::Import,
+                            format!(
+                                "The import window stays on its site; not opening {}{}",
+                                next.origin().ascii_serialization(),
+                                next.path()
+                            ),
+                        );
                     }
-                }
-            });
+                    allowed
+                })
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }))
+                .on_page_load(move |_, payload| {
+                    if let Some(session) = lock(&session).as_mut() {
+                        let started = matches!(payload.event(), PageLoadEvent::Started);
+                        session.loading = started;
+                        if let Some(visit) = session.kept.as_mut() {
+                            visit.page_load(started, payload.url(), Instant::now());
+                        }
+                    }
+                });
         // A page's map only loads the images in its view: as large as the
         // screen allows while it is measured.
         #[cfg(feature = "downloads")]
@@ -926,7 +954,7 @@ impl Imports {
         let next = allowed_page_url(url)
             .ok_or_else(|| "Only https web addresses can be imported from.".to_owned())?;
         check_reader(&reader)?;
-        let Some(window) = app.get_webview_window(IMPORT_WINDOW) else {
+        let Some(window) = app.get_webview_window(&self.label) else {
             return if lock(&self.session).take().is_some() {
                 Ok(Navigated::Closed)
             } else {
@@ -976,7 +1004,7 @@ impl Imports {
         if let Some(result) = self.poll_measuring(app).await {
             return result;
         }
-        let Some(window) = app.get_webview_window(IMPORT_WINDOW) else {
+        let Some(window) = app.get_webview_window(&self.label) else {
             return if lock(&self.session).take().is_some() {
                 PollResult::Closed
             } else {
@@ -1215,7 +1243,7 @@ impl Imports {
             (measure, data)
         };
         let now = std::time::Instant::now();
-        let Some(window) = app.get_webview_window(IMPORT_WINDOW) else {
+        let Some(window) = app.get_webview_window(&self.label) else {
             // Closed while it was measured: the data, and what was seen.
             lock(&self.session).take();
             return Some(PollResult::Ready {
@@ -1273,7 +1301,7 @@ impl Imports {
         if argument.len() > MAX_ARGUMENT_CHARS {
             return Err("The script's argument is too large.".to_owned());
         }
-        let Some(window) = app.get_webview_window(IMPORT_WINDOW) else {
+        let Some(window) = app.get_webview_window(&self.label) else {
             return Ok(None);
         };
         let Some(origin) = lock(&self.session)
@@ -1298,13 +1326,17 @@ impl Imports {
     /// Whether an import window is open: a session is reading pages.
     #[cfg_attr(not(feature = "downloads"), allow(dead_code))]
     pub fn is_open(&self) -> bool {
-        lock(&self.session).is_some()
+        lock(&self.session).is_some() || lock(&self.workers).values().any(Self::is_open)
     }
 
     /// Closes the import window, if it is open.
     pub fn close<R: Runtime>(&self, app: &AppHandle<R>) {
+        let workers = std::mem::take(&mut *lock(&self.workers));
+        for worker in workers.into_values() {
+            worker.close(app);
+        }
         lock(&self.session).take();
-        if let Some(window) = app.get_webview_window(IMPORT_WINDOW) {
+        if let Some(window) = app.get_webview_window(&self.label) {
             let _ = window.destroy();
         }
     }

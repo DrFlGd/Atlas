@@ -316,7 +316,14 @@ function alsoOf(kind: FormGroup['kind'], value: Record<string, unknown>): string
     }
     if (isObject(value.menu) && Object.hasOwn(value.menu, 'headings')) add('menu.headings');
     const reading = value.reading;
-    const shownReading = ['ways', 'pause', 'keepOff', ...(kind === 'part' ? ['permission'] : [])];
+    const shownReading = [
+      'ways',
+      'pause',
+      'pauseMs',
+      'concurrency',
+      'keepOff',
+      ...(kind === 'part' ? ['permission'] : []),
+    ];
     if (isObject(reading) && Object.keys(reading).some((k) => !shownReading.includes(k))) {
       other = true;
     }
@@ -376,9 +383,33 @@ function readingSettings(
     },
     {
       ...at('reading', 'pause'),
-      label: 'The pause between pages, in seconds',
-      hint: `From ${READING_PAUSE_SECONDS.min} to ${READING_PAUSE_SECONDS.max} seconds. Leave it empty for the app’s own minimum. The app never pauses less than its own minimum.`,
+      label: 'Legacy pause between pages, in seconds',
+      hint: 'This is the old pause field. Set the pause in milliseconds instead; it takes precedence.',
       control: { type: 'pause', min: READING_PAUSE_SECONDS.min, max: READING_PAUSE_SECONDS.max },
+    },
+    {
+      ...at('reading', 'pauseMs'),
+      label: 'The pause between pages, in milliseconds',
+      hint: 'A whole number, zero or more. Leave empty to use the legacy pause or the reader’s defaults.',
+      control: {
+        type: 'number',
+        min: 0,
+        max: Number.MAX_SAFE_INTEGER,
+        unit: 'milliseconds',
+        unset: 'Not set: the reader’s defaults',
+      },
+    },
+    {
+      ...at('reading', 'concurrency'),
+      label: 'Pages read at once',
+      hint: 'A whole number, one or more. Leave empty to use the reader’s defaults.',
+      control: {
+        type: 'number',
+        min: 1,
+        max: Number.MAX_SAFE_INTEGER,
+        unit: 'pages',
+        unset: 'Not set: the reader’s defaults',
+      },
     },
     {
       ...at('reading', 'keepOff'),

@@ -1952,6 +1952,7 @@ export interface DesktopBridge {
        * with its address, once it has loaded.
        */
       browse?: boolean,
+      slot?: number,
     ): Promise<void>;
     /**
      * Moves the window kept for a go to its next page on the same site,
@@ -1961,16 +1962,17 @@ export interface DesktopBridge {
       url: string,
       reader: string,
       importer?: { id: string; waitSeconds: number },
+      slot?: number,
     ): Promise<'navigated' | 'closed'>;
-    poll(): Promise<PollResult>;
+    poll(slot?: number): Promise<PollResult>;
     /**
      * Runs a script of the importer's (the source of a function taking one
      * argument) once in the page whose data was read last, with `argument`,
      * while the window still shows that very page: what it returned, as
      * JSON text, or null.
      */
-    runOnce(script: string, argument: unknown): Promise<string | null>;
-    close(): Promise<void>;
+    runOnce(script: string, argument: unknown, slot?: number): Promise<string | null>;
+    close(slot?: number): Promise<void>;
     /** Records how an import ended in the activity log. */
     report(report: ImportReport): Promise<void>;
   };
@@ -2556,7 +2558,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
         : () => Promise.reject(new Error('This app does not lay pages out.')),
     },
     importWindow: {
-      open: (url, reader, importer, purpose, measure, keep, browse) =>
+      open: (url, reader, importer, purpose, measure, keep, browse, slot) =>
         call('import_open', {
           url,
           reader,
@@ -2572,16 +2574,19 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           ...(measure ? { measure } : {}),
           ...(keep ? { keep: true } : {}),
           ...(browse ? { browse: true } : {}),
+          ...(slot !== undefined ? { slot } : {}),
         }),
-      navigate: (url, reader, importer) =>
+      navigate: (url, reader, importer, slot) =>
         call('import_navigate', {
           url,
           reader,
           ...(importer ? { importerId: importer.id, waitSeconds: importer.waitSeconds } : {}),
+          ...(slot !== undefined ? { slot } : {}),
         }),
-      poll: () => call('import_poll'),
-      runOnce: (script, argument) => call('import_run_once', { script, argument }),
-      close: () => call('import_close'),
+      poll: (slot) => (slot === undefined ? call('import_poll') : call('import_poll', { slot })),
+      runOnce: (script, argument, slot) =>
+        call('import_run_once', { script, argument, ...(slot !== undefined ? { slot } : {}) }),
+      close: (slot) => (slot === undefined ? call('import_close') : call('import_close', { slot })),
       report: (report) => call('import_report', { report }),
     },
     activityLog: {
