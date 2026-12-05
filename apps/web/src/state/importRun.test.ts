@@ -194,6 +194,34 @@ function fakeRun(outcomes: PageOutcome[], hooks: { onPage?: (index: number) => v
 }
 
 describe('ImportRun', () => {
+  it('stops claiming pages on a rate limit but saves the other in-flight page', async () => {
+    const opened: number[] = [];
+    let finish: (outcome: PageOutcome) => void = () => undefined;
+    const run = new ImportRun(
+      [page(1), page(2), page(3)],
+      0,
+      {
+        importPage(index) {
+          opened.push(index);
+          if (index === 0) return Promise.resolve({ kind: 'refused', message: 'Rate limited.' });
+          return new Promise<PageOutcome>((resolve) => { finish = resolve; });
+        },
+        sleep: () => Promise.resolve(),
+        onChange: () => undefined,
+      },
+      0,
+      0,
+      2,
+    );
+    const final = run.run();
+    await Promise.resolve();
+    await Promise.resolve();
+    finish(added(2));
+    expect((await final).stopReason).toBe('refused');
+    expect(opened).toEqual([0, 1]);
+    expect(states(run.state)).toEqual(['failed', 'added', 'not-started']);
+  });
+
   it('opens every page once, in order, one at a time, with a pause between them', async () => {
     const { run, log, maxOpen } = fakeRun([added(1), failed, noData, added(4)]);
     const final = await run.run();

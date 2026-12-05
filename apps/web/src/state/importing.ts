@@ -1888,6 +1888,18 @@ async function runPages(
   const inGo = new Set(pages.map((page) => pageKey(page.url)));
   const following = follow !== undefined && pages.every((page) => page.importer.fetch);
   const id = ++session;
+  const firstSite = sites[0];
+  const concurrency =
+    firstSite?.way === 'fetch' &&
+    pages.every((page, index) =>
+      sites[index]?.way === 'fetch' &&
+      sites[index]?.info.key === firstSite.info.key &&
+      page.importer.id === pages[0]?.importer.id
+    )
+      ? firstSite.info.concurrency ?? 1
+      : 1;
+  // Only the network reads overlap; licence prompts, conversion and saving remain ordered.
+  let saveTail = Promise.resolve();
   const run = new ImportRun(
     pages.map((page) => page.url),
     leftOut,
@@ -1927,6 +1939,12 @@ async function runPages(
           }
           return result;
         }
+        const previousSave = saveTail;
+        let releaseSave: () => void = () => undefined;
+        saveTail = new Promise<void>((resolve) => { releaseSave = resolve; });
+        await previousSave;
+        try {
+        if (id !== session) return { kind: 'cancelled', message: 'The session was stopped.' };
         // A page of a wiki is written into a game of pages: no map is built.
         const of = importer.fetch ? ({ of: 'pages' } as const) : {};
         update({ kind: 'converting', ...of });
@@ -2012,6 +2030,9 @@ async function runPages(
           kind: 'failed',
           message: outcome.kind === 'failed' ? outcome.message : 'Nothing was added.',
         };
+        } finally {
+          releaseSave();
+        }
       },
     },
     (index) => {
@@ -2019,6 +2040,7 @@ async function runPages(
       return info?.pauseMs ?? (info?.pause === undefined ? 1000 : info.pause * 1000);
     },
     firstPauseMs,
+    concurrency,
   );
   /** Adds the pages a page read links to, as `follow` says, within the go's limit. */
   async function followFrom(

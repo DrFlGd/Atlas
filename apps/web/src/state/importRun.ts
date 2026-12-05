@@ -462,6 +462,7 @@ export class ImportRun {
   state: RunState;
   private cancelled = false;
   private wake: (() => void) | null = null;
+  private workerWakes = new Set<() => void>();
 
   constructor(
     urls: readonly string[],
@@ -471,6 +472,8 @@ export class ImportRun {
     private readonly pauseMs: number | ((index: number) => number) = RUN_PAUSE_MS,
     /** A pause before the first page too, when a page closed just before the run. */
     private readonly firstPauseMs = 0,
+    /** Number of workers for a session that may read pages concurrently. */
+    private readonly concurrency = 1,
   ) {
     this.state = newRun(urls, leftOut);
   }
@@ -485,6 +488,7 @@ export class ImportRun {
     if (this.state.status !== 'running' || this.state.stopRequested) return;
     this.set({ ...this.state, stopRequested: true });
     this.wake?.();
+    for (const wake of this.workerWakes) wake();
   }
 
   /**
@@ -507,9 +511,59 @@ export class ImportRun {
   cancel(): void {
     this.cancelled = true;
     this.wake?.();
+    for (const wake of this.workerWakes) wake();
+  }
+
+  /** Concurrent readers drain in-flight work before the session is ended. */
+  private async runWorkers(): Promise<RunState> {
+    let next = 0;
+    let reason: StopReason | null = null;
+    const stopped = () => reason !== null || this.cancelled || this.state.stopRequested;
+    const wait = async (ms: number) => {
+      if (ms <= 0 || stopped()) return;
+      await new Promise<void>((resolve) => {
+        const wake = () => {
+          this.workerWakes.delete(wake);
+          resolve();
+        };
+        this.workerWakes.add(wake);
+        void this.driver.sleep(ms).then(wake);
+      });
+    };
+    const stop = (why: StopReason) => {
+      reason ??= why;
+      for (const wake of this.workerWakes) wake();
+    };
+    await wait(this.firstPauseMs);
+    const worker = async () => {
+      let previous: number | null = null;
+      while (!stopped() && next < this.state.pages.length) {
+        if (previous !== null) {
+          await wait(typeof this.pauseMs === 'function' ? this.pauseMs(previous) : this.pauseMs);
+        }
+        if (stopped() || next >= this.state.pages.length) break;
+        const index = next++;
+        const outcome = await this.driver.importPage(index, this.state.pages[index]!.url, (state) => {
+          this.set(updatePage(this.state, index, state));
+        });
+        this.set(updatePage(this.state, index, pageState(outcome)));
+        if (outcome.kind === 'refused') stop('refused');
+        else if (outcome.kind === 'closed') stop('closed');
+        else if (outcome.kind === 'cancelled') stop('cancelled');
+        else if (outcome.kind === 'no-data') {
+          const pages = this.state.pages;
+          if (isNoData(pages[index - 1]) || isNoData(pages[index + 1])) stop('no-data');
+        }
+        previous = index;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(this.concurrency, this.state.pages.length) }, worker));
+    this.set(endRun(this.state, reason ?? (this.cancelled ? 'cancelled' : this.state.stopRequested && next < this.state.pages.length ? 'stop' : null)));
+    return this.state;
   }
 
   async run(): Promise<RunState> {
+    if (this.concurrency > 1) return this.runWorkers();
     for (let index = 0; index < this.state.pages.length; index++) {
       const pause =
         index === 0
