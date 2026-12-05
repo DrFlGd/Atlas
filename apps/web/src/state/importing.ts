@@ -669,9 +669,11 @@ function withWindowHint(message: string, site: SiteReading | undefined): string 
 
 /** When the app last asked a site for a page. */
 let lastFetchAt = 0;
+let rateStopped: { session: number; message: string } | null = null;
+const crawlTurns = new Map<string, Promise<void>>();
 
 /** The robots.txt rules of each site, read once in a go (`session`), or in a session held. */
-const robotsOf = new Map<string, { session: number | symbol; rules: RobotsRules }>();
+const robotsOf = new Map<string, { session: number | symbol; rules: Promise<RobotsRules | { refusal: string } | null> }>();
 
 /** Pages fetched for an address at one of their anchors, and what robots.txt rules are kept for. */
 const anchoredPages = new AnchoredPages();
@@ -729,9 +731,21 @@ async function fetchAsApp<T = ShellFetchedPage>(
 ): Promise<T | null> {
   const wait = Math.max(0, lastFetchAt + pauseMs - Date.now());
   if (wait > 0) await sleep(wait);
-  if (id !== session) return null;
+  if (id !== session || rateStopped?.session === id) return null;
   try {
-    return await ask(address);
+    const answer = await ask(address);
+    if (id === session && typeof answer === 'object' && answer !== null &&
+        'status' in answer && typeof answer.status === 'number') {
+      const retryAfter = 'retryAfter' in answer && typeof answer.retryAfter === 'string'
+        ? answer.retryAfter
+        : null;
+      const message = refusalOf(answer.status, retryAfter);
+      if (message) {
+        rateStopped = { session: id, message };
+        currentRun?.stop();
+      }
+    }
+    return answer;
   } finally {
     lastFetchAt = Date.now();
   }
@@ -750,13 +764,15 @@ async function robotsFor(
   const owner = anchoredPages.keptFor(id);
   const robots = robotsOf.get(origin);
   if (robots?.session === owner) return robots.rules;
-  const answer = await fetchAsApp(shell, `${origin}/robots.txt`, id);
-  if (!answer) return null;
-  const refusal = refusalOf(answer.status, answer.retryAfter);
-  if (refusal) return { refusal };
-  const rules = [401, 403, 407, 451].includes(answer.status)
-    ? rulesFromAnswer(null)
-    : rulesFromAnswer(answer);
+  const rules = (async () => {
+    const answer = await fetchAsApp(shell, `${origin}/robots.txt`, id);
+    if (!answer) return null;
+    const refusal = refusalOf(answer.status, answer.retryAfter);
+    if (refusal) return { refusal };
+    return [401, 403, 407, 451].includes(answer.status)
+      ? rulesFromAnswer(null)
+      : rulesFromAnswer(answer);
+  })();
   robotsOf.set(origin, { session: owner, rules });
   return rules;
 }
@@ -790,16 +806,37 @@ async function askAsApp<T = ShellFetchedPage>(
 ): Promise<AppAsk<T>> {
   if (keptOff(limits, address)) return { kind: 'kept-off' };
   const robots = await robotsFor(shell, new URL(address).origin, id);
-  if (!robots) return { kind: 'cancelled' };
+  if (!robots) return rateStopped?.session === id ? { kind: 'refused', refusal: rateStopped.message } : { kind: 'cancelled' };
   if ('refusal' in robots) return { kind: 'refused', refusal: robots.refusal };
   const verdict = fetchVerdict(robots, limits, address).verdict;
   if (verdict === 'kept-off') return { kind: 'kept-off' };
   if (verdict === 'robots') return { kind: 'robots' };
   const pauseMs = Math.max(how?.pauseMs ?? limits.pauseMs ?? 1000, (robots.crawlDelay ?? 0) * 1000);
-  const answer = how
-    ? await fetchAsApp(shell, address, id, how.ask, pauseMs)
-    : ((await fetchAsApp(shell, address, id, undefined, pauseMs)) as T | null);
-  return answer ? { kind: 'answer', answer } : { kind: 'cancelled' };
+  const ask = () => how
+    ? fetchAsApp(shell, address, id, how.ask, pauseMs)
+    : fetchAsApp(shell, address, id, undefined, pauseMs) as Promise<T | null>;
+  // A positive Crawl-delay applies across all workers of the origin, not just one.
+  const origin = new URL(address).origin;
+  let answer: T | null;
+  if ((robots.crawlDelay ?? 0) > 0) {
+    const previous = crawlTurns.get(origin) ?? Promise.resolve();
+    let release: () => void = () => undefined;
+    const turn = new Promise<void>((resolve) => { release = resolve; });
+    crawlTurns.set(origin, turn);
+    await previous;
+    try {
+      answer = await ask();
+    } finally {
+      release();
+      if (crawlTurns.get(origin) === turn) crawlTurns.delete(origin);
+    }
+  } else {
+    answer = await ask();
+  }
+  if (answer) return { kind: 'answer', answer };
+  return rateStopped?.session === id
+    ? { kind: 'refused', refusal: rateStopped.message }
+    : { kind: 'cancelled' };
 }
 
 // ---------------------------------------------------------------------------

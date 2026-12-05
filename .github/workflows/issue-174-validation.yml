@@ -1,0 +1,28 @@
+name: Issue 174 validation
+on:
+  push:
+    branches: [issue-174-reading-pace]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate schema and formatting patch
+        run: |
+          ATLAS_WRITE_SITE_RULES_SCHEMA=1 pnpm --filter @atlas/importer-api test src/siteRules.test.ts -t 'the one the format makes'
+          pnpm exec prettier --write apps/web/src/state/importing.ts apps/web/src/state/importRun.ts apps/web/src/state/importRun.test.ts packages/importer-api/site-rules/atlas-site-rules.md packages/importer-api/site-rules/atlas-site-rules.schema.json packages/importer-api/src/fetching.test.ts packages/importer-api/src/siteRules.ts
+          git diff --no-ext-diff
+      - name: Typecheck
+        if: always()
+        run: pnpm typecheck
+      - name: Unit tests
+        if: always()
+        run: pnpm test
