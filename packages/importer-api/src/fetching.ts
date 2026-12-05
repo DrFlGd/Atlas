@@ -138,15 +138,13 @@ export function isFetchedPages(value: unknown): value is FetchedPages {
 }
 
 /**
- * Why an answer stops the go, or null when it does not: the site said no
- * (401, 403, 451), asked the reader to slow down (429, or a `Retry-After`),
- * or is not serving (503). A missing page (404, 410) does not stop it.
+ * Why an answer stops the session, or null when it does not. Only a rate
+ * limit (429, 503, or a Retry-After header) stops a session.
  */
 export function refusalOf(status: number, retryAfter: string | null = null): string | null {
-  if (status === 401 || status === 407) return 'The site asked to sign in.';
-  if (status === 403 || status === 451) return 'The site refused to serve the page.';
-  if (status === 429 || retryAfter) return 'The site asked to slow down.';
-  if (status === 503) return 'The site is not serving pages just now.';
+  if (status === 429 || status === 503 || retryAfter !== null) {
+    return 'The site asked to slow down.';
+  }
   return null;
 }
 
@@ -280,7 +278,7 @@ export function rulesFromAnswer(
 // What a site's rules file says of the addresses the app opens on its own
 
 /** What a site's rules file says of the addresses this app opens on its own (see `SiteInfo`). */
-export type SiteLimits = Pick<SiteInfo, 'keepOff' | 'permission'>;
+export type SiteLimits = Pick<SiteInfo, 'keepOff' | 'permission' | 'pauseMs'>;
 
 /**
  * Whether the site's rules file keeps this app off `address`: it never

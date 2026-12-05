@@ -51,15 +51,12 @@ export interface SiteInfo {
    * host is not. An app that does not know it leaves it out.
    */
   fileHosts?: string[];
-  /**
-   * Optional: the pause between two pages of the site, in seconds, as the
-   * site rules file it is read by sets it (`reading.pause`, see
-   * `siteRules.ts`), from {@link MIN_SITE_PAUSE} to {@link MAX_SITE_PAUSE}.
-   * The app waits at least this long between two pages of a session of the
-   * site, and never less than its own pause: a file can make it slower,
-   * never faster. An app that does not know it leaves it out.
-   */
+  /** Legacy pause in seconds, for older importers. */
   pause?: number;
+  /** The pause after a page, in milliseconds. */
+  pauseMs?: number;
+  /** How many pages of the site may be read at once. */
+  concurrency?: number;
   /**
    * Optional: the name of the site rules file the importer reads the site
    * by (`<site id>.atlas-site.json`, or a reader's defaults), for the
@@ -365,6 +362,8 @@ export function siteInfoOf(
     notice,
     fileHosts,
     pause,
+    pauseMs,
+    concurrency,
     rulesFile,
     rulesLicence,
     layoutRead,
@@ -398,6 +397,12 @@ export function siteInfoOf(
     ...(hosts.length > 0 ? { fileHosts: hosts } : {}),
     ...(typeof pause === 'number' && pause >= MIN_SITE_PAUSE && pause <= MAX_SITE_PAUSE
       ? { pause }
+      : {}),
+    ...(typeof pauseMs === 'number' && Number.isSafeInteger(pauseMs) && pauseMs >= 0
+      ? { pauseMs }
+      : {}),
+    ...(typeof concurrency === 'number' && Number.isSafeInteger(concurrency) && concurrency >= 1
+      ? { concurrency }
       : {}),
     ...(file ? { rulesFile: file } : {}),
     ...(answer ? { rulesLicence: answer } : {}),

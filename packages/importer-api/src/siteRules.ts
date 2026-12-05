@@ -35,8 +35,8 @@
  * importer comes with says of the same site, and the importer says what it
  * widens (`ImporterSites.widens`, with what every file widens in its
  * `reading` section, {@link readingWidenings}). What is no site's to decide
- * has no field: there is none for a shorter pause than the app's own,
- * another identity, reading past a refusal, or answering a check that asks
+ * has no field: there is none for another identity, reading past a rate limit,
+ * or answering a check that asks
  * whether the reader is a person. A file may keep the app off addresses
  * (`reading.keepOff`), and a file of the person's may record the site's
  * own permission to read some addresses by itself where `robots.txt` does
@@ -211,7 +211,7 @@ const builtInReader = reader.refine((name) => name !== RULES_READER && name !== 
 // ---------------------------------------------------------------------------
 // Blocks every part may have
 
-/** The pause between pages a file may give (`reading.pause`), in seconds. */
+/** Legacy `reading.pause` in seconds; new files use `pauseMs`. */
 export const READING_PAUSE_SECONDS = { min: 1, max: 60 } as const;
 
 /** A list of beginnings of addresses of the site (see `addressBeginningProblem`), each once. */
@@ -258,6 +258,8 @@ const readingDefaultsSchema = z.strictObject({
     .min(1)
     .max(READING_WAYS.length),
   pause: z.number().min(READING_PAUSE_SECONDS.min).max(READING_PAUSE_SECONDS.max).optional(),
+  pauseMs: z.number().int().min(0).optional(),
+  concurrency: z.number().int().min(1).optional(),
   keepOff: addressBeginnings.optional(),
 });
 
@@ -2982,6 +2984,21 @@ function formatProblem(value: Record<string, unknown>): SiteRulesProblem | null 
  * found (at most {@link MAX_SITE_RULES_PROBLEMS}), each naming its field in
  * plain words. Never throws.
  */
+/** Read the legacy seconds field as milliseconds, retaining it so editors can flag it. */
+function checkedPace(rules: SiteRules): SiteRules {
+  const readings = isReaderDefaults(rules)
+    ? [rules.readerDefaults.reading]
+    : isSiteFile(rules)
+      ? rules.parts.map((part) => part.reading)
+      : [];
+  for (const reading of readings) {
+    if (reading && reading.pauseMs === undefined && reading.pause !== undefined) {
+      reading.pauseMs = Math.round(reading.pause * 1000);
+    }
+  }
+  return rules;
+}
+
 export function checkSiteRules(value: unknown): SiteRulesCheck {
   const fail = (problems: SiteRulesProblem[]): SiteRulesCheck => ({
     ok: false,
@@ -3018,7 +3035,7 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
       ...menuProblems(full.value.readerDefaults.menu, ['readerDefaults', 'menu']),
       ...findProblems(full.value.find, full.value),
     ];
-    return whole.length > 0 ? fail(whole) : { ok: true, rules: full.value };
+    return whole.length > 0 ? fail(whole) : { ok: true, rules: checkedPace(full.value) };
   }
 
   const shape = checkAgainst(looseSiteFile, value, []);
@@ -3060,7 +3077,7 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
   const full = checkAgainst(siteFileSchema, value, []);
   if (!full.value) return fail(full.problems);
   const whole = [...siteFileProblems(full.value), ...findProblems(full.value.find, full.value)];
-  return whole.length > 0 ? fail(whole) : { ok: true, rules: full.value };
+  return whole.length > 0 ? fail(whole) : { ok: true, rules: checkedPace(full.value) };
 }
 
 /**
@@ -3288,6 +3305,41 @@ function keptOffOf(part: SitePart, files: readonly SiteRules[]): readonly string
  * the importer says (`ImporterSites.widens`); an importer may say more,
  * such as for a part read by `rules` on a host one of its readers reads.
  */
+/** The pace a part sets, with the reader's defaults underneath it. */
+function paceOf(part: SitePart, files: readonly SiteRules[]) {
+  const defaults = files.find(
+    (rules): rules is ReaderDefaultsFile =>
+      isReaderDefaults(rules) && rules.readerDefaults.reader === part.reader,
+  )?.readerDefaults.reading;
+  return {
+    pauseMs: part.reading?.pauseMs ?? defaults?.pauseMs ?? 1000,
+    concurrency: part.reading?.concurrency ?? defaults?.concurrency ?? 1,
+  };
+}
+
+function paceWidenings(
+  field: string,
+  pace: { pauseMs: number; concurrency: number },
+  base: { pauseMs: number; concurrency: number },
+  file: string,
+  what: string,
+): SiteRulesWidening[] {
+  const out: SiteRulesWidening[] = [];
+  if (pace.pauseMs < base.pauseMs) {
+    out.push({
+      field: `${field}.pauseMs`,
+      message: `waits ${pace.pauseMs} milliseconds between pages of ${what}, where ${file} asks for ${base.pauseMs} milliseconds`,
+    });
+  }
+  if (pace.concurrency > base.concurrency) {
+    out.push({
+      field: `${field}.concurrency`,
+      message: `reads ${pace.concurrency} pages at once of ${what}, where ${file} allows ${base.concurrency}`,
+    });
+  }
+  return out;
+}
+
 export function readingWidenings(
   rules: SiteRules,
   shipped: readonly { name: string; rules: SiteRules }[],
@@ -3309,7 +3361,18 @@ export function readingWidenings(
       base.name,
       `every site the reader “${reader}” reads`,
     );
-    return found ? [found] : [];
+    const current = rules.readerDefaults.reading;
+    const prior = base.rules.readerDefaults.reading;
+    return [
+      ...(found ? [found] : []),
+      ...paceWidenings(
+        'readerDefaults.reading',
+        { pauseMs: current.pauseMs ?? 1000, concurrency: current.concurrency ?? 1 },
+        { pauseMs: prior.pauseMs ?? 1000, concurrency: prior.concurrency ?? 1 },
+        base.name,
+        `every site the reader “${reader}” reads`,
+      ),
+    ];
   }
   if (!isSiteFile(rules)) return [];
   const sameSite = shipped.filter(
@@ -3341,6 +3404,9 @@ export function readingWidenings(
       compared = true;
       const found = keptOffWidening(field, kept, keptOffOf(like, files), file.name, what);
       if (found) out.push(found);
+      out.push(
+        ...paceWidenings(`${at}.reading`, paceOf(part, files), paceOf(like, files), file.name, what),
+      );
     }
     if (compared || readByRules(part)) return;
     const base = defaultsFile(part.reader);
@@ -3353,6 +3419,16 @@ export function readingWidenings(
       what,
     );
     if (found) out.push(found);
+    const prior = base.rules.readerDefaults.reading;
+    out.push(
+      ...paceWidenings(
+        `${at}.reading`,
+        paceOf(part, files),
+        { pauseMs: prior.pauseMs ?? 1000, concurrency: prior.concurrency ?? 1 },
+        base.name,
+        what,
+      ),
+    );
   });
   return out;
 }

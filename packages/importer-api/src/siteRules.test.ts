@@ -1371,6 +1371,30 @@ describe('an importer’s site rules files', () => {
     ).toEqual([[{ field: 'a', message: 'kept' }], []]);
   });
 
+  it('accepts milliseconds and concurrency and reads a legacy pause in seconds', () => {
+    const result = checkSiteRules({
+      format: 'atlas-site-rules',
+      version: 1,
+      readerDefaults: {
+        reader: 'example-engine',
+        reading: { ways: ['fetch'], pause: 3, concurrency: 2 },
+      },
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      rules: { readerDefaults: { reading: { pauseMs: 3000, concurrency: 2 } } },
+    });
+    const fast = checkSiteRules({
+      format: 'atlas-site-rules',
+      version: 1,
+      readerDefaults: {
+        reader: 'example-engine',
+        reading: { ways: ['fetch'], pauseMs: 0, concurrency: 2 },
+      },
+    });
+    expect(fast.ok).toBe(true);
+  });
+
   it('give the site’s pause, file and licence answer through what the importer says of a site', () => {
     const importer = {
       ...base,

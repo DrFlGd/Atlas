@@ -1,7 +1,6 @@
 import { GuideContents, loadPack, type ContentsFiling, type PackEntry } from '@atlas/core';
 import {
   DEFAULT_WAIT_SECONDS,
-  FETCH_PAUSE_MS,
   HOME_PAGE_KIND,
   MAP_KIND,
   MAX_PAGE_DATA_CHARS,
@@ -702,6 +701,7 @@ const limitsByOrigin = new Map<string, SiteLimits>();
 function limitsOf(importer: AtlasImporter, address: string): SiteLimits {
   const info = siteInfoOf(importer, address);
   const limits: SiteLimits = {
+    pauseMs: info.pauseMs ?? (info.pause === undefined ? 1000 : info.pause * 1000),
     ...(info.keepOff ? { keepOff: info.keepOff } : {}),
     ...(info.permission ? { permission: info.permission } : {}),
   };
@@ -727,7 +727,7 @@ async function fetchAsApp<T = ShellFetchedPage>(
   /** A longer pause than the app's own, as the site's rules file sets it. */
   pauseMs = 0,
 ): Promise<T | null> {
-  const wait = Math.max(pauseLeft(), lastFetchAt + Math.max(FETCH_PAUSE_MS, pauseMs) - Date.now());
+  const wait = Math.max(0, lastFetchAt + pauseMs - Date.now());
   if (wait > 0) await sleep(wait);
   if (id !== session) return null;
   try {
@@ -754,7 +754,9 @@ async function robotsFor(
   if (!answer) return null;
   const refusal = refusalOf(answer.status, answer.retryAfter);
   if (refusal) return { refusal };
-  const rules = rulesFromAnswer(answer);
+  const rules = [401, 403, 407, 451].includes(answer.status)
+    ? rulesFromAnswer(null)
+    : rulesFromAnswer(answer);
   robotsOf.set(origin, { session: owner, rules });
   return rules;
 }
@@ -793,9 +795,10 @@ async function askAsApp<T = ShellFetchedPage>(
   const verdict = fetchVerdict(robots, limits, address).verdict;
   if (verdict === 'kept-off') return { kind: 'kept-off' };
   if (verdict === 'robots') return { kind: 'robots' };
+  const pauseMs = Math.max(how?.pauseMs ?? limits.pauseMs ?? 1000, (robots.crawlDelay ?? 0) * 1000);
   const answer = how
-    ? await fetchAsApp(shell, address, id, how.ask, how.pauseMs)
-    : ((await fetchAsApp(shell, address, id)) as T | null);
+    ? await fetchAsApp(shell, address, id, how.ask, pauseMs)
+    : ((await fetchAsApp(shell, address, id, undefined, pauseMs)) as T | null);
   return answer ? { kind: 'answer', answer } : { kind: 'cancelled' };
 }
 
@@ -829,7 +832,7 @@ function wholePictures(
     if (!isAllowedPageUrl(url)) return failed('failed', 'This app does not read that address.');
     // The page's site's rules file: its addresses kept off, its permission and its pause.
     const limits = limitsOf(importer, pageUrl);
-    const pauseMs = (siteInfoOf(importer, pageUrl).pause ?? 0) * 1000;
+    const pauseMs = sitePauseMs(importer, pageUrl);
     try {
       const asked = await askAsApp(shell, url, id, limits, {
         ask: (at) => shell.tiles.fetchPicture(at),
@@ -914,7 +917,7 @@ function sceneModels(
     const field = request.pieces?.field ?? null;
     // The page's site's rules file: its addresses kept off, its permission and its pause.
     const limits = limitsOf(importer, pageUrl);
-    const pauseMs = (siteInfoOf(importer, pageUrl).pause ?? 0) * 1000;
+    const pauseMs = sitePauseMs(importer, pageUrl);
     let build: string | null = null;
     try {
       for (const url of addresses) {
@@ -1084,10 +1087,16 @@ async function fetchPage(
       if (asked.kind === 'refused') {
         return stop(`${asked.refusal} This app stopped and read no more pages.`);
       }
-      if (asked.kind === 'robots') return stop(robotsStopMessage(address, limits));
+      if (asked.kind === 'robots') return { state: 'failed', message: robotsStopMessage(address, limits) };
       const answer = asked.answer;
       const refusal = refusalOf(answer.status, answer.retryAfter);
       if (refusal) return stop(`${refusal} This app stopped and read no more pages.`);
+      if ([401, 403, 407, 451].includes(answer.status)) {
+        // A check page can use an ordinary refusal status. Let the reader recognise it.
+        if (!/<title[^>]*>\s*(?:just a moment|attention required|verify you are human|are you a robot|ddos-guard)|\bid=["'](?:challenge-form|challenge-running|cf-wrapper)["']/iu.test(answer.text)) {
+          return { state: 'failed', message: `The site refused to serve this page (${answer.status}).` };
+        }
+      }
       const { retryAfter: _, ...page } = answer;
       fetched.push(page);
       if (id === session) anchoredPages.keep(id, url, address, page);
@@ -1230,7 +1239,7 @@ function queueLookFiles(
     lookTried.byGame.set(packId, tried);
     const info = siteInfoOf(next.importer, next.pageUrl);
     const limits = limitsOf(next.importer, next.pageUrl);
-    const pauseMs = (info.pause ?? 0) * 1000;
+    const pauseMs = info.pauseMs ?? (info.pause === undefined ? 1000 : info.pause * 1000);
     const kept = await fetchLookFiles(
       next.look,
       next.pageUrl,
@@ -2005,15 +2014,9 @@ async function runPages(
         };
       },
     },
-    // A page read in the window kept from the page before follows after a shorter pause;
-    // a site whose rules file sets a longer pause (`SiteInfo.pause`) waits that long.
     (index) => {
-      const next = pages[index];
-      const pause =
-        next && keptInWindow(next.importer, next.url, sites[index]?.way)
-          ? pageWindows.pauseBefore(id, next.importer.id, next.url)
-          : RUN_PAUSE_MS;
-      return Math.max(pause, (sites[index]?.info.pause ?? 0) * 1000);
+      const info = sites[index]?.info;
+      return info?.pauseMs ?? (info?.pause === undefined ? 1000 : info.pause * 1000);
     },
     firstPauseMs,
   );
@@ -3942,7 +3945,8 @@ export function showGamesStep(step: 'plan' | 'going' | 'done'): void {
  */
 export function sitePauseMs(importer: AtlasImporter, url: string): number {
   try {
-    return (siteInfoOf(importer, url).pause ?? 0) * 1000;
+    const info = siteInfoOf(importer, url);
+    return info.pauseMs ?? (info.pause === undefined ? 1000 : info.pause * 1000);
   } catch {
     return 0;
   }
