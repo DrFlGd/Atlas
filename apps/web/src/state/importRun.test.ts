@@ -204,7 +204,9 @@ describe('ImportRun', () => {
         importPage(index) {
           opened.push(index);
           if (index === 0) return Promise.resolve({ kind: 'refused', message: 'Rate limited.' });
-          return new Promise<PageOutcome>((resolve) => { finish = resolve; });
+          return new Promise<PageOutcome>((resolve) => {
+            finish = resolve;
+          });
         },
         sleep: () => Promise.resolve(),
         onChange: () => undefined,

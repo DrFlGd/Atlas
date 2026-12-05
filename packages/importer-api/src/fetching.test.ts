@@ -117,7 +117,8 @@ describe('answers that stop a go', () => {
   it('stops on a refusal, a request to slow down or a site not serving', () => {
     for (const status of [429, 503]) expect(refusalOf(status)).not.toBeNull();
     expect(refusalOf(200, '120')).toMatch(/slow down/);
-    for (const status of [200, 301, 401, 403, 404, 407, 410, 451, 500]) expect(refusalOf(status)).toBeNull();
+    for (const status of [200, 301, 401, 403, 404, 407, 410, 451, 500])
+      expect(refusalOf(status)).toBeNull();
   });
 });
 

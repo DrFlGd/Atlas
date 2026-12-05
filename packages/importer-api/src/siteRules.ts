@@ -3405,7 +3405,13 @@ export function readingWidenings(
       const found = keptOffWidening(field, kept, keptOffOf(like, files), file.name, what);
       if (found) out.push(found);
       out.push(
-        ...paceWidenings(`${at}.reading`, paceOf(part, files), paceOf(like, files), file.name, what),
+        ...paceWidenings(
+          `${at}.reading`,
+          paceOf(part, files),
+          paceOf(like, files),
+          file.name,
+          what,
+        ),
       );
     }
     if (compared || readByRules(part)) return;

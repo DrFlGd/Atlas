@@ -211,6 +211,9 @@ function SiteRow({ entry }: { entry: SiteEntry }) {
             Your file {entry.replacedBy} is switched on and is used in place of this one.
           </span>
         ) : null}
+        {entry.legacyPause ? (
+          <span className="small">This file uses the old pause field in seconds. Use pauseMs in milliseconds instead.</span>
+        ) : null}
         {entry.widens.length > 0 ? (
           <div className="small" data-testid="site-widens">
             It widens the limits of the importers’ shipped files, or takes the place of one of their

@@ -18,8 +18,13 @@ jobs:
       - name: Generate schema and formatting patch
         run: |
           ATLAS_WRITE_SITE_RULES_SCHEMA=1 pnpm --filter @atlas/importer-api test src/siteRules.test.ts -t 'the one the format makes'
-          pnpm exec prettier --write apps/web/src/state/importing.ts apps/web/src/state/importRun.ts apps/web/src/state/importRun.test.ts packages/importer-api/site-rules/atlas-site-rules.md packages/importer-api/site-rules/atlas-site-rules.schema.json packages/importer-api/src/fetching.test.ts packages/importer-api/src/siteRules.ts
+          pnpm exec prettier --write apps/web/src/desktop.ts apps/web/src/state/importing.ts apps/web/src/state/importRun.ts apps/web/src/state/importRun.test.ts apps/web/src/state/siteRules.ts apps/web/src/library/SitesSettings.tsx packages/importer-api/site-rules/atlas-site-rules.md packages/importer-api/site-rules/atlas-site-rules.schema.json packages/importer-api/src/fetching.test.ts packages/importer-api/src/siteRules.ts packages/importer-api/src/siteRules.test.ts
           git diff --no-ext-diff
+      - name: Rust formatting patch
+        if: always()
+        run: |
+          rustfmt --edition 2021 apps/desktop/src-tauri/src/imports.rs apps/desktop/src-tauri/src/commands.rs
+          git diff --no-ext-diff -- '*.rs'
       - name: Typecheck
         if: always()
         run: pnpm typecheck

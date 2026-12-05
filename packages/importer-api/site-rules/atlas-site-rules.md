@@ -137,14 +137,14 @@ A part with a built-in reader may leave out `reading`, `pictures`, `licence` and
 
 ### `reading`
 
-| Field        | Form                                                            | Meaning                                                                                                                                                                 |
-| ------------ | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ways`       | list of 1 to 3 of `fetch`, `window`, `browse`, each once        | The ways offered to the owner, the first being the one used unless they choose another                                                                                  |
-| `pauseMs`    | whole number of milliseconds, 0 or more                           | The pause each worker waits after a page. The reader's defaults supply the value when the site does not. |
-| `concurrency` | whole number, 1 or more                                          | The number of pages that may be read at once. The default is 1. |
-| `pause`      | legacy seconds field, 1 to 60                                    | Old files are still read: the value is converted to milliseconds. Use `pauseMs` in new files. |
-| `keepOff`    | list of at most 50 beginnings of addresses, such as `/private/` | Addresses the app never opens on its own for this site (see "Addresses the app keeps off, and a permission from the site")                                              |
-| `permission` | object with `from`, `on` and `allows`                           | In a file of the owner's only: the site's own permission for the app to read some addresses by itself where its `robots.txt` does not allow them (see the same section) |
+| Field         | Form                                                            | Meaning                                                                                                                                                                 |
+| ------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ways`        | list of 1 to 3 of `fetch`, `window`, `browse`, each once        | The ways offered to the owner, the first being the one used unless they choose another                                                                                  |
+| `pauseMs`     | whole number of milliseconds, 0 or more                         | The pause each worker waits after a page. The reader's defaults supply the value when the site does not.                                                                |
+| `concurrency` | whole number, 1 or more                                         | The number of pages that may be read at once. The default is 1.                                                                                                         |
+| `pause`       | legacy seconds field, 1 to 60                                   | Old files are still read: the value is converted to milliseconds. Use `pauseMs` in new files.                                                                           |
+| `keepOff`     | list of at most 50 beginnings of addresses, such as `/private/` | Addresses the app never opens on its own for this site (see "Addresses the app keeps off, and a permission from the site")                                              |
+| `permission`  | object with `from`, `on` and `allows`                           | In a file of the owner's only: the site's own permission for the app to read some addresses by itself where its `robots.txt` does not allow them (see the same section) |
 
 The three ways, as the owner sees them:
 

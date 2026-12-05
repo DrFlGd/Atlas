@@ -132,6 +132,8 @@ export interface SiteEntry {
   problems: string[];
   /** What a file of the person's widens against the files the importers come with, in plain words. */
   widens: string[];
+  /** The file still uses the old pause in seconds. */
+  legacyPause?: boolean;
   /** It can be tried on a saved page: an importer of this app says it can try it (see {@link trierFor}). */
   tryable: boolean;
   /** Its text can be opened in the rules file editor: a file of the person's that could be read, or a shipped file. */
@@ -635,6 +637,10 @@ function entriesOf(state: SitesState, importers: readonly AtlasImporter[]): Site
     answers.get(key) ??
     readers.flatMap((importer) => inWords(siteRulesProblemsOf(importer, rules)));
 
+  const legacyPause = (rules: SiteRules | null) =>
+    rules !== null && (isReaderDefaults(rules)
+      ? rules.readerDefaults.reading?.pause !== undefined
+      : isSiteFile(rules) && rules.parts.some((part) => part.reading?.pause !== undefined));
   const own = state.own.map((file): SiteEntry => {
     const on = isOn(file, state.switches);
     const rules = file.rules;
@@ -669,6 +675,7 @@ function entriesOf(state: SitesState, importers: readonly AtlasImporter[]): Site
       replaces: on && replacing ? replacing.title : null,
       problems: [...new Set(problems)],
       widens: rules ? wideningsOf(rules, importers) : [],
+      ...(legacyPause(rules) ? { legacyPause: true } : {}),
       tryable: tryableBy(rules, importers),
       editable: file.text !== null,
       shipped: shipped && replacing ? { name: shipped.name, importer: replacing.title } : null,
@@ -698,6 +705,7 @@ function entriesOf(state: SitesState, importers: readonly AtlasImporter[]): Site
               ]),
             ],
         widens: [],
+        ...(legacyPause(file.rules) ? { legacyPause: true } : {}),
         tryable: tryableBy(file.rules, importers),
         editable: true,
       };

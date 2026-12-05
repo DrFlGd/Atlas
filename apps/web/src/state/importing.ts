@@ -524,11 +524,28 @@ let currentImporter: string | null = null;
  * The import window: one at a time, kept for the pages of a go that an
  * importer opens in a window through `fetch.inWindow` (`pageWindow.ts`).
  */
+const newPageWindows = () => new PageWindows({ sleep, now: () => Date.now(), report });
 const pageWindows = new PageWindows({
   sleep: (ms) => sleep(ms),
   now: () => Date.now(),
   report,
 });
+
+type ImportWindowBridge = NonNullable<typeof desktop>['importWindow'];
+
+/** Each worker has its own visible, private import window. */
+function windowFor(shell: NonNullable<typeof desktop>, slot: number): ImportWindowBridge {
+  const bridge = shell.importWindow;
+  return {
+    ...bridge,
+    open: (url, reader, importer, purpose, measure, keep, browse) =>
+      bridge.open(url, reader, importer, purpose, measure, keep, browse, slot),
+    navigate: (url, reader, importer) => bridge.navigate(url, reader, importer, slot),
+    poll: () => bridge.poll(slot),
+    runOnce: (script, argument) => bridge.runOnce(script, argument, slot),
+    close: () => bridge.close(slot),
+  };
+}
 
 /** What is left of the pause after the page window last let go of a page (closed it, or read a kept window's page). */
 const pauseLeft = () => Math.max(0, pageWindows.releasedAt + RUN_PAUSE_MS - Date.now());
@@ -589,14 +606,15 @@ async function readPage(
   way?: ReadingWay,
   /** For a page read in the window: run once its data is read, while the window shows it. */
   afterRead?: () => Promise<void>,
+  window?: { pages: PageWindows; bridge: ImportWindowBridge },
 ): Promise<PageRead> {
   // A site read only as the person browses it: nothing is opened or fetched by itself.
   if (way === 'browse') return { state: 'failed', message: BROWSE_ONLY };
   const fetcher = fetcherFor(importer, reading, url, way);
   if (fetcher) return fetchPage(shell, url, fetcher, importer, id, reading);
   const { pageReader, waitSeconds } = readerFor(importer, reading, url);
-  return pageWindows.read(
-    shell.importWindow,
+  return (window?.pages ?? pageWindows).read(
+    window?.bridge ?? shell.importWindow,
     {
       url,
       importer,
@@ -1178,6 +1196,7 @@ function windowStyles(
   shell: NonNullable<typeof desktop>,
   importer: AtlasImporter,
   url: string,
+  bridge: ImportWindowBridge = shell.importWindow,
 ): { afterRead: () => Promise<void>; sheets: () => PageSheets } | null {
   const reader = importer.styleReader;
   // A page with a reader of its own is read for its data only (`pageReaderFor`).
@@ -1188,7 +1207,7 @@ function windowStyles(
       const packs = useAtlas.getState().library?.packs ?? [];
       const marks = await marksFor(shell.library, gameOfSite(importer, url, packs));
       styles = await readPageStyles(
-        (script, argument) => shell.importWindow.runOnce(script, argument),
+        (script, argument) => bridge.runOnce(script, argument),
         reader,
         marks,
       );
@@ -1927,15 +1946,16 @@ async function runPages(
   const id = ++session;
   const firstSite = sites[0];
   const concurrency =
-    firstSite?.way === 'fetch' &&
+    firstSite && firstSite.way !== 'browse' &&
     pages.every((page, index) =>
-      sites[index]?.way === 'fetch' &&
+      sites[index]?.way === firstSite.way &&
       sites[index]?.info.key === firstSite.info.key &&
       page.importer.id === pages[0]?.importer.id
     )
       ? firstSite.info.concurrency ?? 1
       : 1;
-  // Only the network reads overlap; licence prompts, conversion and saving remain ordered.
+  const workerWindows = new Map<number, { pages: PageWindows; bridge: ImportWindowBridge }>();
+  // Only the page reads overlap; licence prompts, conversion and saving remain ordered.
   let saveTail = Promise.resolve();
   const run = new ImportRun(
     pages.map((page) => page.url),
@@ -1945,12 +1965,17 @@ async function runPages(
       onChange: (state) => {
         if (id === session) setPhase({ kind: 'run', run: state, shownPackId: null, update });
       },
-      async importPage(index, url, update) {
+      async importPage(index, url, update, worker) {
         const { importer, listed } = pages[index]!;
         const site = sites[index];
         currentImporter = importer.id;
         const kept = keptInWindow(importer, url, site?.way);
-        const styles = kept ? windowStyles(shell, importer, url) : null;
+        let window = worker === undefined ? undefined : workerWindows.get(worker);
+        if (worker !== undefined && !window && site?.way === 'window') {
+          window = { pages: newPageWindows(), bridge: windowFor(shell, worker) };
+          workerWindows.set(worker, window);
+        }
+        const styles = kept ? windowStyles(shell, importer, url, window?.bridge) : null;
         const read = await readPage(
           shell,
           url,
@@ -1964,6 +1989,7 @@ async function runPages(
           kept ? id : null,
           site?.way,
           styles?.afterRead,
+          window,
         );
         if (read.state !== 'ready') {
           if (read.state === 'cancelled') {
@@ -2136,6 +2162,7 @@ async function runPages(
   if (currentRun === run) currentRun = null;
   // The window kept for the go's pages closes with it, however it ended.
   await pageWindows.release(shell.importWindow, id);
+  await Promise.all([...workerWindows.values()].map(({ pages, bridge }) => pages.close(bridge)));
   // The style sheets its pages named, once its pages are all read.
   afterSessionStyles(shell, id, final.stopReason !== null);
   // The links of the pages read, written every few seconds during the go, are all written now.

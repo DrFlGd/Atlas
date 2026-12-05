@@ -446,6 +446,7 @@ export interface RunDriver {
     index: number,
     url: string,
     update: (state: RunPageState) => void,
+    worker?: number,
   ): Promise<PageOutcome>;
   /** Waits `ms` milliseconds. */
   sleep(ms: number): Promise<void>;
@@ -535,7 +536,7 @@ export class ImportRun {
       for (const wake of this.workerWakes) wake();
     };
     await wait(this.firstPauseMs);
-    const worker = async () => {
+    const worker = async (_: unknown, workerIndex: number) => {
       let previous: number | null = null;
       while (!stopped() && next < this.state.pages.length) {
         if (previous !== null) {
@@ -545,7 +546,7 @@ export class ImportRun {
         const index = next++;
         const outcome = await this.driver.importPage(index, this.state.pages[index]!.url, (state) => {
           this.set(updatePage(this.state, index, state));
-        });
+        }, workerIndex + 1);
         this.set(updatePage(this.state, index, pageState(outcome)));
         if (outcome.kind === 'refused') stop('refused');
         else if (outcome.kind === 'closed') stop('closed');

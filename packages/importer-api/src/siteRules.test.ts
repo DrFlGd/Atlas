@@ -1589,13 +1589,18 @@ describe('the demo importer that reads wikis by site rules files', () => {
         message:
           'reads north.quiet-archive.example, which the file “quiet-archive.refused.atlas-site.json” of the importer refuses: This app does not read the Quiet Archive’s wikis, so nothing was opened or added.',
       },
+      {
+        field: 'parts[0].reading.pauseMs',
+        message:
+          'waits 1000 milliseconds between pages of harbour.example.net, north.quiet-archive.example, where harbour-wiki.atlas-site.json asks for 5000 milliseconds',
+      },
     ]);
     // Fewer ways, or a refusal of the person's, widen nothing.
     const narrower = checkSiteRules({
       format: 'atlas-site-rules',
       version: 1,
       site: { id: 'harbour-wiki', name: 'Harbour Wiki', hosts: ['harbour.example.net'] },
-      parts: [{ type: 'wiki', reader: 'other-wiki', reading: { ways: ['browse'] } }],
+      parts: [{ type: 'wiki', reader: 'other-wiki', reading: { ways: ['browse'], pauseMs: 5000 } }],
     });
     if (!narrower.ok) throw new Error('The file has problems.');
     expect(siteRulesWideningsOf(importer, narrower.rules)).toEqual([]);
