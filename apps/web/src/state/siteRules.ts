@@ -1454,6 +1454,13 @@ export function importerNotesOf(rules: SiteRules): SiteRulesProblem[] {
   ];
 }
 
+/**
+ * What a file widens against the files the importers come with, in plain
+ * words, for the importers of the Sites screen (`loadSites`): for "Set up
+ * this site" to say before the file is saved and switched on.
+ */
+export const wideningsInWords = (rules: SiteRules): string[] => wideningsOf(rules, screenImporters);
+
 /** What saving a checked file from the editor would do, for the editor to say first. */
 export interface RulesSaving {
   /** The name it is saved under, which its contents give it. */
