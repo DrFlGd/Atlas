@@ -62,10 +62,20 @@ test('adds a map in the Import workspace, then finds it in the Library', async (
   await expect(pane).toHaveAttribute('data-pack', 'test-valley');
   await expect(pane.getByTestId('library-facts')).toContainText('1 map');
 
-  // More: each thing it does, with a sentence. Check the site for changes is on the card only.
+  // More: each thing it does is its name alone with a mouse; its sentence shows beside the
+  // menu for the row the pointer is on. Check the site for changes is on the card only.
   await pane.getByTestId('library-more').click();
   const more = page.getByTestId('library-more-menu');
   await expect(more.getByTestId('export-pack')).toContainText('Export to a file…');
+  const exportRow = more.getByTestId('export-pack');
+  expect((await exportRow.boundingBox())!.height).toBeLessThan(48);
+  await exportRow.hover();
+  const says = page.getByTestId('library-more-says');
+  await expect(says).toBeVisible();
+  await expect(says).toContainText('Export to a file…');
+  await expect(says).toContainText(
+    (await exportRow.locator('.library-more-sentence').textContent()) ?? '',
+  );
   await expect(more.getByTestId('update-pack')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(more).toBeHidden();
