@@ -106,10 +106,10 @@ test('adds the maps and checklist of a game from its game page, and updates it l
   // Open Test Valley: the game, in the Library.
   await page.getByTestId('add-map-done').click();
   await expect(page.getByTestId('library-game-pane')).toHaveAttribute('data-pack', 'test-valley');
-  // The Library's Settings and the app's name say which app and version this is.
-  await page.getByTestId('library-settings').click();
+  // Settings says which app and version this is.
+  await page.getByTestId('section-settings').click();
   await expect(page.getByTestId('app-version')).toHaveText('Atlas 0.0.0');
-  await expect(page.locator('.brand')).toHaveAttribute('title', 'Atlas 0.0.0');
+  await page.getByTestId('section-library').click();
   const row = page.locator('[data-testid="library-game"][data-pack="test-valley"]');
   await expect(page.getByTestId('update-all')).toBeVisible();
   await row.click();

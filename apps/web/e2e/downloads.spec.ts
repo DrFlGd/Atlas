@@ -958,7 +958,7 @@ test.describe('location photos', () => {
     });
     await openLibraryGame(page, 'remote');
     await expect(photos.getByTestId('library-photos-again')).toBeVisible();
-    await page.getByTestId('library-settings').click();
+    await page.getByTestId('section-settings').click();
     const choice = page.getByTestId('setting-photos');
     await expect(choice).toHaveAttribute('data-size', 'full');
     await expect(page.getByTestId('setting-photos-full')).toContainText('Full size');
