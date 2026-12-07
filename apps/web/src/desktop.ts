@@ -2327,7 +2327,24 @@ export interface DesktopBridge {
       includeTypePictures?: boolean,
       includeVideos?: boolean,
       includeLook?: boolean,
+      /**
+       * The day it is written, as `YYYY-MM-DD` on this computer: the name
+       * offered is then `<Game> - <Site> - <day>.atlaspack`.
+       */
+      day?: string,
     ): Promise<PackFileExported | null>;
+    /**
+     * In an app with downloads: writes the game's pack file into the packs
+     * folder without asking where (a job that is done), named
+     * `<Game> - <Site> - <day>.atlaspack`, with the wiki's own look when the
+     * game keeps one.
+     */
+    exportToPacks(
+      packId: string,
+      detail: Detail,
+      day: string,
+      includeVideos?: boolean,
+    ): Promise<PackFileExported>;
     /** Asks for a file to import and reads its description. Null when the dialog was closed. */
     pick(): Promise<PackFileInfo | null>;
     /** Reads the description of the file at a path the app has (for example from Android's picker). */
@@ -2782,6 +2799,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
         includeTypePictures,
         includeVideos,
         includeLook,
+        day,
       ) =>
         call('packfile_export', {
           id,
@@ -2793,6 +2811,14 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           smallerPictures: smallerPictures ?? false,
           includeVideos: includeVideos ?? false,
           includeLook: includeLook ?? false,
+          ...(day ? { day } : {}),
+        }),
+      exportToPacks: (id, detail, day, includeVideos) =>
+        call('packfile_export_to_packs', {
+          id,
+          detail,
+          day,
+          includeVideos: includeVideos ?? false,
         }),
       pick: () => call('packfile_pick'),
       inspect: (path) => call('packfile_inspect', { path }),

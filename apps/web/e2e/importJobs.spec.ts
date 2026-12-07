@@ -20,7 +20,7 @@ test.beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
 });
 
-test('saves imports as jobs, lists them in Downloads, changes them and runs them one after another', async ({
+test('saves imports as jobs, lists them in Downloads, changes them and runs those of one site one after another', async ({
   page,
 }) => {
   const errors = collectErrors(page);
@@ -61,7 +61,7 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs them
   const jobs = panel.getByTestId('saved-job');
   await expect(jobs).toHaveCount(2);
   await expect(jobs.nth(0).getByTestId('saved-job-text')).toHaveText(
-    'Reads 2 map pages on Demo map site, one at a time.',
+    'Reads 2 pages on Demo map site.',
   );
   await expect(jobs.nth(1).getByTestId('saved-job-text')).toContainText(
     'Adds 3 games from Demo map site, one at a time',
@@ -79,9 +79,7 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs them
   await pagesJob.getByTestId('saved-job-change').click();
   await pagesJob.getByTestId('saved-job-pages').fill(url('test-valley', 'east-field'));
   await pagesJob.getByTestId('saved-job-change-save').click();
-  await expect(pagesJob.getByTestId('saved-job-text')).toHaveText(
-    'Reads 1 map page on Demo map site, one at a time.',
-  );
+  await expect(pagesJob.getByTestId('saved-job-text')).toHaveText('Reads 1 page on Demo map site.');
   const gamesJob = jobs.nth(1);
   await gamesJob.getByTestId('saved-job-change').click();
   await gamesJob.getByTestId('saved-job-game').filter({ hasText: 'Demo again' }).click();
@@ -93,16 +91,19 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs them
   const kept = (await storedSetting(page, 'importJobs')) as { name: string }[];
   expect(kept.map((job) => job.name)).toEqual(['East Field only', 'Demo map site: 3 games']);
 
-  // Started together: one after another, the second waiting its turn.
-  await gamesJob.getByTestId('saved-job-start').click();
-  await expect(gamesJob).toHaveAttribute('data-state', 'running');
-  await expect(pagesJob.getByTestId('saved-job-start')).toHaveText('Start after the job running');
-  await pagesJob.getByTestId('saved-job-start').click();
-  await expect(pagesJob).toHaveAttribute('data-state', 'queued');
-  await expect(pagesJob).toHaveAttribute('data-state', 'idle', { timeout: 150_000 });
-  await expect(gamesJob.getByTestId('saved-job-last')).toContainText('2 games added.');
+  // Started together: one site, so one after another, the second waiting its turn. Jobs
+  // started are listed first, in the order of the queue.
+  const gamesRow = jobs.filter({ hasText: 'Demo map site: 3 games' });
+  const pagesRow = jobs.filter({ hasText: 'East Field only' });
+  await gamesRow.getByTestId('saved-job-start').click();
+  await expect(gamesRow).toHaveAttribute('data-state', 'running');
+  await pagesRow.getByTestId('saved-job-start').click();
+  await expect(pagesRow).toHaveAttribute('data-state', 'queued');
+  await expect(pagesRow.getByTestId('saved-job-now')).toContainText('Waits for 1 job');
+  await expect(pagesRow).toHaveAttribute('data-state', 'done', { timeout: 150_000 });
+  await expect(gamesRow.getByTestId('saved-job-last')).toContainText('2 games added.');
   // East Field was added by the games just before: it is read again, as a refresh.
-  await expect(pagesJob.getByTestId('saved-job-last')).toContainText('refreshed');
+  await expect(pagesRow.getByTestId('saved-job-last')).toContainText('refreshed');
   await panel.screenshot({ path: `${SHOTS}/2-jobs-ran.png` });
   // One page at a time with the pause between them, the games first (`openedPages` checks the pause).
   expect((await openedPages(page)).slice(listOpened)).toEqual([
@@ -116,8 +117,8 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs them
   ]);
 
   // Removed after asking; what it added stays.
-  await pagesJob.getByTestId('saved-job-remove').click();
-  await pagesJob.getByTestId('saved-job-remove-confirm').click();
+  await pagesRow.getByTestId('saved-job-remove').click();
+  await pagesRow.getByTestId('saved-job-remove-confirm').click();
   await expect(jobs).toHaveCount(1);
   expect(realErrors(errors)).toEqual([]);
 });

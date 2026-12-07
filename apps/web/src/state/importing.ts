@@ -4305,42 +4305,69 @@ export function pagesOfChoice(): JobPage[] {
 }
 
 /**
- * Why a page cannot be read without the person, or null when it can: a
- * site the person chose to read only as they browse it, or one that shows
- * its pages only to a person, who confirms it in the app's window.
+ * Why a page cannot be read as a job, or null when it can: a site the
+ * person chose to read only as they browse it, where this app never opens
+ * a page by itself. A site that shows its pages only to a person is read
+ * as a job in a window of this app: when a page waits for the person to
+ * answer a check there, the job shows "Needs you" (see `importJobs.ts`).
  */
 export async function needsPerson(
   importer: AtlasImporter,
   url: string,
-  reading: 'map' | 'game' = 'map',
+  _reading: 'map' | 'game' = 'map',
 ): Promise<string | null> {
   const way = (await readingOf(importer, url))?.way;
   if (way === 'browse') {
     return 'You chose to read its site only as you browse it, so this app never opens its pages by itself.';
   }
-  const fetch = reading === 'game' ? importer.games?.fetch : importer.fetch;
-  if (fetch && (way === 'window' || (way === undefined && readsInWindow(fetch, url)))) {
-    return 'Its site shows its pages only to a person, who confirms it in the window of this app, so it cannot run by itself.';
-  }
   return null;
 }
 
-/** Reads the pages of a job as one go, without showing a game at the end. */
-export async function runJobPages(pages: readonly JobPage[]): Promise<RunState | null> {
+/** Whether a page is read in a window of this app, where the person may be asked to answer a check. */
+export async function readsInAWindow(
+  importer: AtlasImporter,
+  url: string,
+  reading: 'map' | 'game' = 'map',
+): Promise<boolean> {
+  const way = (await readingOf(importer, url))?.way;
+  if (way === 'window') return true;
+  if (way === 'fetch' || way === 'browse') return false;
+  const fetch = reading === 'game' ? importer.games?.fetch : importer.fetch;
+  return !fetch || readsInWindow(fetch, url);
+}
+
+/**
+ * Reads the pages of a job as one go, without showing a game at the end.
+ * With `job`, beside the session shown (see {@link JobSessionHooks}), from
+ * Downloads: `follow` says how far the links of its pages are followed.
+ */
+export async function runJobPages(
+  pages: readonly JobPage[],
+  options: { job?: JobSessionHooks; follow?: FollowLinks; firstPauseMs?: number } = {},
+): Promise<RunState | null> {
   const importers = await loadImporters();
-  return startRun(
-    pages.map((page) => {
-      const importer = importers.find((one) => one.id === page.importerId) ?? null;
-      return {
-        url: page.url,
-        importer,
-        problem: importer ? null : 'The importer that read this page is not in this app now.',
-        listed: { title: page.title },
-      };
-    }),
-    0,
-    { show: false },
-  );
+  const checked = pages.map((page) => {
+    const importer = importers.find((one) => one.id === page.importerId) ?? null;
+    return {
+      url: page.url,
+      importer,
+      problem: importer ? null : 'The importer that read this page is not in this app now.',
+      listed: { title: page.title },
+    };
+  });
+  const follow =
+    options.follow && options.follow !== 'ticked'
+      ? new Map(pages.map((page) => [page.importerId, options.follow!] as const))
+      : undefined;
+  const settings = {
+    show: false,
+    ...(follow ? { follow } : {}),
+    ...(options.firstPauseMs ? { firstPauseMs: options.firstPauseMs } : {}),
+  };
+  // A job's session runs beside others: it is not counted among what the steps of adding wait for.
+  return options.job
+    ? runPages(checked, 0, { ...settings, job: options.job })
+    : startRun(checked, 0, settings);
 }
 
 // ---------------------------------------------------------------------------

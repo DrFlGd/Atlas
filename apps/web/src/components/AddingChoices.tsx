@@ -6,6 +6,7 @@ import {
   type FollowLinks,
 } from '../state/followLinks';
 import {
+  JOBS_AT_ONCE_LABELS,
   LICENCE_DEFAULT_LABELS,
   LOOK_DEFAULT_LABELS,
   PICTURES_DEFAULT_LABELS,
@@ -441,6 +442,35 @@ export function AddingForm({
             />
           </div>
           {say('videoCaptionLanguages')}
+        </div>
+      ) : null}
+      {__ATLAS_DOWNLOADS__ && shows('jobsAtOnce') ? (
+        <div className="adding-setting">
+          <div className="settings-grid">
+            <Choice
+              label="Jobs at once, on different sites"
+              value={values.jobsAtOnce}
+              labels={JOBS_AT_ONCE_LABELS}
+              testId={`${testPrefix}-jobsAtOnce`}
+              onChange={(value) => {
+                change('jobsAtOnce', value);
+              }}
+            />
+          </div>
+          {say('jobsAtOnce')}
+        </div>
+      ) : null}
+      {__ATLAS_DOWNLOADS__ && shows('autoPack') ? (
+        <div className="adding-setting">
+          <Tick
+            label="Make the .atlaspack file when a job is done"
+            checked={values.autoPack}
+            testId={`${testPrefix}-autoPack`}
+            onChange={(value) => {
+              change('autoPack', value);
+            }}
+          />
+          {say('autoPack')}
         </div>
       ) : null}
     </div>

@@ -2026,6 +2026,11 @@
   overflow-wrap: anywhere;
 }
 
+/* One line of what a job does now, in Downloads. */
+.saved-job-line {
+  display: block;
+}
+
 .saved-job-form {
   display: flex;
   flex-direction: column;

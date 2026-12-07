@@ -605,7 +605,11 @@ pub fn cascade_offset(slot: u32) -> f64 {
 /// number when it is one of several windows.
 #[cfg_attr(mobile, allow(dead_code))]
 pub fn window_title(browse: bool, host: &str, slot: u32) -> String {
-    let what = if browse { "Browse and keep" } else { "Add a map" };
+    let what = if browse {
+        "Browse and keep"
+    } else {
+        "Add a map"
+    };
     if slot == 0 {
         format!("{what} \u{2013} {host}")
     } else {
@@ -964,10 +968,8 @@ impl Imports {
                     if let (Ok(at), Ok(scale)) = (window.outer_position(), window.scale_factor()) {
                         #[allow(clippy::cast_possible_truncation)]
                         let step = (offset * scale).round() as i32;
-                        let _ = window.set_position(tauri::PhysicalPosition::new(
-                            at.x + step,
-                            at.y + step,
-                        ));
+                        let _ = window
+                            .set_position(tauri::PhysicalPosition::new(at.x + step, at.y + step));
                     }
                 }
             }

@@ -1,13 +1,19 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { JobEntry } from '../desktop';
+import { endRun, newRun, updatePage } from './importRun';
 import {
+  PICTURES_POLL_MS,
   changeJob,
+  downloadsQuiet,
   jobName,
   jobText,
   keptJobs,
   loadJobs,
   removeJob,
   renameJob,
+  runDiagnostics,
   saveJob,
+  siteOfJob,
   useImportJobs,
   type JobWhat,
 } from './importJobs';
@@ -44,7 +50,7 @@ describe('jobs', () => {
   });
 
   it('says what a job reads, and names it', () => {
-    expect(jobText(pages)).toBe('Reads 2 map pages on Demo map site, one at a time.');
+    expect(jobText(pages)).toBe('Reads 2 pages on Demo map site.');
     expect(jobName(pages)).toBe('Demo map site: 2 pages');
     expect(jobText(games)).toBe(
       'Adds 2 games from Demo map site, one at a time: each game page, then its maps not in your maps folder yet. The list gives 3 maps for 1 game. Files them under Tern 16.',
@@ -80,5 +86,85 @@ describe('jobs', () => {
       good,
     ]);
     expect(keptJobs(null)).toEqual([]);
+  });
+
+  it('keeps a job’s own choices and the pages it left, and drops what is not one', () => {
+    const job = {
+      id: 'job-2',
+      name: 'B',
+      createdAt: '2026-11-21T00:00:00.000Z',
+      updatedAt: '2026-11-21T00:00:00.000Z',
+      what: pages,
+      follow: 'all',
+      autoPack: true,
+      left: [`${SITE}/a/west`],
+    };
+    expect(keptJobs([job])).toEqual([job]);
+    expect(keptJobs([{ ...job, follow: 'far', autoPack: 'yes', left: [3] }])).toEqual([
+      { id: 'job-2', name: 'B', createdAt: job.createdAt, updatedAt: job.updatedAt, what: pages },
+    ]);
+  });
+
+  it('knows a job’s site: the host of its first page or of its list, without www.', () => {
+    expect(siteOfJob(pages)).toBe('maps.example.com');
+    expect(siteOfJob({ ...games, catalogue: 'https://www.games.example.org/list' })).toBe(
+      'games.example.org',
+    );
+  });
+});
+
+describe('what a running job shows', () => {
+  it('counts the pages read and found, and the page open now', () => {
+    let run = newRun([`${SITE}/a`, `${SITE}/b`, `${SITE}/c`]);
+    run = updatePage(run, 0, {
+      kind: 'added',
+      game: 'G',
+      map: 'A',
+      packId: 'g',
+      refreshed: false,
+    });
+    run = updatePage(run, 1, { kind: 'failed', message: 'No.', cause: 'other' });
+    run = updatePage(run, 2, {
+      kind: 'open',
+      startedAt: 0,
+      now: 0,
+      waitSeconds: 30,
+      loading: false,
+      attention: true,
+    });
+    expect(runDiagnostics(run)).toEqual({
+      currentPage: `${SITE}/c`,
+      pagesDone: 2,
+      pagesFound: 3,
+      needsYou: true,
+    });
+    expect(runDiagnostics(endRun(run, null)).needsYou).toBe(false);
+  });
+});
+
+describe('downloadsQuiet', () => {
+  const entry = (packId: string, state: string): JobEntry =>
+    ({ key: packId, packId, kind: 'images', job: { state } }) as unknown as JobEntry;
+
+  it('waits until no download of the games goes on, two looks in a row', async () => {
+    const looks: JobEntry[][] = [
+      [entry('g', 'running')],
+      [entry('g', 'queued'), entry('other', 'running')],
+      [entry('g', 'done')],
+      [entry('other', 'running')],
+    ];
+    const waits: number[] = [];
+    let asked = 0;
+    const quiet = await downloadsQuiet(
+      ['g'],
+      () => Promise.resolve(looks[Math.min(asked++, looks.length - 1)]!),
+      (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    );
+    expect(quiet).toBe(true);
+    expect(asked).toBe(4);
+    expect(waits).toEqual(Array(4).fill(PICTURES_POLL_MS));
   });
 });

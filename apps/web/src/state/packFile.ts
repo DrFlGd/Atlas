@@ -173,7 +173,18 @@ export async function exportPackFile(
     withTypePictures,
     withVideos,
     withLook,
+    localDay(),
   );
+}
+
+/**
+ * Today on this computer as `YYYY-MM-DD`, for the name of a pack file
+ * (`<Game> - <Site> - 2026-12-07.atlaspack`): it sorts by date and is a
+ * safe file name on Windows.
+ */
+export function localDay(now: Date = new Date()): string {
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
 /** What adding the person's own records from a pack file did. */

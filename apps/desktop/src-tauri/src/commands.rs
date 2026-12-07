@@ -1946,6 +1946,113 @@ fn progress_file_beside(pack_file: &std::path::Path) -> PathBuf {
     pack_file.with_file_name(format!("{stem}.progress.json"))
 }
 
+/// Writes the pack file of game `id` into the packs folder without asking
+/// where (a job's "Make the .atlaspack file when it is done"): at `detail`,
+/// with the wiki's own look when it keeps one, and its videos with
+/// `include_videos`; named `<Game> - <Site> - <day>.atlaspack`, a free name
+/// in the folder. Only in a build with downloads, where jobs read sites.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn packfile_export_to_packs<R: Runtime>(
+    app: AppHandle<R>,
+    library: LibraryState<'_>,
+    downloads: DownloadsState<'_>,
+    jobs: PackFileJobsState<'_>,
+    id: String,
+    detail: Detail,
+    day: String,
+    include_videos: Option<bool>,
+) -> Result<PackFileExported, String> {
+    desktop_only()?;
+    listed(&library, &id)?;
+    if !packfile::names::is_day(&day) {
+        return Err("The day of the pack file is not a date.".to_owned());
+    }
+    if downloads.is_active(&id) {
+        return Err(
+            "Map images of this game are downloading. The pack file is made once they are done."
+                .to_owned(),
+        );
+    }
+    let source = packfile::shell::source_for(&library, &downloads, &id)?;
+    let group = crate::gamegroups::carried(&library.maps_folder(), &id)
+        .ok()
+        .flatten();
+    let stem = packfile::names::dated_stem(
+        &packfile::names::stem_of_game(&source.root, &id, source.comes_with_app, group.as_deref()),
+        &day,
+    );
+    let look = source.root.join(crate::wikilook::LOOK_FILE).is_file();
+    let folder = library.ensure_packs_folder()?;
+    let destination = packfile::names::free_path(&folder, &stem).ok_or_else(|| {
+        "No free name was found for the pack file in the packs folder.".to_owned()
+    })?;
+    let title = library
+        .scan()
+        .packs
+        .iter()
+        .find(|pack| pack.id == id)
+        .map_or_else(|| id.clone(), |pack| pack.title.clone());
+    let turn = jobs.begin("export", &id, &title)?;
+    let library = Arc::clone(&library);
+    let downloads = downloads.inner().clone();
+    let app_info = app_info(&app);
+    blocking(move || {
+        activity::info(
+            Area::Library,
+            format!(
+                "A job is done: writing the pack file of {} at {} detail to {}",
+                short(&id),
+                packfile::detail_name(detail),
+                destination.display()
+            ),
+        );
+        let exported = packfile::shell::export_pack_with_mine(
+            &library,
+            &downloads,
+            &id,
+            &app_info,
+            detail,
+            &destination,
+            false,
+            false,
+            false,
+            false,
+            include_videos.unwrap_or(false),
+            look,
+            &mut |done| turn.update(done),
+            &|| turn.cancelled(),
+        )
+        .map_err(|stop| {
+            let message = stop.message();
+            activity::warn(
+                Area::Library,
+                format!("Could not write the pack file of {}: {message}", short(&id)),
+            );
+            message
+        })?;
+        activity::info(
+            Area::Library,
+            format!(
+                "Wrote the pack file of {} to {}: {}",
+                short(&id),
+                exported.path.display(),
+                packfile::space::describe(exported.size)
+            ),
+        );
+        Ok(PackFileExported {
+            file_name: file_name(&exported.path),
+            path: exported.path.display().to_string(),
+            size: exported.size,
+            header: exported.header,
+            progress_file: None,
+            progress_error: None,
+        })
+    })
+    .await
+}
+
 /// Asks where to save a pack file of a pack at `detail` and writes it.
 /// With `progress` (the text of a progress export, as "Export all
 /// profiles" writes it), that is saved beside it too. With `include_mine`,
@@ -1981,6 +2088,7 @@ pub async fn packfile_export<R: Runtime>(
     smaller_pictures: Option<bool>,
     include_videos: Option<bool>,
     include_look: Option<bool>,
+    day: Option<String>,
 ) -> Result<Option<PackFileExported>, String> {
     desktop_only()?;
     listed(&library, &id)?;
@@ -1990,8 +2098,29 @@ pub async fn packfile_export<R: Runtime>(
                 .to_owned(),
         );
     }
+    // `<Game> - <Site> - <day>.atlaspack`, the day as the person's computer gives it.
+    let suggested = match day.as_deref().filter(|day| packfile::names::is_day(day)) {
+        Some(day) => {
+            let source = packfile::shell::source_for(&library, &downloads, &id)?;
+            let group = crate::gamegroups::carried(&library.maps_folder(), &id)
+                .ok()
+                .flatten();
+            let stem = packfile::names::stem_of_game(
+                &source.root,
+                &id,
+                source.comes_with_app,
+                group.as_deref(),
+            );
+            format!(
+                "{}.{}",
+                packfile::names::dated_stem(&stem, day),
+                packfile::EXTENSION
+            )
+        }
+        None => packfile::default_file_name(&id, detail),
+    };
     let dialog = file_dialog(&window, "Export pack file")
-        .set_file_name(packfile::default_file_name(&id, detail))
+        .set_file_name(suggested)
         .add_filter("Atlas pack file", &[packfile::EXTENSION]);
     let Some(mut destination) = chosen_path(|done| dialog.save_file(done)).await? else {
         return Ok(None);
