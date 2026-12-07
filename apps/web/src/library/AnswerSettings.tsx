@@ -59,7 +59,8 @@ const GROUPS: readonly {
   {
     id: 'site',
     title: 'The site had a problem',
-    has: (key) => key === '408' || key.startsWith('5') || key === 'network',
+    has: (key) =>
+      key === '408' || (key.startsWith('5') && !SLOW_DOWN_CODES.includes(key)) || key === 'network',
   },
 ];
 

@@ -237,7 +237,7 @@ function JobRow({
       ) : null}
       {job.last && !active ? (
         <span className="muted small" data-testid="saved-job-last">
-          Last run {localDate(job.last.at)}: {job.last.text}
+          Last session {localDate(job.last.at)}: {job.last.text}
         </span>
       ) : null}
       <span className="row-actions wrap">

@@ -961,7 +961,7 @@ function JobItem({
         <div className="downloads-job-more" data-testid="saved-job-details">
           {job.last && !active ? (
             <p className="muted" data-testid="saved-job-last">
-              Last run {localDate(job.last.at)}: {job.last.text}
+              Last session {localDate(job.last.at)}: {job.last.text}
             </p>
           ) : null}
           {entry && entry.diagnostics.errors.length > 0 ? (
@@ -1127,7 +1127,7 @@ function DoneJob({
         ) : null}
         {job.last ? (
           <span className="downloads-done-line muted" data-testid="saved-job-last">
-            Last run {localDate(job.last.at)}: {job.last.text}
+            Last session {localDate(job.last.at)}: {job.last.text}
           </span>
         ) : null}
         <span className="imp-row downloads-done-actions">

@@ -1213,7 +1213,7 @@ function Run({
       ) : null}
       <p className="muted small">
         {running
-          ? 'Stop ends the run after the page that is open now; the pages done stay added.'
+          ? 'Stop ends the session after the page that is open now; the pages done stay added.'
           : `Add more empties the address box.${
               openTitle
                 ? guides
