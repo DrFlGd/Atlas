@@ -578,6 +578,7 @@ pub struct Imports {
     session: Arc<Mutex<Option<Session>>>,
     label: String,
     /// 0 for the import window, else the window's slot.
+    #[cfg_attr(mobile, allow(dead_code))]
     slot: u32,
     workers: Arc<Mutex<HashMap<u32, Imports>>>,
 }
