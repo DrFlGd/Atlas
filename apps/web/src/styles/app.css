@@ -945,6 +945,46 @@ label.tree-row:hover {
 }
 
 /*
+ * A coloured word near one of Atlas's own five term colours is shown in
+ * that colour (the page marks it, see textColour.ts), with a dotted line
+ * under it, so the colour is not all that tells it from the text. Under a
+ * site's own look the page leaves the mark off, and the colour written
+ * stays. (":root" lets these win over the light theme's rule above.)
+ */
+.text-colour[data-term] {
+  font-weight: 600;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+:root .text-colour[data-term='1'] {
+  color: var(--atlas-term-1);
+}
+
+:root .text-colour[data-term='2'] {
+  color: var(--atlas-term-2);
+}
+
+:root .text-colour[data-term='3'] {
+  color: var(--atlas-term-3);
+}
+
+:root .text-colour[data-term='4'] {
+  color: var(--atlas-term-4);
+}
+
+:root .text-colour[data-term='5'] {
+  color: var(--atlas-term-5);
+}
+
+/* A coloured word that is a link, or in one, keeps the link's own line. */
+a .text-colour[data-term],
+.text-colour[data-term] a {
+  text-decoration: inherit;
+}
+
+/*
  * Faint words of a guide ([like this]{faint}): words the page showed
  * clearly fainter than the text around them, in the theme's muted text
  * colour, which still reads on every background of the theme.

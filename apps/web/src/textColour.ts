@@ -170,17 +170,75 @@ export function isDarkColour(background: string): boolean {
   return contrast('#ffffff', background) >= contrast('#000000', background);
 }
 
+// ---------------------------------------------------------------------------
+// Atlas's own term colours
+
+/**
+ * Atlas's own five term colours. A page's coloured words (an item's
+ * rarity, a skill's name) are shown in the nearest of them, so every
+ * source's pages read alike and every colour is one the themes were made
+ * for; the colour a site wrote stays for the site's own look (see
+ * `guideLook.ts`). The style sheet has them as `--atlas-term-1` to
+ * `--atlas-term-5` (`styles/theme.css`); a test keeps the two the same,
+ * and checks that each reads on every background of its theme.
+ */
+export const TERM_COLOURS: readonly { name: string; dark: string; light: string }[] = [
+  { name: 'gold', dark: '#e6c36a', light: '#7a5800' },
+  { name: 'green', dark: '#7fd27a', light: '#256b22' },
+  { name: 'orange', dark: '#ffa24a', light: '#994700' },
+  { name: 'blue', dark: '#8aa8ff', light: '#2c50bd' },
+  { name: 'purple', dark: '#d79bff', light: '#843cba' },
+];
+
+/** The attribute a coloured part carries the number of its term colour in, 1 to 5. */
+export const TERM_ATTRIBUTE = 'data-term';
+
+/** A colour with less colour in it than this is a grey: no term colour is near it. */
+const TERM_SATURATION = 0.18;
+
+/** The hue each term colour stands for, in turns: its dark form's. */
+const TERM_HUES = TERM_COLOURS.map((term) => toHsl(rgbOf(term.dark))[0]);
+
+/**
+ * The term colour nearest a colour (`#rrggbb`), by its hue: 1 to 5, or
+ * null for a grey, a white or a black, which name no colour (they are
+ * shown as written, readable in each theme).
+ */
+export function termOf(colour: string): number | null {
+  if (!PASSED.test(colour)) return null;
+  const [h, s, l] = toHsl(rgbOf(colour));
+  if (s < TERM_SATURATION || l < 0.08 || l > 0.95) return null;
+  let nearest = 0;
+  let least = Infinity;
+  TERM_HUES.forEach((hue, n) => {
+    const apart = Math.min(Math.abs(hue - h), 1 - Math.abs(hue - h));
+    if (apart < least) {
+      least = apart;
+      nearest = n;
+    }
+  });
+  return nearest + 1;
+}
+
 const shownColours = new Map<string, { dark: string; light: string }>();
 
 /**
  * Sets the colours each coloured part under `root` shows in the two
  * themes, which the app's style sheet picks between. Done again after the
  * page is shown anew; a part already done is left.
+ *
+ * With `terms` (the default), a part whose colour is near one of Atlas's
+ * own term colours is marked with that colour's number
+ * ({@link TERM_ATTRIBUTE}), and the style sheet shows it in that colour;
+ * without (the site's own look), every part keeps the colour written.
  */
-export function showTextColours(root: Element): void {
+export function showTextColours(root: Element, terms = true): void {
   root.querySelectorAll<HTMLElement>(`[${TEXT_COLOUR_ATTRIBUTE}]`).forEach((element) => {
     const colour = element.getAttribute(TEXT_COLOUR_ATTRIBUTE) ?? '';
     if (!PASSED.test(colour)) return;
+    const term = terms ? termOf(colour) : null;
+    if (term === null) element.removeAttribute(TERM_ATTRIBUTE);
+    else element.setAttribute(TERM_ATTRIBUTE, String(term));
     let shown = shownColours.get(colour);
     if (!shown) {
       shown = { dark: readableColour(colour, 'dark'), light: readableColour(colour, 'light') };

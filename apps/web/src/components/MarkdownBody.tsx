@@ -103,7 +103,8 @@ export function MarkdownBody({
   // shown anew has its tables sorted as chosen (another page, or the
   // page's text changed, starts in its own order).
   useLayoutEffect(() => {
-    if (ref.current) showTextColours(ref.current);
+    // Atlas's own term colours, unless the page is shown in its site's own look.
+    if (ref.current) showTextColours(ref.current, !look);
     if (sorts.current.source !== source) sorts.current = { source, tables: new Map() };
     if (page && ref.current) enhanceTables(ref.current, sorts.current.tables);
     if (page && ref.current) {
