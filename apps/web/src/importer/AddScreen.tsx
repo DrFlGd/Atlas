@@ -72,11 +72,9 @@ export function AddScreen() {
   const tabs = [
     { id: 'one' as const, label: 'One address', icon: 'link' as const },
     ...(downloads
-      ? [
-          { id: 'several' as const, label: 'Several addresses', icon: 'bullets' as const },
-          { id: 'list' as const, label: 'A site’s whole list', icon: 'grid' as const },
-        ]
+      ? [{ id: 'several' as const, label: 'Several addresses', icon: 'bullets' as const }]
       : []),
+    { id: 'list' as const, label: 'A site’s whole list', icon: 'grid' as const },
     { id: 'file' as const, label: 'From a file', icon: 'folder' as const },
   ];
   return (
@@ -138,7 +136,21 @@ export function AddScreen() {
       />
       {way === 'one' ? <OneAddress /> : null}
       {way === 'several' && __ATLAS_DOWNLOADS__ ? <BulkAddresses /> : null}
-      {way === 'list' && __ATLAS_DOWNLOADS__ ? <SiteList browse={<BrowseGames />} /> : null}
+      {way === 'list' ? (
+        __ATLAS_DOWNLOADS__ && downloads ? (
+          <SiteList browse={<BrowseGames />} />
+        ) : (
+          <div className="page-body touch-scroll" data-scroll-root>
+            <div className="sitelist-browse" data-testid="add-site-list">
+              <p className="imp-note-line">
+                A site’s list of games opens in a window of its own the first time. You tick the
+                games to add, and each game’s pages are read one at a time.
+              </p>
+              <BrowseGames />
+            </div>
+          </div>
+        )
+      ) : null}
       {way === 'file' ? <FromAFile /> : null}
     </section>
   );

@@ -18,6 +18,7 @@ import { SteamLaunchSettings } from './SteamLaunchSettings';
 import { SteamShortcutSettings } from './SteamShortcutSettings';
 import { ActivityLogSetting, DownloadSpeed, Locations, MapsFolder } from './StorageSettings';
 import { UpdateSettings } from './UpdateSettings';
+import '../styles/library.css';
 import '../styles/importer.css';
 
 interface Topic {

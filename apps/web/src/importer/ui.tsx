@@ -9,6 +9,8 @@ import {
 } from 'react';
 import { UiIcon, type UiIconName } from '../components/icons';
 import { STATE_WORDS, type ShownState } from './shown';
+// The Library's styles first: the Import workspace's rules for the same pieces come after them.
+import '../styles/library.css';
 import '../styles/importer.css';
 
 /**
@@ -500,7 +502,7 @@ export function Seg<T extends string>({
         >
           <input
             type="radio"
-            className="visually-hidden"
+            className="imp-seg-input"
             name={name ?? made}
             value={choice.id}
             checked={choice.id === value}

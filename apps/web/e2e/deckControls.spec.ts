@@ -206,6 +206,7 @@ test.describe('on a Steam Deck', () => {
     await expect(page.getByTestId('controls-now')).toHaveText(
       'Now: for fingers, because this looks like a Steam Deck, with a touch screen of 1280 by 800 on Linux.',
     );
+    await page.getByTestId('settings-menu-background').tap();
     await expect(page.getByTestId('settings-steam-launch')).toBeVisible();
     await page.getByTestId('section-map').tap();
 

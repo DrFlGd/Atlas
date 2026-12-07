@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collectErrors, openMap, storedSetting } from './helpers';
+import { collectErrors, openMap, storedSetting, showSettingsTopic } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, realErrors, setUp } from './fakeShell';
 
@@ -37,6 +37,7 @@ const setCheck = (page: Page, check: Record<string, unknown> | string) =>
 
 async function openGroup(page: Page) {
   await page.getByTestId('section-settings').click();
+  await showSettingsTopic(page, 'updates');
   const group = page.getByTestId('settings-updates');
   await expect(group).toBeVisible();
   return group;

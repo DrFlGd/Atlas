@@ -371,11 +371,25 @@
   gap: 7px;
 }
 
-.imp-legend i {
+.imp-legend li::before {
   display: inline-block;
   width: 10px;
   height: 10px;
   border-radius: 3px;
+  background: var(--atlas-border-strong);
+  content: '';
+}
+
+.imp-legend .imp-legend-read::before {
+  background: var(--atlas-accent);
+}
+
+.imp-legend .imp-legend-failed::before {
+  background: var(--atlas-danger);
+}
+
+.imp-legend .imp-legend-left-out::before {
+  background: var(--atlas-muted);
 }
 
 .imp-legend strong {
@@ -571,6 +585,7 @@
 
 .imp-seg-choice {
   display: inline-flex;
+  position: relative;
   align-items: center;
   gap: 7px;
   padding: 5px 12px;
@@ -583,6 +598,21 @@
 
 .imp-seg-choice:hover {
   color: var(--atlas-text);
+}
+
+/* The radio button itself covers its choice, unseen: a press anywhere on the choice is a press on it. */
+.imp-seg-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.imp-seg-input:disabled {
+  cursor: default;
 }
 
 .imp-seg-choice[data-on='true'] {
@@ -806,6 +836,20 @@
   align-items: center;
   gap: 7px;
   white-space: nowrap;
+}
+
+/* For fingers: the bar's controls are as tall as the other controls. */
+.touch[data-input='touch'][data-workspaces] {
+  --imp-top: 56px;
+}
+
+.touch[data-input='touch'] .workspace-bar .imp-seg-choice,
+.touch[data-input='touch'] .workspace-status {
+  min-height: 44px;
+}
+
+.touch[data-input='touch'] .workspace-bar .imp-seg-choice {
+  min-width: 44px;
 }
 
 .workspace-status-quiet {
@@ -1128,8 +1172,8 @@
 
 .downloads-tile {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  align-items: center;
+  gap: 14px;
   padding: 12px 16px;
   border: 1px solid var(--atlas-border);
   border-radius: 12px;
@@ -2117,6 +2161,10 @@
   min-width: 0;
 }
 
+.overview-pages-text .imp-sbar {
+  flex: none;
+}
+
 .overview-failures {
   display: flex;
   flex-direction: column;
@@ -2300,7 +2348,7 @@
 /* ------------------------------------------------------------------ */
 /* Settings, with its menu at the side */
 
-.settings-screen {
+.library-settings.settings-screen {
   display: flex;
   flex-direction: row;
   min-height: 0;
@@ -2370,6 +2418,20 @@
   font-weight: 600;
 }
 
+/* For fingers (a Steam Deck, a tablet): the menu's rows and its search are as tall as other controls. */
+.touch[data-input='touch'] .settings-menu-item {
+  min-height: 44px;
+}
+
+.touch[data-input='touch'] .settings-menu .imp-find {
+  height: 46px;
+}
+
+.touch[data-input='touch'] .settings-menu .imp-find input {
+  align-self: stretch;
+  min-height: 44px;
+}
+
 .settings-menu-foot:empty {
   display: none;
 }
@@ -2397,7 +2459,7 @@
 }
 
 @media (max-width: 760px) {
-  .settings-screen {
+  .library-settings.settings-screen {
     flex-direction: column;
   }
 
@@ -2412,12 +2474,15 @@
 /* ------------------------------------------------------------------ */
 /* Settings, Refusals and errors: the table of answers */
 
-.answers {
+.settings-group.answers {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
   align-items: start;
   gap: 20px;
   max-width: none;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 .settings-topic[data-topic='answers'] {
@@ -2486,6 +2551,19 @@
   width: 72px;
 }
 
+.answers-table th:first-child {
+  width: 76px;
+}
+
+.answers-table td:nth-child(2) {
+  min-width: 260px;
+}
+
+.answers-table .select {
+  width: 100%;
+  min-width: 250px;
+}
+
 .answers-side {
   display: flex;
   flex-direction: column;
@@ -2507,7 +2585,7 @@
 }
 
 @media (max-width: 1250px) {
-  .answers {
+  .settings-group.answers {
     grid-template-columns: minmax(0, 1fr);
   }
 }

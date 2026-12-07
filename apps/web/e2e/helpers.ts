@@ -315,3 +315,18 @@ export async function openAdvanced(page: Page, testId: string): Promise<void> {
   }
   await expect(part).toHaveAttribute('data-open', 'true');
 }
+
+/** The ways to add, as the tabs of the Add screen name them. */
+export type AddWay = 'one' | 'several' | 'list' | 'file';
+
+/** Shows a way to add on the Add screen: one address, several, a site's whole list, or a file. */
+export async function showAddWay(page: Page, way: AddWay): Promise<void> {
+  await page.getByTestId(`add-way-${way}`).click();
+  await expect(page.getByTestId('library-flow')).toHaveAttribute('data-way', way);
+}
+
+/** Shows a topic of Settings from its menu at the side (Settings must be open). */
+export async function showSettingsTopic(page: Page, topic: string): Promise<void> {
+  await page.getByTestId(`settings-menu-${topic}`).click();
+  await expect(page.getByTestId('settings-screen')).toHaveAttribute('data-topic', topic);
+}

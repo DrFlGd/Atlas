@@ -1212,7 +1212,7 @@ function WikiCard() {
       <p className="library-card-note">
         {others.length === 0
           ? imports && importers > 0
-            ? 'Add a wiki: paste the wiki’s start page in the box on the left and choose the pages to read. Then choose it in Guides, under “Add guides from another game”, to read its pages beside this map.'
+            ? 'Add a wiki: paste the wiki’s start page in the address box of Add and choose the pages to read. Then choose it in Guides, under “Add guides from another game”, to read its pages beside this map.'
             : 'A game of pages on this computer can be read beside this map: choose it in Guides, under “Add guides from another game”.'
           : 'Open Guides shows their pages beside this map. The wiki stays a game of its own.'}
       </p>

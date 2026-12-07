@@ -1,4 +1,4 @@
-import { collectErrors } from './helpers';
+import { collectErrors, showSettingsTopic } from './helpers';
 import { expect, test } from './layout';
 import { mock, realErrors, setUp, url } from './fakeShell';
 
@@ -14,17 +14,24 @@ import { mock, realErrors, setUp, url } from './fakeShell';
 
 test.use({ layout: 'standard' });
 
-test('adds a map in the Library, then finds it in the list of games', async ({ page }) => {
+test('adds a map in the Import workspace, then finds it in the Library', async ({ page }) => {
   const errors = collectErrors(page);
   await setUp(page);
   await expect(page.locator('.touch')).toHaveAttribute('data-input', 'mouse');
   // The desktop app has a Library and Settings, and no Games.
   await expect(page.getByTestId('section-games')).toHaveCount(0);
-  await page.getByTestId('section-library').click();
-  const library = page.getByTestId('library');
-  await expect(library.getByTestId('library-add-box')).toBeVisible();
+  // The switch at the top: Import is where sites come in, with a rail of its own.
+  await page.getByTestId('workspace-import').click();
+  await expect(page.locator('.touch')).toHaveAttribute('data-section', 'import');
+  await expect(page.getByTestId('workspace-bar')).toHaveAttribute('data-workspace', 'import');
+  for (const pane of ['add', 'imports', 'downloads']) {
+    await expect(page.getByTestId(`section-${pane}`)).toBeVisible();
+  }
+  await expect(page.getByTestId('section-map')).toHaveCount(0);
+  await expect(page.getByTestId('section-settings')).toBeVisible();
+  await expect(page.getByTestId('library-add-box')).toBeVisible();
 
-  // Add a map, wiki or guide for a game: the box on the left, the steps on the right.
+  // Add a map, wiki or guide for a game: the address in step 1, the steps under it.
   await page.getByTestId('add-map-url').fill(url('test-valley', 'east-field'));
   await page.getByTestId('add-map-url').press('Enter');
   const flow = page.getByTestId('library-flow');
@@ -33,6 +40,18 @@ test('adds a map in the Library, then finds it in the list of games', async ({ p
   expect((await mock(page)).reports.map((r) => r.outcome)).toEqual(['added']);
   await flow.getByTestId('library-flow-close').click();
   await expect(flow).toBeHidden();
+  // Done leads to its import, on Overview.
+  const view = page.getByTestId('import-view');
+  await expect(view).toHaveAttribute('data-pack', 'test-valley');
+  await expect(view).toHaveAttribute('data-tab', 'overview');
+  await expect(view.getByTestId('import-stages')).toBeVisible();
+
+  // The Library is the other workspace: the games on this computer, and no add box.
+  await page.getByTestId('workspace-library').click();
+  const library = page.getByTestId('library');
+  await expect(library).toBeVisible();
+  await expect(page.getByTestId('library-add-box')).toHaveCount(0);
+  await expect(page.getByTestId('section-add')).toHaveCount(0);
 
   // The new game is on the list of games; opening it shows what it is.
   const row = library.locator('[data-testid="library-game"][data-pack="test-valley"]');
@@ -60,6 +79,7 @@ test('adds a map in the Library, then finds it in the list of games', async ({ p
   await expect(flow).toBeHidden();
 
   // Show the map: shows the game and leaves the Library for its map.
+  await page.getByTestId('workspace-library').click();
   await row.click();
   await pane.getByTestId('library-show').click();
   await expect(page.locator('.touch')).toHaveAttribute('data-section', 'map');
@@ -72,14 +92,18 @@ test('Settings: the maps folder, the activity log and the list of keys', async (
   await setUp(page);
   await page.getByTestId('section-settings').click();
   const settings = page.getByTestId('settings-screen');
+  await showSettingsTopic(page, 'about');
   await expect(settings.getByTestId('app-version')).toHaveText('Atlas 0.0.0');
+  await showSettingsTopic(page, 'folders');
   await expect(settings.getByTestId('maps-folder-path')).toBeVisible();
   await expect(settings.getByTestId('settings-locations')).toContainText('Games in other folders');
+  await showSettingsTopic(page, 'log');
   await settings.getByTestId('open-activity-log').click();
   const log = page.getByTestId('log-dialog');
   await expect(log).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(log).toBeHidden();
+  await showSettingsTopic(page, 'look');
   await page.getByTestId('open-keys').click();
   await expect(page.getByTestId('keys-dialog')).toBeVisible();
   expect(realErrors(errors).filter((e) => !e.includes('activity_log_read'))).toEqual([]);

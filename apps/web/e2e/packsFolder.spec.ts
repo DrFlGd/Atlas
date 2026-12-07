@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collectErrors } from './helpers';
+import { collectErrors, showSettingsTopic } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, realErrors, setPacksFolder, setUp } from './fakeShell';
 
@@ -17,6 +17,7 @@ const DEFAULT = '/home/test/.local/share/atlas/packs';
 
 async function openPacksFolder(page: Page) {
   await page.getByTestId('section-settings').click();
+  await showSettingsTopic(page, 'folders');
   const section = page.getByTestId('packs-folder');
   await expect(section).toBeVisible();
   return section;
@@ -161,6 +162,7 @@ test('says when a packs folder chosen cannot be found', async ({ page }) => {
 test('an older shell that cannot change the packs folder offers no change', async ({ page }) => {
   await setUp(page, DOWNLOADS_BUILD);
   await page.getByTestId('section-settings').click();
+  await showSettingsTopic(page, 'folders');
   await expect(page.getByTestId('settings-locations')).toBeVisible();
   await expect(page.getByTestId('change-packs-folder')).toHaveCount(0);
   await expect(page.getByTestId('default-packs-folder')).toHaveCount(0);

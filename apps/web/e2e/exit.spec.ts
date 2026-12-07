@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collectErrors, openMap } from './helpers';
+import { collectErrors, openMap, showSettingsTopic } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, realErrors, setUp } from './fakeShell';
 import { reportMouse } from './touch';
@@ -53,6 +53,7 @@ test('is not there where the window has its own close button', async ({ page }) 
   const errors = collectErrors(page);
   await setUp(page, DOWNLOADS_BUILD);
   await openSettings(page);
+  await showSettingsTopic(page, 'folders');
   await expect(page.getByTestId('settings-maps-folder')).toBeVisible();
   await expect(page.getByTestId('exit-settings')).toHaveCount(0);
   expect(realErrors(errors)).toEqual([]);
@@ -71,6 +72,7 @@ test.describe('on Windows, in the app without downloads', () => {
     const errors = collectErrors(page);
     await setUp(page, false, { background: true });
     await openSettings(page);
+    await showSettingsTopic(page, 'background');
     await expect(page.getByTestId('settings-background')).toBeVisible();
     await expect(page.getByTestId('exit-settings')).toHaveCount(0);
     await page.getByTestId('background-keepRunning-switch').click({ force: true });
