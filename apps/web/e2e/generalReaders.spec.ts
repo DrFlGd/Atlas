@@ -3,8 +3,11 @@ import type { Page } from '@playwright/test';
 import {
   collectErrors,
   libraryMore,
+  openAdd,
   openAdvanced,
   openLibraryGame,
+  openLibraryList,
+  showLibraryWorkspace,
   putSetting,
   storedSetting,
 } from './helpers';
@@ -109,14 +112,10 @@ async function events(page: Page, what: 'fetch' | 'open' | 'navigate' | 'read') 
   return (await mock(page)).events.filter((e) => e.what === what).map((e) => e.url!);
 }
 
-async function openLibrary(page: Page) {
-  if (!(await page.getByTestId('library').isVisible())) {
-    await page.getByTestId('section-library').click();
-  }
-}
+const openLibrary = openLibraryList;
 
 async function add(page: Page, address: string) {
-  await openLibrary(page);
+  await openAdd(page);
   await page.getByTestId('add-map-url').fill(address);
   await page.getByTestId('add-map-url').press('Enter');
 }
@@ -138,7 +137,7 @@ test('a wiki no importer knows: the person chooses how it is read, and it is rea
   expect(known).toEqual(['https://wiki.example.org/robots.txt', `${WIKI}/Contents`]);
 
   // Typing an unknown wiki's address reads nothing; Add first asks how to read it.
-  await openLibrary(page);
+  await openAdd(page);
   await page.getByTestId('add-map-url').fill(`${MARSH_WIKI}/Contents`);
   await page.getByTestId('add-map-url').press('Enter');
   await expect(flow).toHaveAttribute('data-phase', 'how');
@@ -177,7 +176,7 @@ test('a wiki no importer knows: the person chooses how it is read, and it is rea
   await flow.getByTestId('library-flow-close').click();
 
   // The wiki's screen shows the choice; changed there, the next go is fetched, robots.txt first.
-  await page.locator('[data-testid="library-game"][data-pack="wiki-marsh-example-wiki"]').click();
+  await openLibraryGame(page, 'wiki-marsh-example-wiki');
   const screen = page.getByTestId('wiki-screen');
   const reading = screen.getByTestId('wiki-reading');
   await expect(reading.getByTestId('site-notice')).toContainText('This app does not know');
@@ -268,7 +267,7 @@ test('a page that states no licence is kept only once the person confirms one, w
 
   // The wiki's screen says so, and it can be forgotten.
   await flow.getByTestId('library-flow-close').click();
-  await page.locator('[data-testid="library-game"][data-pack="wiki-marsh-example-wiki"]').click();
+  await openLibraryGame(page, 'wiki-marsh-example-wiki');
   await openAdvanced(page, 'advanced-wiki-reading');
   const licence = page.getByTestId('wiki-licence');
   await expect(licence).toContainText('You confirmed this wiki’s licence: CC BY-NC-SA 4.0');
@@ -282,7 +281,7 @@ test('a page that states no licence is kept only once the person confirms one, w
     'CC BY-NC-SA 4.0 (confirmed by you: the page states no licence)',
   );
   await openLibrary(page);
-  await page.locator('[data-testid="library-game"][data-pack="wiki-marsh-example-wiki"]').click();
+  await openLibraryGame(page, 'wiki-marsh-example-wiki');
   await page.getByTestId('wiki-licence-forget').click();
   await expect(page.getByTestId('wiki-licence')).toHaveCount(0);
   expect(realErrors(errors)).toEqual([]);
@@ -325,6 +324,7 @@ test('a page that states no licence can be read under words the person fills in,
   await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
 
   // Under the page: the words, linked to the terms, with who gave it, when and the note.
+  await showLibraryWorkspace(page);
   await page.getByTestId('section-guides').click();
   await page.getByTestId('guides-tile').filter({ hasText: 'Wicks' }).click();
   const licence = page.getByTestId('guides-licence');
@@ -367,6 +367,7 @@ test('a page that states no licence can be read under words the person fills in,
   await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
   await expect(question).toHaveCount(0);
   await flow.getByTestId('library-flow-close').click();
+  await showLibraryWorkspace(page);
   await page.getByTestId('section-guides').click();
   await page.getByTestId('guides-tile').filter({ hasText: 'Glass' }).click();
   await expect(page.getByTestId('guides-licence')).toHaveAttribute('data-basis', 'none');
@@ -392,6 +393,7 @@ test('a page that states no licence can be read under words the person fills in,
   await question.getByTestId('licence-confirm').click();
   await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
   await flow.getByTestId('library-flow-close').click();
+  await openLibrary(page);
   await expect(
     page
       .locator(`[data-testid="library-game"][data-pack="${DUNES_PACK}"]`)
@@ -459,7 +461,7 @@ test('browse and keep: each page the person opens is kept once; the app never op
   // Its screen: Start browsing instead of a go; the contents are not read by this app;
   // the pages the kept pages link to are found, not read.
   await flow.getByTestId('library-flow-close').click();
-  await page.locator(`[data-testid="library-game"][data-pack="${ROOM_PACK}"]`).click();
+  await openLibraryGame(page, ROOM_PACK);
   const screen = page.getByTestId('wiki-screen');
   await expect(screen.getByTestId('wiki-browse')).toBeVisible();
   await expect(screen.getByTestId('wiki-read')).toHaveCount(0);
@@ -472,7 +474,12 @@ test('browse and keep: each page the person opens is kept once; the app never op
   await screen.getByTestId('wiki-browse').click();
   await expect(flow).toHaveAttribute('data-phase', 'browse');
   await expect(flow.getByTestId('browse-keep')).toHaveAttribute('data-state', 'browsing');
+  // Downloads, behind the status chip, says what is browsed and stops it.
+  await page.getByTestId('all-downloads').click();
+  await expect(page.getByTestId('downloads-browsing-now')).toContainText(`browsing ${ROOM_HOST}`);
   await page.getByTestId('library-strip-stop-browsing').click();
+  await expect(page.getByTestId('downloads-browsing')).toHaveCount(0, { timeout: 30_000 });
+  await openAdd(page);
   await expect(flow.getByTestId('browse-keep')).toHaveAttribute('data-state', 'ended', {
     timeout: 30_000,
   });
@@ -595,7 +602,9 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
   await expect(run).not.toHaveAttribute('data-status', 'running', { timeout: 30_000 });
 
   // No page kept: no wiki in the Library, a way to choose how, and the page kept for later.
+  await openLibrary(page);
   await expect(wikiRow(page, 'wiki-fens-example-wiki')).toHaveCount(0);
+  await openAdd(page);
   await expect(run.getByTestId('add-map-how-offer')).toContainText('No page was kept.');
   await expect(run.getByTestId('add-map-how')).toHaveText('Choose how its pages are read');
   const queued = run.getByTestId('add-map-queued-game');
@@ -618,7 +627,7 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
   await flow.getByTestId('library-flow-close').click();
 
   // Forget this wiki, from the pages kept for later: asked first, then all of it goes.
-  await openLibrary(page);
+  await openAdd(page);
   await page.getByTestId('add-map-url').focus();
   const waiting = page.getByTestId('add-map-queued-game');
   await waiting.getByTestId('add-map-queued-forget-wiki').click();
@@ -678,7 +687,10 @@ test('a wiki started again from the beginning: asked first, deleted, then asked 
 
   // Deleted, and the steps of adding ask how its pages are read; nothing is read.
   await expect(flow).toHaveAttribute('data-phase', 'how');
-  await expect(wikiRow(page, MARSH_PACK)).toHaveCount(0);
+  // The Import workspace shows the steps; the shell was asked to delete the wiki.
+  expect((await mock(page)).events.filter((e) => e.what === 'delete').map((e) => e.url)).toEqual([
+    MARSH_PACK,
+  ]);
   await expect(page.getByTestId('add-map-url')).toHaveValue(`${MARSH_WIKI}/Contents`);
   await expect(flow.getByTestId('site-ways')).toHaveAttribute('data-way', 'fetch');
   expect(
@@ -700,6 +712,7 @@ test('a wiki started again from the beginning: asked first, deleted, then asked 
   await flow.getByTestId('follow-links-ticked').click();
   await page.getByTestId('add-map-choose-confirm').click();
   await expect(flow).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });
+  await openLibrary(page);
   await expect(wikiRow(page, MARSH_PACK)).toHaveCount(1);
   expect(await storedSetting(page, 'wikiSites:other-wikis')).toEqual({
     [MARSH_HOST]: { way: 'fetch' },

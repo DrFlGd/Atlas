@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 export interface PackLocation {
   id: string;
@@ -232,16 +232,36 @@ export const ownListsText = JSON.stringify({
   ],
 });
 
+/** From the Import workspace to the Library one, by the switch at the top; nothing where the Library is shown. */
+export async function showLibraryWorkspace(page: Page): Promise<void> {
+  const shown = page.getByTestId('workspace-switch');
+  if ((await shown.count()) > 0 && (await shown.getAttribute('data-value')) === 'import') {
+    await page.getByTestId('workspace-library').click();
+    await expect(shown).toHaveAttribute('data-value', 'library');
+  }
+}
+
 /**
- * Opens a game in the Library: the folder button (classic layout) or the
- * Library section (standard layout) first, unless the Library is open.
+ * Shows the Library's list of games: from the Import workspace by the switch
+ * at the top; else by the Library section (standard layout) or the folder
+ * button (classic layout), unless the list is shown.
  */
-export async function openLibraryGame(page: Page, packId: string) {
-  if (!(await page.getByTestId('library').isVisible())) {
+export async function openLibraryList(page: Page): Promise<void> {
+  await showLibraryWorkspace(page);
+  if (!(await page.getByTestId('library-game').first().isVisible())) {
     const section = page.getByTestId('section-library');
     if ((await section.count()) > 0) await section.click();
     else await page.getByTestId('maps-button').click();
   }
+}
+
+/**
+ * Opens a game in the Library: the folder button (classic layout) or the
+ * Library section (standard layout) first, unless the Library is open; from
+ * the Import workspace, by the switch at the top.
+ */
+export async function openLibraryGame(page: Page, packId: string) {
+  await openLibraryList(page);
   await page.locator(`[data-testid="library-game"][data-pack="${packId}"]`).click();
   await expect(page.getByTestId('library-game-pane')).toHaveAttribute('data-pack', packId);
 }
@@ -314,4 +334,74 @@ export async function openAdvanced(page: Page, testId: string): Promise<void> {
     await part.getByTestId(`${testId}-toggle`).click();
   }
   await expect(part).toHaveAttribute('data-open', 'true');
+}
+
+/** The ways to add, as the tabs of the Add screen name them. */
+export type AddWay = 'one' | 'several' | 'list' | 'file';
+
+/** Shows a way to add on the Add screen: one address, several, a site's whole list, or a file. */
+export async function showAddWay(page: Page, way: AddWay): Promise<void> {
+  await page.getByTestId(`add-way-${way}`).click();
+  await expect(page.getByTestId('library-flow')).toHaveAttribute('data-way', way);
+}
+
+/** Shows a topic of Settings from its menu at the side (Settings must be open). */
+export async function showSettingsTopic(page: Page, topic: string): Promise<void> {
+  await page.getByTestId(`settings-menu-${topic}`).click();
+  await expect(page.getByTestId('settings-screen')).toHaveAttribute('data-topic', topic);
+}
+
+/** The screens of the Import workspace, as its rail names them. */
+export type ImportPane = 'add' | 'imports' | 'downloads' | 'siterules';
+
+/**
+ * Shows a screen of the Import workspace from its rail: after the switch at
+ * the top where the Library is shown, or after the Library is opened from
+ * the bar above the map (classic layout).
+ */
+export async function showImportPane(page: Page, pane: ImportPane): Promise<void> {
+  const rail = page.getByTestId(`section-${pane}`);
+  if (!(await rail.isVisible())) {
+    const toImport = page.getByTestId('workspace-import');
+    if (!(await toImport.isVisible())) await page.getByTestId('maps-button').click();
+    await toImport.click();
+  }
+  await rail.click();
+  await expect(page.getByTestId('import-workspace')).toHaveAttribute('data-pane', pane);
+}
+
+/** Shows Site rules, in the Import workspace, and gives its screen. */
+export async function openSiteRules(page: Page): Promise<Locator> {
+  await showImportPane(page, 'siterules');
+  const sites = page.getByTestId('settings-sites');
+  await expect(sites).toBeVisible();
+  return sites;
+}
+
+/** Shows the Add screen of the Import workspace, with its address box. */
+export async function openAdd(page: Page): Promise<void> {
+  const box = page.getByTestId('add-map-url');
+  if (await box.isVisible()) return;
+  await showImportPane(page, 'add');
+  await expect(page.getByTestId('library-flow')).toBeVisible();
+  if (!(await box.isVisible())) await page.getByTestId('add-way-one').click();
+  await expect(box).toBeVisible();
+}
+
+/** The tabs of an import, as its screen names them. */
+export type ImportTab = 'overview' | 'pages' | 'pictures' | 'site' | 'activity';
+
+/** Opens an import in Imports, in the Import workspace, on a tab of it (Overview unless given). */
+export async function openImport(
+  page: Page,
+  packId: string,
+  tab: ImportTab = 'overview',
+): Promise<Locator> {
+  await showImportPane(page, 'imports');
+  const view = page.getByTestId('import-view');
+  await page.locator(`[data-testid="import-row"][data-pack="${packId}"]`).click();
+  await expect(view).toHaveAttribute('data-pack', packId);
+  await page.getByTestId(`import-tab-${tab}`).click();
+  await expect(view).toHaveAttribute('data-tab', tab);
+  return view;
 }

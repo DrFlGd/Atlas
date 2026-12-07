@@ -62,7 +62,7 @@ export function SaveAsJob({
       disabled={disabled}
       onClick={() => void onSave()}
     >
-      Save as a job
+      Add to Downloads for later
     </button>
   );
 }
@@ -237,7 +237,7 @@ function JobRow({
       ) : null}
       {job.last && !active ? (
         <span className="muted small" data-testid="saved-job-last">
-          Last run {localDate(job.last.at)}: {job.last.text}
+          Last session {localDate(job.last.at)}: {job.last.text}
         </span>
       ) : null}
       <span className="row-actions wrap">
@@ -707,7 +707,7 @@ function BulkJobs() {
   );
 }
 
-function RenameJob({ job, onDone }: { job: ImportJob; onDone: () => void }) {
+export function RenameJob({ job, onDone }: { job: ImportJob; onDone: () => void }) {
   const id = useId();
   const [name, setName] = useState(job.name);
   return (
@@ -758,7 +758,7 @@ function RenameJob({ job, onDone }: { job: ImportJob; onDone: () => void }) {
 }
 
 /** What a job reads, to change: its pages' addresses, or its games and their system. */
-function ChangeJob({ job, onDone }: { job: ImportJob; onDone: () => void }) {
+export function ChangeJob({ job, onDone }: { job: ImportJob; onDone: () => void }) {
   const id = useId();
   const what = job.what;
   const [text, setText] = useState(

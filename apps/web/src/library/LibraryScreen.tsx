@@ -1,11 +1,10 @@
 import type { PackEntry, TitleRow } from '@atlas/core';
 import { memo, useEffect } from 'react';
-import { AddBox, AddFlow } from '../components/AddFlow';
 import { GamesListBar, GamesSections, TagChips } from '../components/GameListTools';
 import { useRowWords, useGamesList } from '../state/gamesList';
 import { BrowseStrip } from '../components/SiteReading';
 import { UiIcon } from '../components/icons';
-import { downloadsOffered, importsOffered, readsPackFilesOnly } from '../features';
+import { downloadsOffered, readsPackFilesOnly } from '../features';
 import {
   gameKind,
   KIND_LABEL,
@@ -25,6 +24,7 @@ import {
   showLibraryAdd,
   useLibrary,
   useOpenGameId,
+  workspacesOffered,
 } from '../state/libraryView';
 import { reveal } from '../state/library';
 import { ownGamesOffered } from '../state/ownGames';
@@ -37,6 +37,8 @@ import { listedPages, loadWikiNotes, useWikiNotes } from '../state/wikiNotes';
 import { NewGameButton } from '../touch/OwnGames';
 import { MagazinesButton } from '../guidebook/Magazines';
 import { useHasMagazines } from '../state/magazines';
+import { ImportWorkspace } from '../importer/ImportWorkspace';
+import { WorkspaceBar } from '../importer/WorkspaceBar';
 import { GamePane } from './GamePane';
 import { DownloadsPanel, DownloadsStrip } from './DownloadsPanel';
 import { KeptPacksLine } from './KeptPacks';
@@ -46,12 +48,14 @@ import '../styles/library.css';
 
 /**
  * The Library, in the desktop app: the games on this computer on the
- * left, each with what it is and one line on its state, and the box to
- * add a map or a wiki; on the right the game open (see `GamePane.tsx`),
- * the steps of adding, or (in the classic layout) the settings. A strip
- * at the bottom follows pages being read. In the standard layout it is a
- * section of its own (`section`); in the classic layout it fills the
- * window (`window`), with Settings and Close.
+ * left, each with what it is and one line on its state; on the right the
+ * game open (see `GamePane.tsx`) or (in the classic layout) the settings.
+ * In the standard layout it is a section of its own (`section`); in the
+ * classic layout it fills the window (`window`), with Settings and Close.
+ * In an app that adds from sites (`workspacesOffered`), adding and
+ * Downloads are screens of the Import workspace: the classic layout's
+ * window shows the switch between the two workspaces at its top, and the
+ * Import workspace in place of the games.
  */
 export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
   const pane = useLibrary((s) => s.pane);
@@ -64,6 +68,10 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
   const downloadsOpen = useLibrary((s) => s.downloads);
   const reader = useAtlas(readsPackFilesOnly);
   const magazines = useHasMagazines();
+  // With the Import workspace, adding and Downloads are its screens, and the
+  // classic layout's window shows the switch between the two at its top.
+  const workspaces = useAtlas(workspacesOffered);
+  const importing = useLibrary((s) => s.workspace === 'import') && workspaces;
 
   useEffect(() => {
     void loadAllGameFacts();
@@ -98,18 +106,33 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
 
   return (
     <div
-      className={mode === 'window' ? 'library library-window' : 'library'}
+      className={
+        mode === 'window'
+          ? workspaces
+            ? 'library library-window library-workspaces'
+            : 'library library-window'
+          : 'library'
+      }
       data-testid="library"
       data-pane={pane}
+      data-workspace={workspaces ? (importing ? 'import' : 'library') : undefined}
       role={mode === 'window' ? 'dialog' : undefined}
       aria-modal={mode === 'window' ? true : undefined}
       aria-label="Library"
     >
-      <div className="library-columns">
+      {mode === 'window' && workspaces ? (
+        <WorkspaceBar
+          workspace={importing ? 'import' : 'library'}
+          onSettings={openSettings}
+          onClose={closeLibraryWindow}
+        />
+      ) : null}
+      {mode === 'window' && importing ? <ImportWorkspace rail /> : null}
+      <div className="library-columns" hidden={mode === 'window' && importing}>
         <aside className="library-side" aria-label="Games">
           <header className="library-side-head">
             <h1 className="library-heading">Library</h1>
-            {mode === 'window' ? (
+            {mode === 'window' && !workspaces ? (
               <span className="library-side-tools">
                 <button
                   type="button"
@@ -147,9 +170,7 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
           </div>
         </aside>
         <main className="library-main">
-          {pane === 'add' ? (
-            <AddFlow />
-          ) : pane === 'settings' ? (
+          {pane === 'settings' ? (
             <SettingsScreen general={false} />
           ) : openId ? (
             <GamePane key={openId} id={openId} updatable={updatable.has(openId)} />
@@ -163,7 +184,11 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
           )}
         </main>
       </div>
-      {__ATLAS_DOWNLOADS__ && downloads ? (
+      {workspaces ? (
+        __ATLAS_DOWNLOADS__ && downloads && !importing ? (
+          <KeptPacksLine />
+        ) : null
+      ) : __ATLAS_DOWNLOADS__ && downloads ? (
         <>
           {downloadsOpen ? <DownloadsPanel /> : null}
           <KeptPacksLine />
@@ -176,20 +201,10 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
   );
 }
 
-/**
- * "Add a map, wiki or guide for a game", where this app has importers; in the desktop app
- * without downloads, first the pack files it reads its games from.
- */
+/** In the desktop app without downloads: the pack files it reads its games from. */
 function AddArea() {
-  const importers = useAtlas((s) => s.config?.importers.length ?? 0);
-  const imports = useAtlas(importsOffered);
   const reader = useAtlas(readsPackFilesOnly);
-  return (
-    <>
-      {reader ? <PackFilesBox /> : null}
-      {importers > 0 && imports ? <AddBox /> : null}
-    </>
-  );
+  return reader ? <PackFilesBox /> : null;
 }
 
 /**

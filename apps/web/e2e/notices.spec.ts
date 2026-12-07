@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collectErrors } from './helpers';
+import { collectErrors, showSettingsTopic } from './helpers';
 import { expect, test } from './layout';
 import { realErrors, setUp } from './fakeShell';
 
@@ -74,6 +74,7 @@ for (const size of SIZES) {
 
     // Settings: Look again says so.
     await page.getByTestId('section-settings').click();
+    await showSettingsTopic(page, 'folders');
     await page.getByTestId('refresh-maps').click();
     await expect(page.getByTestId('toast')).toHaveText('Looked at every folder again.');
     expect(await coveredByToast(page)).toEqual([]);

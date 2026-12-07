@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ListedPack } from '../desktop';
 import { downloadsOffered, foldersOffered, importsOffered, readsPackFilesOnly } from '../features';
 import { deleteRow } from '../components/removalText';
@@ -82,6 +83,8 @@ export function MoreMenu({
   const close = () => {
     setMoreOpen(false);
   };
+  // The row the pointer or the keyboard is on: its sentence shows beside the menu.
+  const [on, setOn] = useState<string | null>(null);
   const rows: MoreRow[] = [];
   const madeFile = madePacks && canOpenForEditing(listed);
   const editing = madePacks && canWritePackFile(listed) && listed?.editing !== undefined;
@@ -245,53 +248,78 @@ export function MoreMenu({
       },
     });
   }
+  const said = rows.find((row) => row.id === on) ?? null;
   return (
-    <div
-      className="library-more"
-      role="menu"
-      aria-label={`More for ${title}`}
-      data-testid="library-more-menu"
-    >
-      {packFile && madeFile ? (
-        <p className="muted small library-more-empty" data-testid="pack-file-note">
-          This map is read from its pack file, and Atlas never changes a pack file by itself. So it
-          cannot be exported, deleted or refreshed here, and no map images are downloaded for it.
-          Open for editing unpacks it into a folder where you can change it. Your lists, notes and
-          found marks are kept by Atlas, not in the file.
-        </p>
-      ) : packFile ? (
-        <p className="muted small library-more-empty" data-testid="pack-file-note">
-          This map, wiki or guide is read from its pack file, and Atlas never changes a pack file.
-          So it cannot be exported, deleted or refreshed here, and no map images are downloaded for
-          it.{reader ? '' : ' To change it, import the pack file first with Import a pack file.'}{' '}
-          Your lists, notes and found marks are kept by Atlas, not in the file.
-        </p>
-      ) : rows.length === 0 ? (
-        <p className="muted small library-more-empty">
-          Nothing else can be done with this game here: it comes with the app.
+    <div className="library-more-anchor">
+      {/* With a mouse a row is its name alone: its sentence shows here, beside the menu. */}
+      {said ? (
+        <p className="library-more-says" aria-hidden="true" data-testid="library-more-says">
+          <strong>{said.title}</strong>
+          {said.text}
         </p>
       ) : null}
-      {rows.map((row) => (
-        <button
-          key={row.id}
-          type="button"
-          role="menuitem"
-          className={row.danger ? 'library-more-row library-more-danger' : 'library-more-row'}
-          data-testid={row.id}
-          onClick={() => {
-            close();
-            row.run();
-          }}
-        >
-          <span className="library-more-icon">
-            <UiIcon name={row.icon} size={18} />
-          </span>
-          <span className="library-more-text">
-            <span className="library-more-title">{row.title}</span>
-            <span className="library-more-sentence">{row.text}</span>
-          </span>
-        </button>
-      ))}
+      <div
+        className="library-more"
+        role="menu"
+        aria-label={`More for ${title}`}
+        data-testid="library-more-menu"
+      >
+        {packFile && madeFile ? (
+          <p className="muted small library-more-empty" data-testid="pack-file-note">
+            This map is read from its pack file, and Atlas never changes a pack file by itself. So
+            it cannot be exported, deleted or refreshed here, and no map images are downloaded for
+            it. Open for editing unpacks it into a folder where you can change it. Your lists, notes
+            and found marks are kept by Atlas, not in the file.
+          </p>
+        ) : packFile ? (
+          <p className="muted small library-more-empty" data-testid="pack-file-note">
+            This map, wiki or guide is read from its pack file, and Atlas never changes a pack file.
+            So it cannot be exported, deleted or refreshed here, and no map images are downloaded
+            for it.
+            {reader
+              ? ''
+              : ' To change it, import the pack file first with Import a pack file.'}{' '}
+            Your lists, notes and found marks are kept by Atlas, not in the file.
+          </p>
+        ) : rows.length === 0 ? (
+          <p className="muted small library-more-empty">
+            Nothing else can be done with this game here: it comes with the app.
+          </p>
+        ) : null}
+        {rows.map((row) => (
+          <button
+            key={row.id}
+            type="button"
+            role="menuitem"
+            className={row.danger ? 'library-more-row library-more-danger' : 'library-more-row'}
+            data-testid={row.id}
+            onMouseEnter={() => {
+              setOn(row.id);
+            }}
+            onMouseLeave={() => {
+              setOn((id) => (id === row.id ? null : id));
+            }}
+            onFocus={() => {
+              setOn(row.id);
+            }}
+            onBlur={() => {
+              setOn((id) => (id === row.id ? null : id));
+            }}
+            onClick={() => {
+              close();
+              row.run();
+            }}
+          >
+            <span className="library-more-icon">
+              <UiIcon name={row.icon} size={18} />
+            </span>
+            <span className="library-more-text">
+              <span className="library-more-title">{row.title}</span>
+              <span className="library-more-sentence">{row.text}</span>
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

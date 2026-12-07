@@ -38,6 +38,7 @@ import {
   JobQueue,
   type JobControls,
   type JobEnd,
+  type OpenPage,
   type QueueEntry,
   type RunningJob,
 } from './jobQueue';
@@ -502,9 +503,21 @@ export function runDiagnostics(state: RunState): {
   pagesDone: number;
   pagesFound: number;
   needsYou: boolean;
+  openPages: OpenPage[];
 } {
   const read = (kind: string) => kind === 'added' || kind === 'failed' || kind === 'listed';
   return {
+    openPages: state.pages.flatMap((page): OpenPage[] =>
+      page.state.kind === 'open'
+        ? [
+            {
+              url: page.url,
+              since: page.state.startedAt,
+              waiting: page.state.attention === true,
+            },
+          ]
+        : [],
+    ),
     currentPage: state.pages.find((page) => page.state.kind === 'open')?.url ?? null,
     pagesDone: state.pages.filter((page) => read(page.state.kind)).length,
     pagesFound: state.pages.length,
@@ -523,6 +536,8 @@ function runPagesJob(
   const site = siteOfJob(what);
   const pages = pagesNow(job, what);
   const reported = new Set<number>();
+  /** The answers the sites gave, counted by code. */
+  const answers: Record<string, number> = {};
   const hooks: JobSessionHooks = {
     onRun(started) {
       run = started;
@@ -539,7 +554,8 @@ function runPagesJob(
       controls.report({ diagnostics, needsYou });
     },
     onAnswer(status) {
-      controls.report({ diagnostics: { lastStatus: status } });
+      answers[String(status)] = (answers[String(status)] ?? 0) + 1;
+      controls.report({ diagnostics: { lastStatus: status, answers: { ...answers } } });
     },
     onWindows(count) {
       controls.report({ diagnostics: { windows: count } });

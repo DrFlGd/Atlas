@@ -3,6 +3,7 @@ import type { Page, Route } from '@playwright/test';
 import {
   collectErrors,
   libraryMore,
+  openAdd,
   openGuidesSection,
   openLibraryGame,
   putSetting,
@@ -625,7 +626,8 @@ test.describe('in the Library', () => {
     await page.getByTestId('add-map-start').click();
     await expect(page.getByTestId('library-flow')).toHaveAttribute('data-phase', 'done');
     expect((await mock(page)).reports.map((r) => r.outcome)).toEqual(['added']);
-    const offer = page.getByTestId('title-offer');
+    // The offer is under the result, in the steps of adding.
+    const offer = page.getByTestId('library-flow').getByTestId('title-offer');
     if (!DOWNLOADS_BUILD) {
       // The viewer has no Importer: it never offers.
       await expect(offer).toHaveCount(0);
@@ -671,12 +673,10 @@ test.describe('a wiki under one title, in the Library', () => {
 
   /** Reads the tarn's page by itself, after the question of how it is read. */
   async function readTarn(page: Page) {
-    if (!(await page.getByTestId('library').isVisible())) {
-      await page.getByTestId('maps-button').click();
-    }
     const flow = page.getByTestId('library-flow');
     // The question of how a site is read the first time, a default setting of adding.
     await putSetting(page, 'addingDefaults', { askFirst: true });
+    await openAdd(page);
     await page.getByTestId('add-map-url').fill(`${TARN_WIKI}/Stones`);
     await page.getByTestId('add-map-url').press('Enter');
     await expect(flow).toHaveAttribute('data-phase', 'how');

@@ -137,6 +137,7 @@ describe('what a running job shows', () => {
       pagesDone: 2,
       pagesFound: 3,
       needsYou: true,
+      openPages: [{ url: `${SITE}/c`, since: 0, waiting: true }],
     });
     expect(runDiagnostics(endRun(run, null)).needsYou).toBe(false);
   });

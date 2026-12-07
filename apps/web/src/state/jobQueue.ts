@@ -63,6 +63,19 @@ export interface JobDiagnostics {
   windows: number;
   /** When it started (ms), for pages a minute. */
   startedAt: number | null;
+  /** The pages open now, one for each reader or window, with when each was opened (ms). */
+  openPages: OpenPage[];
+  /** How many answers of each code the sites gave the job, by code (`200`, `404`, …). */
+  answers: Record<string, number>;
+}
+
+/** A page a job has open now. */
+export interface OpenPage {
+  url: string;
+  /** When it was opened (ms). */
+  since: number;
+  /** It waits for the person in its window. */
+  waiting: boolean;
 }
 
 /** The most errors a job keeps for the person to see. */
@@ -78,6 +91,8 @@ export const emptyDiagnostics = (): JobDiagnostics => ({
   errors: [],
   windows: 0,
   startedAt: null,
+  openPages: [],
+  answers: {},
 });
 
 export interface QueueEntry {
@@ -385,7 +400,13 @@ export class JobQueue {
       this.patch(id, {
         status,
         message: end.message ?? null,
-        diagnostics: { ...entry.diagnostics, currentPage: null, step: null, windows: 0 },
+        diagnostics: {
+          ...entry.diagnostics,
+          currentPage: null,
+          step: null,
+          windows: 0,
+          openPages: [],
+        },
       });
     }
     this.schedule();

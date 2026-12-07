@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, SITE as PASTED, openedPages, realErrors, setUp, url } from './fakeShell';
-import { collectErrors, storedSetting, openAdvanced } from './helpers';
+import { collectErrors, storedSetting, showAddWay } from './helpers';
 
 /**
  * Jobs (`src/state/importJobs.ts`, `src/components/ImportJobs.tsx`):
@@ -26,8 +26,6 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
   const errors = collectErrors(page);
   await setUp(page);
   await page.getByTestId('add-map-button').click();
-  // Saving as a job and a site's whole list are under Advanced.
-  await openAdvanced(page, 'add-advanced');
 
   // Map pages pasted: Save as a job reads nothing.
   await page
@@ -42,6 +40,7 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
   await page.getByTestId('add-map-url').fill('');
 
   // The games of the list, to add one at a time.
+  await showAddWay(page, 'list');
   await page.getByTestId('add-map-browse-games').click();
   await expect(page.getByTestId('library-flow')).toHaveAttribute('data-phase', 'catalogue', {
     timeout: 30_000,
@@ -71,7 +70,9 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
   );
 
   // Rename, and change what it reads.
+  // Rename, Change and Remove are behind More, with what its last session did.
   const pagesJob = jobs.nth(0);
+  await pagesJob.getByTestId('saved-job-more').click();
   await pagesJob.getByTestId('saved-job-rename').click();
   await pagesJob.getByTestId('saved-job-name-input').fill('East Field only');
   await pagesJob.getByTestId('saved-job-name-save').click();
@@ -81,6 +82,7 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
   await pagesJob.getByTestId('saved-job-change-save').click();
   await expect(pagesJob.getByTestId('saved-job-text')).toHaveText('Reads 1 page on Demo map site.');
   const gamesJob = jobs.nth(1);
+  await gamesJob.getByTestId('saved-job-more').click();
   await gamesJob.getByTestId('saved-job-change').click();
   await gamesJob.getByTestId('saved-job-game').filter({ hasText: 'Demo again' }).click();
   await gamesJob.getByTestId('saved-job-change-save').click();

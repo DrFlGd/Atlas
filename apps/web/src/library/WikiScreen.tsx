@@ -4,6 +4,8 @@ import type { OwnPages } from '@atlas/schema';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { FollowLinksChoice } from '../components/FollowLinks';
 import { UiIcon } from '../components/icons';
+import { InfoTip, SplitBar, StateDot } from '../importer/ui';
+import { answerCodeOf, answerWords } from '../state/importsView';
 import { MarkdownBody } from '../components/MarkdownBody';
 import { SelectShown } from '../components/SelectShown';
 import { LicenceQuestion, WikiReading } from '../components/SiteReading';
@@ -71,12 +73,15 @@ export function WikiScreen({
   listed,
   details,
   children,
+  startFilter,
 }: {
   id: string;
   title: string;
   source: WikiSource;
   listed: ListedPack | undefined;
   details: PackDetails | null;
+  /** The filter the list opens on; every page when left out. */
+  startFilter?: WikiFilter | undefined;
   /** Cards shown under the list: the wiki's pictures, what it holds. */
   children?: React.ReactNode;
 }) {
@@ -85,7 +90,7 @@ export function WikiScreen({
   const own = useOwnPages((s) => s.own);
   const ownGameId = useOwnPages((s) => s.gameId);
   const phase = useImport((s) => s.phase);
-  const [filter, setFilter] = useState<WikiFilter>('all');
+  const [filter, setFilter] = useState<WikiFilter>(startFilter ?? 'all');
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [chosen, setChosen] = useState<string | null>(null);
@@ -368,15 +373,25 @@ export function WikiScreen({
           )}
         </aside>
       </div>
-      <footer className="wiki-foot" data-testid="wiki-foot">
+      <footer className="wiki-foot wiki-foot-row" data-testid="wiki-foot">
+        <strong className="wiki-foot-ticked" data-testid="wiki-ticked">
+          {tickedRows.length === 0
+            ? 'No page ticked'
+            : `${tickedRows.length.toLocaleString('en')} ${tickedRows.length === 1 ? 'page' : 'pages'} ticked`}
+        </strong>
+        <span className="wiki-foot-rule" aria-hidden="true" />
         <FollowLinksChoice importerId={source.importerId} disabled={running} />
-        <div className="wiki-foot-text">
-          <strong data-testid="wiki-ticked">
-            {tickedRows.length === 0
-              ? 'No page ticked'
-              : `${tickedRows.length.toLocaleString('en')} ${tickedRows.length === 1 ? 'page' : 'pages'} ticked`}
-          </strong>
-          <span className="muted small" data-testid="wiki-foot-sentence">
+        <span className="imp-grow" />
+        {running && progress ? (
+          <span className="wiki-foot-state" data-testid="wiki-foot-state">
+            <StateDot state={progress.waiting ? 'needs-you' : 'reading'} />
+            {progress.waiting
+              ? 'A page waits for you'
+              : `Reading ${Math.min(progress.done + 1, progress.total).toLocaleString('en')} of ${progress.total.toLocaleString('en')}`}
+          </span>
+        ) : null}
+        <InfoTip label="About this session" testId="wiki-foot-info">
+          <span data-testid="wiki-foot-sentence">
             {browsing
               ? browseOn
                 ? 'You are browsing in the window this app opened: each article page you open is kept, once. Close the window or stop browsing to end it.'
@@ -395,7 +410,7 @@ export function WikiScreen({
                   ? `${estimate(tickedRows.length, follow, inWindow)}${source.pictures ? ' Pictures come with each page.' : ''}`
                   : 'Tick the pages to read, then read them: at the pace the site’s rules file sets, only when you start.'}
           </span>
-        </div>
+        </InfoTip>
         <button
           type="button"
           className="button"
@@ -593,6 +608,7 @@ function Group({
 }) {
   const id = useId();
   const read = whole.rows.filter((row) => row.state === 'read').length;
+  const failed = whole.rows.filter((row) => row.state === 'failed').length;
   // The heading ticks every page shown under it, those found on its pages too; never one left out.
   const tickable = headingPages(group);
   const box = headingTick(tickable, ticked);
@@ -639,6 +655,17 @@ function Group({
         <span className={`wiki-group-count${read === whole.rows.length ? ' is-done' : ''}`}>
           {read.toLocaleString('en')} of {whole.rows.length.toLocaleString('en')} read
           {tickedHere > 0 ? `, ${tickedHere.toLocaleString('en')} ticked` : ''}
+        </span>
+        <span className="wiki-group-bar">
+          <SplitBar
+            small
+            label={`${read} read, ${failed} could not be read, ${whole.rows.length - read - failed} not read`}
+            parts={[
+              { id: 'read', count: read },
+              { id: 'failed', count: failed },
+              { id: 'unread', count: whole.rows.length - read - failed },
+            ]}
+          />
         </span>
       </div>
       {open ? (
@@ -748,6 +775,11 @@ function PageRow({
       >
         {row.title}
       </button>
+      {row.state === 'failed' && row.failure && answerCodeOf(row.failure.message) ? (
+        <span className="imp-code" title={answerWords(answerCodeOf(row.failure.message))}>
+          {answerCodeOf(row.failure.message)}
+        </span>
+      ) : null}
       <span className={`wiki-row-state wiki-state-${row.state}`} data-testid="wiki-row-state">
         {state}
       </span>

@@ -1,5 +1,12 @@
 import type { Page } from '@playwright/test';
-import { collectErrors, libraryMore, openAdvanced } from './helpers';
+import {
+  collectErrors,
+  libraryMore,
+  openAdd,
+  openAdvanced,
+  openLibraryGame,
+  showLibraryWorkspace,
+} from './helpers';
 import { expect, test } from './layout';
 import {
   DOWNLOADS_BUILD,
@@ -53,15 +60,13 @@ async function fetched(page: Page): Promise<string[]> {
 }
 
 const wikiScreen = async (page: Page) => {
-  await page.locator('[data-testid="library-game"][data-pack="example-wiki"]').click();
+  await openLibraryGame(page, 'example-wiki');
   await expect(page.getByTestId('wiki-screen')).toBeVisible();
 };
 
 /** Adds the wiki with its first page, Welcome, following no links. */
 async function addWiki(page: Page) {
-  if (!(await page.getByTestId('library').isVisible())) {
-    await page.getByTestId('section-library').click();
-  }
+  await openAdd(page);
   await page.getByTestId('add-map-url').fill(`${WIKI}/Contents`);
   await page.getByTestId('add-map-url').press('Enter');
   const flow = page.getByTestId('library-flow');
@@ -87,6 +92,7 @@ async function readTicked(page: Page, last: string) {
 }
 
 async function openInGuides(page: Page, query: string, title: string) {
+  await showLibraryWorkspace(page);
   await page.getByTestId('section-guides').click();
   await page.getByTestId('guides-search').first().fill(query);
   await page.getByTestId('guides-result').filter({ hasText: title }).first().click();

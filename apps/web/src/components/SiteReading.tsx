@@ -960,13 +960,20 @@ export function BrowseKeep({ phase }: { phase: Extract<ImportPhase, { kind: 'bro
 }
 
 /** The strip while the person browses a wiki and its pages are kept: the last kept, the count, Stop browsing. */
-export function BrowseStrip({ phase }: { phase: Extract<ImportPhase, { kind: 'browse' }> }) {
+export function BrowseStrip({
+  phase,
+  testId = 'library-strip',
+}: {
+  phase: Extract<ImportPhase, { kind: 'browse' }>;
+  /** Its test id: Downloads, shown under the status chip, gives it its own. */
+  testId?: string;
+}) {
   const pane = useLibrary((s) => s.pane);
   const last = phase.kept.at(-1);
   const count = phase.kept.length;
   return (
-    <footer className="library-strip" data-testid="library-strip" aria-label="Now">
-      <span className="library-strip-now" data-testid="library-strip-now">
+    <footer className="library-strip" data-testid={testId} aria-label="Now">
+      <span className="library-strip-now" data-testid={`${testId}-now`}>
         <strong>Now:</strong> browsing {phase.site}
         {last ? `. Kept: ${last.title}` : ''}, {count === 1 ? '1 page kept' : `${count} pages kept`}
       </span>

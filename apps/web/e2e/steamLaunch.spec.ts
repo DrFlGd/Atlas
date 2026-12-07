@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collectErrors } from './helpers';
+import { collectErrors, showSettingsTopic } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, realErrors, setUp } from './fakeShell';
 
@@ -20,6 +20,7 @@ const USUAL_LINE = `bash -c '"$HOME/Applications/Atlas.AppImage" --background & 
 async function openGroup(page: Page) {
   await page.getByTestId('section-settings').click();
   await expect(page.getByTestId('settings-screen')).toBeVisible();
+  await showSettingsTopic(page, 'background');
   const group = page.getByTestId('settings-steam-launch');
   await expect(group).toBeVisible();
   return group;
@@ -29,6 +30,7 @@ test('is not offered off Linux', async ({ page }) => {
   const errors = collectErrors(page);
   await setUp(page, false);
   await page.getByTestId('section-settings').click();
+  await showSettingsTopic(page, 'folders');
   await expect(page.getByTestId('settings-maps-folder')).toBeVisible();
   await expect(page.getByTestId('settings-steam-launch')).toHaveCount(0);
   expect(realErrors(errors)).toEqual([]);
