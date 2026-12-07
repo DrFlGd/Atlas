@@ -642,13 +642,31 @@ const CoverRow = memo(function CoverRow({
           {row.kind === 'title' ? (
             <TitleActions group={row.group} shownId={shownId} />
           ) : (
-            <GameActions id={row.entry.id} title={title} />
+            <>
+              <CoverOrigin id={row.entry.id} />
+              <GameActions id={row.entry.id} title={title} />
+            </>
           )}
         </div>
       ) : null}
     </li>
   );
 });
+
+/** Under a cover's More: where the game comes from and how large it is, as a card says it. */
+function CoverOrigin({ id }: { id: string }) {
+  const { listed, origin, personalUse, busy } = useGameRow(id);
+  return (
+    <div className="games-cover-origin" data-testid="game-cover-origin">
+      <span className="touch-row-detail">
+        {origin}
+        {personalUse ? ' · For personal use' : ''}
+        {busy ? ' · moving files…' : ''}
+      </span>
+      {listed && desktop ? <PackSummary id={id} /> : null}
+    </div>
+  );
+}
 
 const CompactRow = memo(function CompactRow({
   item,

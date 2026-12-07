@@ -25,7 +25,7 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
 }) => {
   const errors = collectErrors(page);
   await setUp(page);
-  await page.getByTestId('add-map-button').click();
+  await page.getByTestId('section-library').click();
   // Saving as a job and a site's whole list are under Advanced.
   await openAdvanced(page, 'add-advanced');
 

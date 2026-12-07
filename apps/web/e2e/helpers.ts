@@ -125,15 +125,6 @@ export async function demoRegions(request: APIRequestContext): Promise<PackRegio
   return (await response.json()) as PackRegion[];
 }
 
-/** Overall found and total, from the top bar. */
-export async function overall(page: Page): Promise<{ found: number; total: number }> {
-  const element = page.getByTestId('overall-progress');
-  return {
-    found: Number(await element.getAttribute('data-found')),
-    total: Number(await element.getAttribute('data-total')),
-  };
-}
-
 /**
  * Reloads the page once nothing is being saved. The app saves without
  * waiting and says so on its root element (`data-saving`); a reload while a
@@ -144,31 +135,28 @@ export async function reloadSaved(page: Page): Promise<void> {
   await page.reload();
 }
 
+/** How many locations of the game are found, as the progress ring over the map says. */
 export async function expectOverallFound(page: Page, found: number): Promise<void> {
-  await expect(page.getByTestId('overall-progress')).toHaveAttribute('data-found', String(found));
+  await expect(page.getByTestId('progress-ring').first()).toHaveAttribute(
+    'data-found',
+    String(found),
+  );
 }
 
-/** Searches for a name and chooses the first result. */
-export async function searchAndChoose(page: Page, query: string): Promise<void> {
-  await page.keyboard.press('/');
-  const input = page.getByRole('combobox', { name: 'Search locations' });
-  await expect(input).toBeFocused();
-  await input.fill(query);
-  await expect(
-    page.getByRole('listbox', { name: 'Search results' }).getByRole('option').first(),
-  ).toBeVisible();
-  await input.press('Enter');
-}
-
-/** Searches for an exact location name and waits until it is selected. */
+/** Searches for an exact location name with `/`, opens it and waits until it is selected. */
 export async function selectByName(page: Page, name: string): Promise<void> {
-  await searchAndChoose(page, name);
+  await page.keyboard.press('/');
+  const input = page.getByTestId('search-input');
+  await expect(input).toBeFocused();
+  await input.fill(name);
+  const exact = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  await page
+    .locator('[data-testid="search-result"][data-kind="location"]')
+    .filter({ has: page.locator('.touch-row-title', { hasText: exact }) })
+    .first()
+    .locator('.touch-row-main')
+    .click();
   await expect(page.getByTestId('selected-name')).toHaveText(name);
-}
-
-/** The count shown on a category row, such as "0/896". */
-export async function categoryCount(page: Page, categoryId: string): Promise<string> {
-  return (await page.getByTestId(`category-${categoryId}`).locator('.count').textContent()) ?? '';
 }
 
 /** One's own files of the demo game, as a pack file would give them back. */
@@ -232,16 +220,16 @@ export const ownListsText = JSON.stringify({
   ],
 });
 
-/**
- * Opens a game in the Library: the folder button (classic layout) or the
- * Library section (standard layout) first, unless the Library is open.
- */
+/** Opens the Library of the desktop app from its section, unless it is open. */
+export async function openLibrary(page: Page): Promise<void> {
+  const library = page.getByTestId('library');
+  if (!(await library.isVisible())) await page.getByTestId('section-library').click();
+  await expect(library).toBeVisible();
+}
+
+/** Opens a game in the Library, opening the Library first unless it is open. */
 export async function openLibraryGame(page: Page, packId: string) {
-  if (!(await page.getByTestId('library').isVisible())) {
-    const section = page.getByTestId('section-library');
-    if ((await section.count()) > 0) await section.click();
-    else await page.getByTestId('maps-button').click();
-  }
+  await openLibrary(page);
   await page.locator(`[data-testid="library-game"][data-pack="${packId}"]`).click();
   await expect(page.getByTestId('library-game-pane')).toHaveAttribute('data-pack', packId);
 }

@@ -1721,8 +1721,9 @@ export const setMock = (
 export const url = (world: string, map: string) => `${SITE}/${world}/${map}`;
 
 export async function paste(page: Page, text: string) {
-  await page.getByTestId('add-map-button').click();
-  await page.getByTestId('add-map-url').fill(text);
+  const box = page.getByTestId('add-map-url');
+  if (!(await box.isVisible())) await page.getByTestId('section-library').click();
+  await box.fill(text);
 }
 
 export const rows = (page: Page) => page.getByTestId('add-map-run-page');

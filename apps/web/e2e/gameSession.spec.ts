@@ -42,7 +42,7 @@ async function serveGameHere(page: Page): Promise<void> {
 
 /** Browse the list of worlds, Tick all, and plan adding them one at a time. */
 async function planAll(page: Page): Promise<void> {
-  await page.getByTestId('add-map-button').click();
+  await page.getByTestId('section-library').click();
   await openAdvanced(page, 'add-advanced');
   await page.getByTestId('add-map-browse-games').click();
   await expect(flow(page)).toHaveAttribute('data-phase', 'catalogue', { timeout: 30_000 });

@@ -34,8 +34,7 @@ test('opens the touch layout, offers Games without folders and progress files', 
   const errors = collectErrors(page);
   await openMap(page);
   await expect(page.locator('.touch')).toHaveAttribute('data-arrangement', 'wide');
-  await expect(page.locator('.topbar')).toHaveCount(0);
-  await expect(page.getByTestId('add-map-button')).toHaveCount(0);
+  await expect(page.getByTestId('section-library')).toHaveCount(0);
   // No keyboard shortcuts offered: there is usually no keyboard.
   await expect(page.locator('kbd')).toHaveCount(0);
 
@@ -63,8 +62,11 @@ test('opens the touch layout, offers Games without folders and progress files', 
   await expect(games).not.toContainText('/data/user/0');
   // The demo comes with the app; it is shown already.
   const demo = games.locator('[data-testid="game-row"][data-pack="demo"]');
-  await expect(demo).toContainText('Shown · Comes with the app');
   await expect(demo).toHaveAttribute('data-current', 'true');
+  await expect(demo).toContainText('Shown');
+  // Where it comes from is under its cover's More.
+  await demo.getByTestId('game-cover-more').click();
+  await expect(demo.getByTestId('game-cover-origin')).toHaveText('Comes with the app');
   await expect(games.getByTestId('app-version')).toHaveText('Atlas 0.3.6');
   await expect(games.getByTestId('open-activity-log')).toBeVisible();
 
@@ -146,6 +148,7 @@ test('imports a pack file from the picker, copying it into the app first', async
 
   // Listed with its detail and size, and it can be deleted.
   const row = maps.locator('[data-testid="game-row"][data-pack="demo"]');
+  await row.getByTestId('game-cover-more').click();
   await expect(row).toContainText('Imported from a pack file');
   await expect(row.getByTestId('pack-summary')).toHaveText(
     'Standard detail · 2.1 MB · 2 maps · 5,000 locations',

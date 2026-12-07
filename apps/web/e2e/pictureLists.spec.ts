@@ -171,7 +171,7 @@ test('lists the games of a list page pasted, and adds them one at a time with th
     pages: { [LIST]: LIST_PAGE },
     importers: [{ id: 'picture-lists', title: 'Example atlas', source: IMPORTER }],
   });
-  await page.getByTestId('add-map-button').click();
+  await page.getByTestId('section-library').click();
   await openAdvanced(page, 'add-advanced');
   // The list read only at an address pasted has no button of its own.
   await expect(page.getByTestId('add-map-browse')).not.toContainText('Example atlas');

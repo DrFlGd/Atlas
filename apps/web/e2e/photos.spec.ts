@@ -1,13 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
-import {
-  collectErrors,
-  demoLocations,
-  mapStatus,
-  openMap,
-  reloadSaved,
-  selectByName,
-} from './helpers';
+import { collectErrors, demoLocations, mapStatus, openMap, reloadSaved } from './helpers';
 import { choosePlace, mapSettled } from './touch';
 
 /**
@@ -181,16 +174,6 @@ test.describe('on a computer', () => {
     await strip.scrollIntoViewIfNeeded();
     await expectLoaded(strip.getByTestId('photo'));
     await page.screenshot({ path: `${SHOTS}/7-short-window.png` });
-    expect(errors).toEqual([]);
-  });
-
-  test('in the classic layout, the details show the photo', async ({ page }) => {
-    const errors = collectErrors(page);
-    await openMap(page, './?ui=classic');
-    await selectByName(page, 'Saltmarsh Wilds waystone 3');
-    const photo = page.getByTestId('photo-strip').getByTestId('photo');
-    await expectLoaded(photo);
-    await expect(photo.locator('img')).toHaveAttribute('alt', 'The waystone at night');
     expect(errors).toEqual([]);
   });
 

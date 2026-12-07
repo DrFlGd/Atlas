@@ -150,7 +150,7 @@ test('adds the maps and checklist of a game from its game page, and updates it l
 test('lists the games of the site to tick, then their maps', async ({ page }) => {
   const errors = collectErrors(page);
   await setUp(page);
-  await page.getByTestId('add-map-button').click();
+  await page.getByTestId('section-library').click();
   // A site's whole list is under Advanced.
   await openAdvanced(page, 'add-advanced');
   const browse = page.getByTestId('add-map-browse-games');

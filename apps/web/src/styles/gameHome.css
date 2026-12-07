@@ -468,23 +468,27 @@
 
 /*
  * The desktop app's Library with covers: the games take the room, and
- * the game open keeps a column at the right.
+ * the game open keeps a column at the right. A narrow window keeps its
+ * one column (see library.css).
  */
-.library-columns:has(.library-games[data-view='covers']) {
-  grid-template-columns: minmax(0, 1fr) minmax(380px, 38%);
+@media (min-width: 761px) {
+  .library-columns:has(.library-games[data-view='covers']) {
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 38%);
+  }
+
+  .library-columns:has(.library-games[data-view='covers']) .library-main {
+    border-left: 1px solid var(--atlas-border);
+  }
 }
 
-.library-columns:has(.library-games[data-view='covers']) .library-main {
-  border-left: 1px solid var(--atlas-border);
-}
-
-.library-covers {
+/* Both classes: this must win over the list's own column, whichever file comes last. */
+.library-list.library-covers {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 12px;
 }
 
-.library-covers > li {
+.library-list.library-covers > li {
   position: relative;
   min-width: 0;
 }
@@ -648,4 +652,18 @@
   max-width: 1280px;
   margin: 0 auto;
   padding-top: 12px;
+}
+
+/* Under a cover's More: where the game comes from, before what can be done with it. */
+.games-cover-origin {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 4px 8px;
+}
+
+/* Made for fingers: "Open" on a cover is as large as any other target. */
+.touch[data-input='touch'] .cover-open {
+  min-width: 44px;
+  min-height: 44px;
 }

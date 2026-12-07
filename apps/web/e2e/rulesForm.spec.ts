@@ -55,14 +55,7 @@ const setting = (editor: Locator, field: string) =>
   editor.locator(`[data-testid="rules-form-setting"][data-field="${field}"]`);
 
 async function openSites(page: Page): Promise<Locator> {
-  const section = page.getByTestId('section-settings');
-  if ((await section.count()) > 0) await section.click();
-  else {
-    if (!(await page.getByTestId('library').isVisible())) {
-      await page.getByTestId('maps-button').click();
-    }
-    await page.getByTestId('library-settings').click();
-  }
+  await page.getByTestId('section-settings').click();
   const sites = page.getByTestId('settings-sites');
   await expect(sites).toBeVisible();
   return sites;
@@ -282,8 +275,8 @@ test.describe('in the standard layout', () => {
   });
 });
 
-test.describe('in the classic layout, narrow', () => {
-  test.use({ layout: 'classic', viewport: { width: 760, height: 1000 } });
+test.describe('in a narrow window', () => {
+  test.use({ viewport: { width: 760, height: 1000 } });
 
   test('shows a reader’s defaults as settings in one column, with no page scroll sideways', async ({
     page,

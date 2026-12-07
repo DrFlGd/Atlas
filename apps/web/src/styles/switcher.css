@@ -95,8 +95,18 @@
   }
 }
 
-.touch-map-bottom .game-duo .game-chip-name {
-  max-width: 9em;
+/*
+ * On a phone the map's name is shown whole, and the game's takes the room
+ * that is left: the game is told by its cover too, and named in the panel.
+ */
+.touch-map-bottom .game-duo .game-chip {
+  flex: 0 1 auto;
+  min-width: 78px;
+}
+
+.touch-map-bottom .game-duo .touch-map-chip {
+  flex: 0 0 auto;
+  max-width: calc(100% - 78px);
 }
 
 /* In Guides: the game, then the wiki or guide shown where there are several. */

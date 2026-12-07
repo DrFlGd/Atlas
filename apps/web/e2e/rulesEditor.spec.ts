@@ -207,14 +207,7 @@ const LANTERN_VALUES = {
 };
 
 async function openSites(page: Page): Promise<Locator> {
-  const section = page.getByTestId('section-settings');
-  if ((await section.count()) > 0) await section.click();
-  else {
-    if (!(await page.getByTestId('library').isVisible())) {
-      await page.getByTestId('maps-button').click();
-    }
-    await page.getByTestId('library-settings').click();
-  }
+  await page.getByTestId('section-settings').click();
   const sites = page.getByTestId('settings-sites');
   await expect(sites).toBeVisible();
   return sites;
@@ -1097,8 +1090,8 @@ test.describe('what a page needs', () => {
   });
 });
 
-test.describe('in the classic layout, narrow', () => {
-  test.use({ layout: 'classic', viewport: { width: 760, height: 1000 } });
+test.describe('in a narrow window', () => {
+  test.use({ viewport: { width: 760, height: 1000 } });
 
   test('shows the two sides one above the other', async ({ page }) => {
     const errors = collectErrors(page);

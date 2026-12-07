@@ -63,10 +63,15 @@ async function drawCover(
   if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') return null;
   // The map code is loaded when a picture is first drawn, not with this file.
   const { readTile } = await import('@atlas/core/mapview');
-  const blobs = await Promise.all(
-    plan.tiles.map((tile) => readTile(source, tile.z, tile.x, tile.y)),
-  );
-  if (blobs.every((blob) => blob === null)) return null;
+  // The first tile alone first: a map whose images are not here is asked for one tile, not for all.
+  const [lead, ...others] = plan.tiles;
+  if (!lead) return null;
+  const first = await readTile(source, lead.z, lead.x, lead.y);
+  if (first === null) return null;
+  const blobs = [
+    first,
+    ...(await Promise.all(others.map((tile) => readTile(source, tile.z, tile.x, tile.y)))),
+  ];
   const canvas = document.createElement('canvas');
   canvas.width = plan.width;
   canvas.height = plan.height;

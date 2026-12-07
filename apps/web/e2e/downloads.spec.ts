@@ -981,10 +981,11 @@ test('the plain web app offers no download', async ({ page }) => {
   await expect(page.getByTestId('tile-notice')).toContainText('Map image not installed');
   await expect(page.getByTestId('download-map-images')).toHaveCount(0);
   await expect(page.getByTestId('map-images-button')).toHaveCount(0);
-  // Without the shell no status file is asked for: the only 404s are the tile probe and the
-  // routes file, which a pack without routes does not have.
+  // Without the shell no status file is asked for: the only 404s are the tile probe, the
+  // routes file, which a pack without routes does not have, and the one tile the game's
+  // cover in the chip asks for.
   expect(errors.filter((e) => !/Failed to load resource.*404/.test(e))).toEqual([]);
-  expect(errors.length).toBeLessThanOrEqual(2);
+  expect(errors.length).toBeLessThanOrEqual(3);
 });
 
 test('a shell without downloads offers none', async ({ page }) => {

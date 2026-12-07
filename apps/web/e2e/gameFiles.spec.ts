@@ -180,7 +180,7 @@ test('makes 3D maps from a game’s files: the folder picked, levels ticked, per
   await setUp(page, true, {
     importers: [{ id: 'made-up-engine', title: 'Made-up engine files', source: IMPORTER }],
   });
-  await page.getByTestId('add-map-button').click();
+  await page.getByTestId('section-library').click();
   const start = page.getByTestId('game-files-start');
   await expect(start).toContainText('Make a 3D map from game files');
   await page.screenshot({ path: `${SHOTS}/1-button.png` });

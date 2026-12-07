@@ -103,30 +103,3 @@ test.describe('in the standard layout', () => {
     expect(errors).toEqual([]);
   });
 });
-
-test('in the classic layout, the palette beside a type changes its badge, and back', async ({
-  page,
-}) => {
-  const errors = collectErrors(page);
-  await openMap(page, await nearWaystone(page));
-  const row = `[data-testid="category-${WAYSTONE}"]`;
-  await expect(page.locator(row)).toBeVisible();
-  const before = await badgeFill(page, row);
-  await page
-    .getByTestId('category-tree')
-    .locator(`[data-testid="type-look"][data-category="${WAYSTONE}"]`)
-    .click();
-  const dialog = page.getByTestId('type-look-dialog');
-  await dialog.getByRole('radio', { name: 'Colour 2 of 12' }).check({ force: true });
-  await dialog.getByTestId('type-look-save').click();
-  await expect(dialog).toHaveCount(0);
-  await expect.poll(() => badgeFill(page, row)).toBe('#d64545');
-  await page
-    .getByTestId('category-tree')
-    .locator(`[data-testid="type-look"][data-category="${WAYSTONE}"]`)
-    .click();
-  await dialog.getByTestId('type-look-reset').click();
-  await expect(dialog).toHaveCount(0);
-  await expect.poll(() => badgeFill(page, row)).toBe(before);
-  expect(errors).toEqual([]);
-});

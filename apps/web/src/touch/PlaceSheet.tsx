@@ -337,7 +337,11 @@ function PlaceDetails({
         name={location.name}
         className="place-photos"
       />
-      {fromSave ? <p className="touch-note">Marked found from a game save.</p> : null}
+      {fromSave ? (
+        <p className="touch-note" data-testid="found-from-save">
+          Marked found from a game save.
+        </p>
+      ) : null}
       {guide ? (
         <section className="place-guide" aria-label={guide.title}>
           <h3 className="place-guide-title">{guide.title}</h3>

@@ -42,10 +42,7 @@ async function fetched(page: Page): Promise<string[]> {
  */
 async function addWiki(page: Page, choosing?: (flow: Locator) => Promise<void>) {
   if (!(await page.getByTestId('library').isVisible())) {
-    // The Library section in the standard layout, the folder button in the classic one.
-    const section = page.getByTestId('section-library');
-    if ((await section.count()) > 0) await section.click();
-    else await page.getByTestId('maps-button').click();
+    await page.getByTestId('section-library').click();
   }
   await page.getByTestId('add-map-url').fill(`${WIKI}/Contents`);
   await page.getByTestId('add-map-url').press('Enter');
@@ -631,56 +628,6 @@ test.describe('Tick all and Tick none', () => {
     // Choosing pages fetched nothing.
     expect(await fetched(page)).toEqual(before);
     expect(realErrors(errors)).toEqual([]);
-  });
-
-  test.describe('in the classic layout', () => {
-    test.use({ layout: 'classic' });
-
-    test('work by keyboard in the classic layout at phone width', async ({ page }) => {
-      test.setTimeout(120_000);
-      await page.setViewportSize({ width: 390, height: 844 });
-      const errors = collectErrors(page);
-      await setUp(page, true, { wiki: EXAMPLE_WIKI });
-      await addWiki(page, async (flow) => {
-        const select = flow.getByTestId('add-map-choose-select');
-        // Nothing ticked at first: Tick none has nothing to do.
-        await expect(select.getByRole('button', { name: 'Tick none' })).toBeDisabled();
-        // Enter on Tick all ticks them all and hands the focus to Tick none.
-        await select.getByRole('button', { name: 'Tick all' }).focus();
-        await page.keyboard.press('Enter');
-        await expect(select.getByRole('button', { name: 'Tick none' })).toBeFocused();
-        await expect(select.getByRole('button', { name: 'Tick all' })).toBeDisabled();
-        await page.keyboard.press('Space');
-        await expect(select.getByRole('button', { name: 'Tick all' })).toBeFocused();
-        await expect(flow.getByTestId('add-map-choose-confirm')).toHaveText(
-          'Tick the pages to add',
-        );
-        expect(
-          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-        ).toBe(true);
-      });
-      const select = page.getByTestId('wiki-select');
-      await expect(select).toBeVisible();
-      await select.getByRole('button', { name: 'Tick all' }).focus();
-      await page.keyboard.press('Enter');
-      // Every page of the contents not left out, and the pages found on Welcome.
-      await expect(page.getByTestId('wiki-ticked')).toHaveText('8 pages ticked');
-      await expect(select.getByRole('button', { name: 'Tick none' })).toBeFocused();
-      await expect(select.getByTestId('wiki-select-text')).toHaveText(
-        'The list has 8 pages to tick, all of them ticked.',
-      );
-      await page.keyboard.press('Enter');
-      await expect(page.getByTestId('wiki-ticked')).toHaveText('No page ticked');
-      await expect(select.getByRole('button', { name: 'Tick all' })).toBeFocused();
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-      ).toBe(true);
-      const box = await select.boundingBox();
-      expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
-      await mkdir(SHOTS, { recursive: true });
-      await page.screenshot({ path: `${SHOTS}/wiki-select-phone.png` });
-      expect(realErrors(errors)).toEqual([]);
-    });
   });
 });
 
