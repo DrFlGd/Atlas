@@ -33,7 +33,14 @@ import { useOwnLists } from '../state/ownLists';
 import { packAsRead, useOwnLocations } from '../state/ownLocations';
 import { shownName, useMapNamesOf, type RenameTarget } from '../state/mapNames';
 import { RenameMapButton } from '../components/RenameMap';
-import { libraryOffered, setLibraryHost } from '../state/libraryView';
+import {
+  libraryOffered,
+  setLibraryHost,
+  useLibrary,
+  workspacesOffered,
+} from '../state/libraryView';
+import { ImportRailButtons, ImportWorkspace } from '../importer/ImportWorkspace';
+import { WorkspaceBar } from '../importer/WorkspaceBar';
 import { LibraryScreen } from '../library/LibraryScreen';
 import { ExitButton } from '../library/ExitAtlas';
 import { SettingsScreen } from '../library/SettingsScreen';
@@ -194,10 +201,20 @@ export function TouchShell({
   const saveDialogOpen = useAtlas((s) => s.saveDialogOpen);
   const pageViews = useAtlas(downloadsOffered);
   const library = useAtlas(libraryOffered);
+  // An app that adds from sites has two workspaces, Import and Library, and a switch at the top.
+  const workspaces = useAtlas(workspacesOffered);
+  const lastWorkspace = useLibrary((s) => s.workspace);
+  const workspace =
+    section === 'import' ? 'import' : section === 'settings' ? lastWorkspace : 'library';
   useTouchEffects(wide, room);
-  useLibraryHost(library);
-  // The Library and Settings cover the map and its panel.
-  const page = section === 'library' || section === 'settings';
+  useLibraryHost(library, workspaces);
+  // The Library, Settings and the Import workspace cover the map and its panel.
+  const page = section === 'library' || section === 'settings' || section === 'import';
+  useEffect(() => {
+    if (workspaces && useLibrary.getState().workspace !== workspace) {
+      useLibrary.setState({ workspace });
+    }
+  }, [workspaces, workspace]);
 
   useEffect(() => {
     if (!hasLists && section === 'lists') showSection(mapShown ? 'map' : 'guides');
@@ -255,12 +272,19 @@ export function TouchShell({
       data-section={section}
       data-map={mapShown ? undefined : 'none'}
       data-place={placeShown ? 'shown' : 'none'}
+      data-workspaces={workspaces ? workspace : undefined}
       aria-busy={loading}
       style={{ '--touch-panel': `${arrangement.panel}px` } as React.CSSProperties}
     >
+      {workspaces ? <WorkspaceBar workspace={workspace} fixed /> : null}
       {wide ? (
         <>
-          <Rail shown={sections} library={library} thumbs={thumbs} />
+          <Rail
+            shown={sections}
+            library={library}
+            thumbs={thumbs}
+            workspace={workspaces ? workspace : null}
+          />
           {page ? (
             <div className="library-section">
               <SectionContent section={section} />
@@ -306,7 +330,7 @@ export function TouchShell({
               <SectionContent section={section} />
             </div>
           ) : null}
-          <BottomBar shown={sections} library={library} />
+          <BottomBar shown={sections} library={library} workspaces={workspaces} />
           {search ? <SearchScreen /> : null}
           {filters ? <FiltersSheet /> : null}
         </>
@@ -347,6 +371,7 @@ const PANEL_LABEL: Record<Section | 'search', string> = {
   guides: 'Guides',
   library: 'Library',
   settings: 'Settings',
+  import: 'Import',
 };
 
 function SectionContent({ section }: { section: Section }) {
@@ -363,6 +388,9 @@ function SectionContent({ section }: { section: Section }) {
       return <LibraryScreen mode="section" />;
     case 'settings':
       return <SettingsScreen general />;
+    case 'import':
+      // Made for a wide window: a narrow one gets its rail here and scrolls sideways.
+      return <ImportWorkspace rail={useTouch.getState().arrangement !== 'wide'} />;
     case 'map':
       return null;
   }
@@ -466,7 +494,13 @@ function useTouchEffects(wide: boolean, room: boolean) {
     resetReader();
     const shown = useAtlas.getState().game;
     const { section } = useTouch.getState();
-    if (shown && !hasMap(shown) && section !== 'library' && section !== 'settings') {
+    if (
+      shown &&
+      !hasMap(shown) &&
+      section !== 'library' &&
+      section !== 'settings' &&
+      section !== 'import'
+    ) {
       showSection('guides');
     }
   }, [gameEntry]);
@@ -648,6 +682,13 @@ const LIBRARY_SECTIONS: { id: Section; label: string; icon: UiIconName }[] = [
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
+/** The Import workspace as one section, in the bar of a narrow window. */
+const IMPORT_SECTION: { id: Section; label: string; icon: UiIconName } = {
+  id: 'import',
+  label: 'Import',
+  icon: 'download',
+};
+
 /** Whether the desktop app started on the Library already (once a run). */
 let startedOnLibrary = false;
 
@@ -655,13 +696,20 @@ let startedOnLibrary = false;
  * Tells the Library how this layout shows it and leaves it, while this
  * layout is shown. An app that downloads opens on the Library at start.
  */
-function useLibraryHost(library: boolean) {
+function useLibraryHost(library: boolean, workspaces: boolean) {
   useEffect(() => {
     if (!library) return;
     setLibraryHost({
       show: () => {
         showSection('library');
       },
+      ...(workspaces
+        ? {
+            import: () => {
+              showSection('import');
+            },
+          }
+        : {}),
       leave: () => {
         showSection(homeSection());
       },
@@ -676,13 +724,14 @@ function useLibraryHost(library: boolean) {
     return () => {
       setLibraryHost(null);
     };
-  }, [library]);
+  }, [library, workspaces]);
   // Without the Library (Android, a browser) its sections are not there.
   useEffect(() => {
     const { section } = useTouch.getState();
     if (!library && (section === 'library' || section === 'settings')) showSection(homeSection());
     if (library && section === 'games') showSection('library');
-  }, [library]);
+    if (!workspaces && section === 'import') showSection(library ? 'library' : homeSection());
+  }, [library, workspaces]);
 }
 
 /** The sections a game may not have, and whether it has them. */
@@ -692,14 +741,26 @@ function SectionButtons({
   shown,
   className,
   library,
+  only,
 }: {
   shown: Shown;
   className: string;
   library: boolean;
+  /** With workspaces: the Library's sections without Settings, Settings alone, or all with Import. */
+  only?: 'library' | 'settings' | 'bar';
 }) {
   const section = useTouch((s) => s.section);
   const hints = useKeyHints();
-  return (library ? LIBRARY_SECTIONS : SECTIONS)
+  const all = library ? LIBRARY_SECTIONS : SECTIONS;
+  const listed =
+    only === 'library'
+      ? all.filter((s) => s.id !== 'settings')
+      : only === 'settings'
+        ? all.filter((s) => s.id === 'settings')
+        : only === 'bar'
+          ? [IMPORT_SECTION, ...all]
+          : all;
+  return listed
     .filter((s) => !(s.id in shown) || shown[s.id as keyof Shown])
     .map((s) => (
       <button
@@ -726,10 +787,23 @@ function SectionButtons({
     ));
 }
 
-function BottomBar({ shown, library }: { shown: Shown; library: boolean }) {
+function BottomBar({
+  shown,
+  library,
+  workspaces,
+}: {
+  shown: Shown;
+  library: boolean;
+  workspaces: boolean;
+}) {
   return (
     <nav className="touch-bar" aria-label="Sections">
-      <SectionButtons shown={shown} className="touch-bar-button" library={library} />
+      <SectionButtons
+        shown={shown}
+        className="touch-bar-button"
+        library={library}
+        {...(workspaces ? { only: 'bar' as const } : {})}
+      />
     </nav>
   );
 }
@@ -740,9 +814,34 @@ function BottomBar({ shown, library }: { shown: Shown; library: boolean }) {
  * at its head, with "Exit Atlas" first where it is offered (Game Mode on a
  * Steam Deck gives the window no close button).
  */
-function Rail({ shown, library, thumbs }: { shown: Shown; library: boolean; thumbs: boolean }) {
+function Rail({
+  shown,
+  library,
+  thumbs,
+  workspace,
+}: {
+  shown: Shown;
+  library: boolean;
+  thumbs: boolean;
+  /** The workspace whose sections the rail lists; null in an app without the Import workspace. */
+  workspace: 'import' | 'library' | null;
+}) {
   const profileName = useAtlas((s) => s.profiles.find((p) => p.id === s.profileId)?.name ?? '');
-  const sections = <SectionButtons shown={shown} className="touch-rail-button" library={library} />;
+  const onSettings = useTouch((s) => s.section === 'settings');
+  const sections =
+    workspace === 'import' ? (
+      <ImportRailButtons className="touch-rail-button" current={!onSettings} />
+    ) : (
+      <SectionButtons
+        shown={shown}
+        className="touch-rail-button"
+        library={library}
+        {...(workspace ? { only: 'library' as const } : {})}
+      />
+    );
+  const settings = workspace ? (
+    <SectionButtons shown={shown} className="touch-rail-button" library={library} only="settings" />
+  ) : null;
   const tools = (
     <>
       {thumbs ? <ExitButton place="rail" /> : null}
@@ -762,11 +861,23 @@ function Rail({ shown, library, thumbs }: { shown: Shown; library: boolean; thum
       </button>
     </>
   );
+  // The Import workspace's rail is its four screens, with Settings at the foot.
+  if (workspace === 'import') {
+    return (
+      <nav className="touch-rail" aria-label="Import">
+        {sections}
+        <span className="touch-rail-space" />
+        {settings}
+      </nav>
+    );
+  }
   return (
     <nav className="touch-rail" aria-label="Sections">
       {thumbs ? tools : sections}
+      {thumbs ? settings : null}
       <span className="touch-rail-space" />
       {thumbs ? sections : tools}
+      {thumbs ? null : settings}
     </nav>
   );
 }

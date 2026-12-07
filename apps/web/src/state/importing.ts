@@ -3777,6 +3777,7 @@ export async function rebuildPack(
  * bottom of the Library shows it, with Stop).
  */
 export function closeAdding(): void {
+  const added = packAddedBy(useImport.getState().phase);
   closeVideos();
   resetImport();
   setDraft('');
@@ -3786,7 +3787,17 @@ export function closeAdding(): void {
   closeListeners.forEach((listener) => {
     listener();
   });
-  showLibraryGame();
+  showLibraryGame(added);
+}
+
+/** The game the steps of adding added to, when they did: the import to show after "Done". */
+export function packAddedBy(phase: ImportPhase): string | null {
+  if (phase.kind === 'done') return phase.packId;
+  if (phase.kind !== 'run') return null;
+  for (const page of phase.run.pages) {
+    if (page.state.kind === 'added') return page.state.packId;
+  }
+  return phase.shownPackId;
 }
 
 /** Called when the steps of adding close (see {@link onCloseAdding}). */

@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { openGuide } from '../state/checklists';
 import { openSiteSetup } from '../state/siteSetup';
-import { SiteSetup } from './SiteSetup';
 import { numberFormat } from '../state/derived';
 import { filingText } from './filingText';
 import { downloadsOffered } from '../features';
@@ -52,17 +51,13 @@ import { chooseTypePictures, typePictureCount, useTypePictures } from '../state/
 import { formatDuration } from './downloadFormat';
 import { CataloguePick, ChoosePages, Listing, UpdateGames } from './GameChoice';
 import { GamesBar, GamesDone, GamesGoing, GamesPlan, KeptGames } from './GameSession';
-import { SaveAsJob } from './ImportJobs';
-import { saveAddressesAsJob } from '../state/importJobs';
 import { SameTitleOfferCard } from './GameTitles';
+import { useAddingBusy } from '../state/addingNow';
 import { UiIcon } from './icons';
-import { MeasureFromPage } from './MeasureFromPage';
-import { GameFilesButton, GameFilesFlow } from './GameFilesFlow';
-import { useGameFiles } from '../state/gameFiles';
+import { InfoTip } from '../importer/ui';
+import { GameFilesFlow } from './GameFilesFlow';
 import { SITE_MEMORY } from './removalText';
 import { BrowseKeep, CHOOSE_HOW, ChooseHowOffer, HowStep, LicenceQuestion } from './SiteReading';
-import { Advanced } from './Advanced';
-import { ThisTimeChoices, UsedDefaults } from './AddingChoices';
 import { FindResults, FoundAddingBar } from './FindResults';
 import { VideoFlow } from './VideoFlow';
 import { useVideoImport, videosGoing } from '../state/videoImport';
@@ -80,16 +75,12 @@ import { useFoundAdding } from '../state/foundAdding';
  */
 
 /**
- * The box where the person adds: a game's name, to find its maps, wikis
- * and guides on the sites this app reads (`findSources.ts`), or one page
- * address or several, added as they always were. The default settings of
- * adding are named under it, and the rest of the choices sit under
- * Advanced: those settings for this time, measuring the map picture,
- * saving as a job, several addresses and the sites' lists of games.
+ * The address box of step 1: a game's name, to find its maps, wikis and
+ * guides on the sites this app reads (`findSources.ts`), or one page
+ * address or several, added as they always were.
  */
-export function AddBox() {
+export function AddressBox() {
   const address = useImport((s) => s.draft);
-  const phase = useImport((s) => s.phase);
   const focus = useLibrary((s) => s.addFocus);
   const input = useRef<HTMLTextAreaElement>(null);
   const inputId = useId();
@@ -98,15 +89,7 @@ export function AddBox() {
   const name = isNameTyped(address);
   const count = addresses.length;
   const loaded = useAdding((s) => s.loaded);
-  const busy =
-    phase.kind === 'waiting' ||
-    phase.kind === 'converting' ||
-    (phase.kind === 'games' && phase.step === 'going') ||
-    (phase.kind === 'browse' && !phase.ended) ||
-    ((phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running');
-  const foundGoing = useFoundAdding((s) => s.going);
-  const videos = useVideoImport(videosGoing);
-  const adding = foundGoing || videos;
+  const busy = useAddingBusy();
   useEffect(() => {
     if (focus > 0) input.current?.focus();
   }, [focus]);
@@ -114,30 +97,29 @@ export function AddBox() {
     if (!loaded) void loadAddingDefaults();
   }, [loaded]);
   const submit = () => {
-    if (count === 0 || busy || adding) return;
+    if (count === 0 || busy) return;
     showLibraryAdd();
     if (name) void findByName(address);
     else void submitAddresses(address);
   };
   return (
     <form
-      className="library-add"
+      className="add-address"
       aria-labelledby={`${inputId}-label`}
-      data-testid="library-add-box"
-      data-typed={name ? 'name' : count > 0 ? 'address' : 'none'}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
-      <label htmlFor={inputId} id={`${inputId}-label`} className="library-add-title">
-        Add a map, wiki or guide for a game
+      <label htmlFor={inputId} id={`${inputId}-label`} className="visually-hidden">
+        A game’s name, or a page address
       </label>
-      <div className="library-add-row">
+      <div className="add-address-row">
+        <UiIcon name="link" size={18} />
         <textarea
           ref={input}
           id={inputId}
-          className="library-input"
+          className="add-address-input"
           rows={count > 1 && !name ? Math.min(6, count + 1) : 1}
           autoComplete="off"
           spellCheck={false}
@@ -145,9 +127,6 @@ export function AddBox() {
           aria-describedby={hintId}
           data-testid="add-map-url"
           value={address}
-          onFocus={() => {
-            if (useLibrary.getState().pane !== 'add') showLibraryAdd();
-          }}
           onChange={(event) => {
             setDraft(event.target.value);
             if (useImport.getState().phase.kind === 'failed') resetImport();
@@ -164,152 +143,98 @@ export function AddBox() {
           type="submit"
           className="button button-primary"
           data-testid="add-map-start"
-          disabled={count === 0 || busy || adding}
+          disabled={count === 0 || busy}
         >
           {name ? 'Find' : count > 1 ? `Add ${count} maps` : 'Add'}
         </button>
       </div>
-      <p className="library-hint" id={hintId}>
+      <p className="add-address-hint" id={hintId}>
         {name
-          ? 'Find looks for this game’s maps, wikis and guides on the sites this app reads. Nothing is read from a site until you press its button.'
-          : 'Type a game’s name to find its maps, wikis and guides, or paste the address of a map page, a game’s page, a wiki’s start page, or a video or a list of videos for a video guide.'}
+          ? 'Find looks for this game’s maps, wikis and guides on the sites this app reads.'
+          : 'A game’s name finds its maps, wikis and guides. An address adds that page.'}
+        <InfoTip label="About the address" testId="add-map-several">
+          <span className="imp-pop-line">
+            Paste the address of a map page, a game’s page, a wiki’s start page, or a video or a
+            list of videos for a video guide. A game’s own page or a wiki’s start page lists its
+            pages for you to choose from.
+          </span>
+          <span className="imp-pop-line">
+            For several map pages, put one address on each line (up to {MAX_RUN_ADDRESSES}). They
+            are read in the order given, at the pace the site’s rules file sets.
+          </span>
+          <span className="imp-pop-line">
+            Nothing is read from a site until you press Add, Find or one of a site’s buttons.
+          </span>
+        </InfoTip>
       </p>
-      <UsedDefaults part="add" />
-      {__ATLAS_DOWNLOADS__ ? <GameFilesButton /> : null}
-      <Advanced part="add" testId="add-advanced">
-        <ThisTimeChoices />
-        {__ATLAS_DOWNLOADS__ ? <MeasureFromPage urls={name ? [] : addresses} /> : null}
-        <div className="adding-advanced-row">
-          <SaveAsJob
-            testId="add-map-save-job"
-            disabled={count === 0 || name}
-            onSave={() => saveAddressesAsJob(address)}
-          />
-        </div>
-        <p className="muted small" data-testid="add-map-several">
-          For several map pages, put one address on each line (up to {MAX_RUN_ADDRESSES}). Add opens
-          or reads them one at a time, in the order given, with a short pause between them.
-        </p>
-        <BrowseGames />
-      </Advanced>
     </form>
   );
 }
 
-/** The steps of adding, on the right of the Library. */
-export function AddFlow() {
+/**
+ * What the steps of adding show for where the import is: what was found,
+ * the pages to choose from, the pages as they are read, and what was added.
+ */
+export function AddPhaseBody() {
   const phase = useImport((s) => s.phase);
   const asking = useImport((s) => s.licenceAsk !== null);
   const busy = phase.kind === 'waiting' || phase.kind === 'converting';
-  const gameFiles = useGameFiles((s) => s.step.kind !== 'off');
-  const running =
-    ((phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running') ||
-    (phase.kind === 'games' && phase.step === 'going') ||
-    (phase.kind === 'browse' && !phase.ended);
   return (
-    <section
-      className="library-pane library-flow"
-      aria-label="Adding"
-      data-testid="library-flow"
-      data-phase={phase.kind}
-      data-run={phase.kind === 'run' || phase.kind === 'listing' ? phase.run.status : undefined}
-    >
-      <header className="library-pane-head">
-        <div className="library-pane-title">
-          <h2>Add a map, wiki or guide for a game</h2>
-          <p className="library-facts">
-            {busy || running
-              ? 'Pages are read one at a time. You can open another game meanwhile; the strip at the bottom shows how far it is.'
-              : 'Nothing is read from a site until you press Add or one of its buttons, and each page only once.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="button"
-          data-testid="library-flow-close"
-          disabled={phase.kind === 'converting'}
-          onClick={closeAdding}
-        >
-          Done
-        </button>
-      </header>
-      <div className="library-pane-body touch-scroll" data-scroll-root>
-        <LicenceQuestion />
-        <SiteSetup />
-        <FoundAddingBar />
-        <GameFilesFlow />
-        {phase.kind === 'idle' && !gameFiles ? <AddHelp /> : null}
-        {phase.kind === 'find' ? <FindResults /> : null}
-        {phase.kind === 'videos' ? <VideoFlow /> : null}
-        {phase.kind === 'how' ? <HowStep phase={phase} /> : null}
-        {phase.kind === 'browse' ? <BrowseKeep phase={phase} /> : null}
-        {phase.kind === 'failed' ? (
-          <Failure message={phase.message} how={phase.how} setUp={phase.setUp} />
-        ) : null}
-        {phase.kind === 'check' ? <Check phase={phase} /> : null}
-        {phase.kind === 'listing' || phase.kind === 'run' ? <GamesBar /> : null}
-        {busy && !asking ? <Progress phase={phase} /> : null}
-        {phase.kind === 'done' ? <Result phase={phase} /> : null}
-        {phase.kind === 'run' ? (
-          <Run run={phase.run} shownPackId={phase.shownPackId} update={phase.update} />
-        ) : null}
-        {phase.kind === 'listing' ? (
-          <Listing
-            run={phase.run}
-            purpose={phase.purpose}
-            site={phase.site}
-            PageState={PageState}
-          />
-        ) : null}
-        {phase.kind === 'catalogue' ? <CataloguePick pick={phase.pick} /> : null}
-        {phase.kind === 'update-games' ? <UpdateGames phase={phase} /> : null}
-        {phase.kind === 'choose' ? <ChoosePages choice={phase.choice} /> : null}
-        {phase.kind === 'games' && phase.step === 'plan' ? <GamesPlan /> : null}
-        {phase.kind === 'games' && phase.step === 'going' ? <GamesGoing /> : null}
-        {phase.kind === 'games' && phase.step === 'done' ? <GamesDone /> : null}
-      </div>
-    </section>
+    <>
+      <LicenceQuestion />
+      <FoundAddingBar />
+      <GameFilesFlow />
+      {phase.kind === 'find' ? <FindResults /> : null}
+      {phase.kind === 'videos' ? <VideoFlow /> : null}
+      {phase.kind === 'how' ? <HowStep phase={phase} /> : null}
+      {phase.kind === 'browse' ? <BrowseKeep phase={phase} /> : null}
+      {phase.kind === 'failed' ? (
+        <Failure message={phase.message} how={phase.how} setUp={phase.setUp} />
+      ) : null}
+      {phase.kind === 'check' ? <Check phase={phase} /> : null}
+      {phase.kind === 'listing' || phase.kind === 'run' ? <GamesBar /> : null}
+      {busy && !asking ? <Progress phase={phase} /> : null}
+      {phase.kind === 'done' ? <Result phase={phase} /> : null}
+      {phase.kind === 'run' ? (
+        <Run run={phase.run} shownPackId={phase.shownPackId} update={phase.update} />
+      ) : null}
+      {phase.kind === 'listing' ? (
+        <Listing run={phase.run} purpose={phase.purpose} site={phase.site} PageState={PageState} />
+      ) : null}
+      {phase.kind === 'catalogue' ? <CataloguePick pick={phase.pick} /> : null}
+      {phase.kind === 'update-games' ? <UpdateGames phase={phase} /> : null}
+      {phase.kind === 'choose' ? <ChoosePages choice={phase.choice} /> : null}
+      {phase.kind === 'games' && phase.step === 'plan' ? <GamesPlan /> : null}
+      {phase.kind === 'games' && phase.step === 'going' ? <GamesGoing /> : null}
+      {phase.kind === 'games' && phase.step === 'done' ? <GamesDone /> : null}
+    </>
   );
 }
 
-/** Before anything is added: how adding works, pages kept from earlier, and the sites this app reads. */
-function AddHelp() {
-  const importers = useAtlas((s) => s.config?.importers ?? []);
+/** Before anything is added: pages kept from earlier sessions, and games kept to add. */
+export function AddKept() {
   return (
-    <div className="dialog-section" data-testid="add-map-help">
-      <p>
-        Type a game’s name in the box on the left and press Find: this app shows the maps, wikis and
-        guides for it that it knows of, and the sites you can ask. Or paste a page’s address and
-        press Add.
-      </p>
+    <div className="add-kept" data-testid="add-map-help">
       <QueuedPages />
       <KeptGames />
-      <Advanced part="add-help" title="How adding works" testId="add-help-more">
-        <p className="muted small">
-          A map page opens in a window of its own; if it asks you to sign in or to confirm you are a
-          person, do that there. This app reads the map data once the page shows it, and then closes
-          the window.
-        </p>
-        <p className="muted small">
-          A game’s own page, where the site lists its maps, or a wiki’s start page lists its pages
-          for you to choose from. Several map pages are opened one at a time, in the order given,
-          with a short pause between them.
-        </p>
-        {importers.length > 0 ? (
-          <div className="muted small">
-            <p>This app can add maps and pages from:</p>
-            <ul className="importer-list">
-              {importers.map((importer) => (
-                <li key={importer.id}>
-                  <strong>{importer.title}</strong>
-                  {importer.description ? ` — ${importer.description}` : ''}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </Advanced>
     </div>
+  );
+}
+
+/** The sites this app can add from, for the "i" of the Add screen. */
+export function ImporterNames() {
+  const importers = useAtlas((s) => s.config?.importers ?? []);
+  if (importers.length === 0) return null;
+  return (
+    <span className="imp-pop-line" data-testid="add-help-more">
+      This app can add maps and pages from:{' '}
+      {importers
+        .map((importer) =>
+          importer.description ? `${importer.title} (${importer.description})` : importer.title,
+        )
+        .join('; ')}
+      .
+    </span>
   );
 }
 
@@ -356,7 +281,7 @@ function Failure({
         </div>
       ) : (
         <p className="muted small">
-          Change the address in the box on the left and press Add again.
+          Change the address in step 1 and press Add again.
         </p>
       )}
     </div>
@@ -364,7 +289,7 @@ function Failure({
 }
 
 /** "Browse a site's list of games": one button for each list of games an importer offers. */
-function BrowseGames() {
+export function BrowseGames() {
   const [entries, setEntries] = useState<Awaited<ReturnType<typeof catalogueImporters>>>([]);
   useEffect(() => {
     let live = true;

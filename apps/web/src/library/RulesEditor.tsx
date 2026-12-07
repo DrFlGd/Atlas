@@ -132,6 +132,22 @@ export function RulesEditor() {
   );
 }
 
+/**
+ * The editor in a screen, not over it: the Site settings tab of an import
+ * shows a site's rules file this way, on its settings. `start` is read
+ * once; give the element a `key` to open it on another file.
+ */
+export function RulesEditorInline({ start }: { start: RulesEditorStart }) {
+  const titleId = useId();
+  const leaveRef = useRef<() => void>(() => undefined);
+  if (!__ATLAS_DOWNLOADS__) return null;
+  return (
+    <div className="rules-editor-inline" data-testid="rules-editor-inline">
+      <EditorBody start={start} titleId={titleId} leaveRef={leaveRef} inline />
+    </div>
+  );
+}
+
 /** The editor's title: what it is open on. */
 function titleOf(start: RulesEditorStart, name: string | null): string {
   if (name) return `Edit ${name}`;
@@ -163,10 +179,13 @@ function EditorBody({
   start,
   titleId,
   leaveRef,
+  inline = false,
 }: {
   start: RulesEditorStart;
   titleId: string;
   leaveRef: React.RefObject<() => void>;
+  /** Shown in a screen (see {@link RulesEditorInline}): nothing to close, and no other template to start from. */
+  inline?: boolean;
 }) {
   const initial = start.kind === 'new' ? null : start.text;
   const [text, setText] = useState(initial ?? '');
@@ -204,10 +223,11 @@ function EditorBody({
   const dirty = !choosing && text !== baseline;
   useEffect(() => {
     leaveRef.current = () => {
+      if (inline) return;
       if (dirty) setLeaving(true);
       else closeRulesEditor();
     };
-  }, [dirty, leaveRef]);
+  }, [dirty, leaveRef, inline]);
   useEffect(() => {
     if (leaving) keepEditingRef.current?.focus();
   }, [leaving]);
@@ -391,17 +411,19 @@ function EditorBody({
         <span className="muted small rules-editor-state" data-testid="rules-editor-state">
           {choosing ? '' : dirty ? 'Changes not saved' : editing ? 'Saved' : ''}
         </span>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Close"
-          data-testid="rules-editor-close"
-          onClick={() => {
-            leaveRef.current();
-          }}
-        >
-          <UiIcon name="close" />
-        </button>
+        {inline ? null : (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Close"
+            data-testid="rules-editor-close"
+            onClick={() => {
+              leaveRef.current();
+            }}
+          >
+            <UiIcon name="close" />
+          </button>
+        )}
       </header>
 
       {leaving ? (
@@ -525,6 +547,7 @@ function EditorBody({
                   type="button"
                   className="button button-small"
                   data-testid="rules-editor-restart"
+                  hidden={inline}
                   onClick={() => {
                     // Typed text is asked about first; a file as opened or saved is not lost.
                     if (text !== baseline && text.trim() !== '') setRestarting(true);
@@ -654,16 +677,18 @@ function EditorBody({
               >
                 {saving ? 'Saving…' : 'Save'}
               </button>
-              <button
-                type="button"
-                className="button"
-                data-testid="rules-editor-done"
-                onClick={() => {
-                  leaveRef.current();
-                }}
-              >
-                Close
-              </button>
+              {inline ? null : (
+                <button
+                  type="button"
+                  className="button"
+                  data-testid="rules-editor-done"
+                  onClick={() => {
+                    leaveRef.current();
+                  }}
+                >
+                  Close
+                </button>
+              )}
             </div>
           </footer>
         </>

@@ -17,6 +17,20 @@ import { useAtlas } from './store';
 /** What the right side of the Library shows. */
 export type LibraryPane = 'game' | 'add' | 'settings';
 
+/**
+ * The two workspaces of an app that adds from sites (see
+ * {@link workspacesOffered}): Import, where sites come in (Add, Imports,
+ * Downloads, Site rules), and Library, the games on this computer, as the
+ * viewer shows them. A switch at the top goes from one to the other.
+ */
+export type Workspace = 'import' | 'library';
+
+/** The screens of the Import workspace, as its rail lists them. */
+export type ImportPane = 'add' | 'imports' | 'downloads' | 'siterules';
+
+/** The tabs of one import (see `importer/ImportView.tsx`). */
+export type ImportTab = 'overview' | 'pages' | 'pictures' | 'site' | 'activity';
+
 export interface LibraryViewState {
   /** Classic layout: the Library fills the window. */
   windowOpen: boolean;
@@ -29,6 +43,15 @@ export interface LibraryViewState {
   downloads: boolean;
   /** Increases when the address box should take the focus. */
   addFocus: number;
+  /** The workspace shown, or shown last (Settings belongs to both). */
+  workspace: Workspace;
+  /** The screen of the Import workspace. */
+  importPane: ImportPane;
+  /** The import open in Imports; null for the first listed. */
+  importId: string | null;
+  importTab: ImportTab;
+  /** The host whose rules file Site rules brings into view; null for none. */
+  siteFocus: string | null;
 }
 
 export const useLibrary = create<LibraryViewState>()(() => ({
@@ -38,6 +61,11 @@ export const useLibrary = create<LibraryViewState>()(() => ({
   more: false,
   downloads: false,
   addFocus: 0,
+  workspace: 'library',
+  importPane: 'add',
+  importId: null,
+  importTab: 'overview',
+  siteFocus: null,
 }));
 
 const set = useLibrary.setState;
@@ -58,10 +86,27 @@ export function libraryOffered(state: Pick<AtlasState, 'app'>): boolean {
   );
 }
 
+/**
+ * Whether the app has the Import workspace beside the Library: an app with
+ * the Library whose build has importers and may open web pages. The viewer
+ * (no importers) is the Library alone, with no switch.
+ */
+export function workspacesOffered(state: Pick<AtlasState, 'app' | 'config'>): boolean {
+  return (
+    libraryOffered(state) &&
+    (state.config?.importers.length ?? 0) > 0 &&
+    state.app?.imports !== false
+  );
+}
+
+const workspaces = () => workspacesOffered(useAtlas.getState());
+
 /** How the layout shows the Library and leaves it: set by the standard layout while it is shown. */
 export interface LibraryHost {
   /** Shows the Library section. */
   show(): void;
+  /** Shows the Import workspace. */
+  import?(): void;
   /** Leaves the Library for the game shown (its map, or its guides). */
   leave(): void;
   /** Shows the settings. */
@@ -84,7 +129,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 /** Opens the Library: its section, or the whole window in the classic layout. */
 export function openLibrary(patch: Partial<Omit<LibraryViewState, 'windowOpen'>> = {}): void {
-  set({ more: false, ...patch });
+  set({ more: false, workspace: 'library', ...patch });
   if (host) host.show();
   else set({ windowOpen: true });
   refreshLibrary().catch((error: unknown) => {
@@ -104,17 +149,53 @@ export function leaveLibrary(): void {
   else closeLibraryWindow();
 }
 
-/** "Add a map, wiki or guide for a game": the steps of adding, on the right. */
+/**
+ * Shows a screen of the Import workspace: its section in the standard
+ * layout, or the window of the classic one.
+ */
+export function showImportPane(
+  importPane: ImportPane,
+  patch: Partial<Omit<LibraryViewState, 'windowOpen'>> = {},
+): void {
+  set({ more: false, workspace: 'import', importPane, ...patch });
+  if (host?.import) host.import();
+  else if (!host) set({ windowOpen: true });
+}
+
+/** The switch at the top: the Import workspace where it was left, or the Library. */
+export function showWorkspace(workspace: Workspace): void {
+  if (workspace === 'import') showImportPane(get().importPane);
+  else openLibrary();
+}
+
+/** Opens one import in Imports, on a tab (Overview unless another is asked for). */
+export function openImport(importId: string, importTab: ImportTab = 'overview'): void {
+  showImportPane('imports', { importId, importTab });
+}
+
+/** Site rules, with the rules file of `host` brought into view when one is given. */
+export function openSiteRules(host: string | null = null): void {
+  showImportPane('siterules', { siteFocus: host });
+}
+
+/** Shows a tab of the import open. */
+export function showImportTab(importTab: ImportTab): void {
+  set({ importTab, more: false });
+}
+
+/** "Add a map, wiki or guide for a game": the steps of adding (the Add screen of the Import workspace). */
 export function showLibraryAdd(): void {
-  openLibrary({ pane: 'add' });
+  if (workspaces()) showImportPane('add');
+  else openLibrary({ pane: 'add' });
 }
 
-/** Puts the focus in the address box, with the steps of adding on the right. */
+/** Puts the focus in the address box, with the steps of adding shown. */
 export function focusAddBox(): void {
-  openLibrary({ pane: 'add', addFocus: get().addFocus + 1 });
+  if (workspaces()) showImportPane('add', { addFocus: get().addFocus + 1 });
+  else openLibrary({ pane: 'add', addFocus: get().addFocus + 1 });
 }
 
-/** Opens a game on the right. */
+/** Opens a game on the right of the Library. */
 export function openLibraryGame(gameId: string): void {
   set({ gameId, pane: 'game', more: false });
 }
@@ -125,8 +206,19 @@ export function openSettings(): void {
   else openLibrary({ pane: 'settings' });
 }
 
-/** Back to the open game from adding or the settings. */
-export function showLibraryGame(): void {
+/**
+ * Back from adding: to the open game of the Library, or, with the Import
+ * workspace, to Imports, on the import just added when there is one.
+ */
+export function showLibraryGame(importId?: string | null): void {
+  if (workspaces() && get().workspace === 'import') {
+    set({
+      importPane: 'imports',
+      more: false,
+      ...(importId ? { importId, importTab: 'overview' as const } : {}),
+    });
+    return;
+  }
   set({ pane: 'game', more: false });
 }
 
@@ -134,7 +226,12 @@ export function setMoreOpen(more: boolean): void {
   set({ more });
 }
 
+/** Downloads: its screen in the Import workspace, or the panel over the Library without it. */
 export function setDownloadsOpen(downloads: boolean): void {
+  if (workspaces()) {
+    if (downloads) showImportPane('downloads');
+    return;
+  }
   set({ downloads, more: false });
 }
 

@@ -959,9 +959,28 @@
   background: var(--atlas-surface);
 }
 
-.wiki-foot .follow-links {
-  flex-basis: 100%;
+.wiki-foot .also-read {
   margin: 0;
+}
+
+.wiki-foot-rule {
+  width: 1px;
+  height: 22px;
+  background: var(--atlas-border-strong);
+}
+
+.wiki-foot-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.wiki-group-bar {
+  display: inline-flex;
+  flex: none;
+  width: 120px;
 }
 
 .wiki-foot-text {
@@ -2288,7 +2307,160 @@
 
 /* "Set up this site": the questions for a site no rules file covers. */
 .site-setup-dialog {
-  width: min(760px, calc(100% - 24px));
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--atlas-bg);
+}
+
+.site-setup {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.site-setup-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 28px;
+  border-bottom: 1px solid var(--atlas-border);
+}
+
+.site-setup-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 9px;
+  color: var(--atlas-accent);
+}
+
+.site-setup-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.site-setup-title h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.site-setup-title p {
+  margin: 2px 0 0;
+  color: var(--atlas-muted);
+}
+
+.site-setup-columns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 300px minmax(0, 1fr) 380px;
+  min-height: 0;
+}
+
+.site-setup-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border-right: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+  overflow-y: auto;
+}
+
+.site-setup-step-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.site-setup-step-button:disabled {
+  cursor: default;
+}
+
+.site-setup-main {
+  min-width: 0;
+  padding: 24px 32px;
+  overflow-y: auto;
+}
+
+.site-setup-question {
+  margin: 0;
+  font-size: 20px;
+}
+
+.site-setup-address {
+  margin: 4px 0 16px;
+  overflow-wrap: anywhere;
+}
+
+.site-setup-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 20px;
+  border-left: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+  overflow-y: auto;
+}
+
+.site-setup-side h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.site-setup-made {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-setup-made svg {
+  color: var(--atlas-complete);
+}
+
+.site-setup-so-far summary {
+  color: var(--atlas-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.site-setup-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 28px;
+  border-top: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+}
+
+@media (width <= 1000px) {
+  .site-setup-columns {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .site-setup-steps .imp-stages,
+  .site-setup-side {
+    display: none;
+  }
 }
 
 .site-setup-file {

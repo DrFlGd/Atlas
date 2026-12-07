@@ -22,16 +22,19 @@ import {
   stopLooking,
   useSiteSetup,
 } from '../state/siteSetup';
+import { InfoTip } from '../importer/ui';
 import { UiIcon } from './icons';
 import { WaysChoice } from './SiteReading';
 
 /**
  * "Set up this site" (`state/siteSetup.ts`): a site rules file for a site
- * no file covers, made from a few questions, one step at a time, in a
- * window over the steps of adding. The first step opens the page in a
- * window of the app to suggest answers; the last shows the file, checked,
- * with the hosts it names, before it is saved as the person's own file and
- * the address is added again with it. Plain controls only, for now.
+ * no file covers, made from a few questions, one step at a time, over the
+ * whole window: the steps listed at the left, the question in the middle,
+ * and what the importer made of the page at the right, with the rules file
+ * so far. The first step opens the page in a window of the app to suggest
+ * answers; the last shows the file, checked, with the hosts it names,
+ * before it is saved as the person's own file and the address is added
+ * again with it.
  */
 
 const STEP_TITLES: Record<SetupStep, string> = {
@@ -77,56 +80,172 @@ export function SiteSetup() {
   );
 }
 
+/** What each step asks, in one line, for the list of steps. */
+const STEP_LINES: Record<SetupStep, string> = {
+  what: 'A wiki, a guide site or maps',
+  game: 'The game it is about',
+  how: 'By itself, in a window or as you browse',
+  text: 'The part of a page that holds its text',
+  pages: 'Where its list of pages comes from',
+  leaveOut: 'Parts of a page and pages to skip',
+  pace: 'The pause between pages, and how many at a time',
+  pictures: 'Whether its pictures are downloaded',
+  licence: 'What the site says about its pages',
+  check: 'It becomes a file of yours',
+};
+
+/** The host of an address, without `www.`; the address when it is none. */
+const hostOfAddress = (address: string) => {
+  try {
+    return new URL(address).hostname.replace(/^www\./u, '');
+  } catch {
+    return address;
+  }
+};
+
 function SetupBody({ titleId, address }: { titleId: string; address: string }) {
   const step = useSiteSetup((s) => s.step);
   const answers = useSiteSetup((s) => s.answers);
   const look = useSiteSetup((s) => s.look);
+  const suggestions = useSiteSetup((s) => s.suggestions);
   const steps = stepsOf(answers);
   const at = step === null ? 0 : steps.indexOf(step) + 1;
   const problems = step && step !== 'check' ? problemsOn(answers, step) : [];
+  const next = step === null ? steps[0] : steps[steps.indexOf(step) + 1];
+  const file = answers ? setupFileOf(answers) : null;
   return (
-    <div className="dialog-body" data-step={step ?? 'page'}>
-      <header className="dialog-head">
-        <h2 id={titleId}>Set up this site</h2>
+    <div className="site-setup" data-step={step ?? 'page'}>
+      <header className="site-setup-head">
+        <span className="site-setup-icon" aria-hidden="true">
+          <UiIcon name="sparkle" size={20} />
+        </span>
+        <div className="site-setup-title">
+          <h2 id={titleId}>Set up this site</h2>
+          <p>
+            Atlas has not seen <strong>{hostOfAddress(address)}</strong>. A few short questions
+            make its rules file.
+          </p>
+        </div>
+        <span className="imp-chip" data-testid="site-setup-at">
+          Step {at + 1} of {steps.length + 1}
+        </span>
         <button
           type="button"
-          className="icon-button"
+          className="button"
           aria-label="Close"
+          title="Closes the set-up. The answers are not kept."
           data-testid="site-setup-close"
           onClick={() => void closeSiteSetup()}
         >
-          <UiIcon name="close" />
+          <UiIcon name="close" size={16} /> Close
         </button>
       </header>
-      <p className="muted small">
-        Step {at + 1} of {steps.length + 1}: {step ? STEP_TITLES[step] : 'The page'} ·{' '}
-        <span className="path-inline">{address}</span>
-      </p>
-      <div className="dialog-section" data-testid="site-setup-step">
-        {step === null ? <PageStep /> : null}
-        {answers && step === 'what' ? <WhatStep answers={answers} /> : null}
-        {answers && step === 'game' ? <GameStep answers={answers} /> : null}
-        {answers && step === 'how' ? <HowStep answers={answers} /> : null}
-        {answers && step === 'text' ? <TextStep answers={answers} /> : null}
-        {answers && step === 'pages' ? <PagesStep answers={answers} /> : null}
-        {answers && step === 'leaveOut' ? <LeaveOutStep answers={answers} /> : null}
-        {answers && step === 'pace' ? <PaceStep answers={answers} /> : null}
-        {answers && step === 'pictures' ? <PicturesStep answers={answers} /> : null}
-        {answers && step === 'licence' ? <LicenceStep answers={answers} /> : null}
-        {answers && step === 'check' ? <CheckStep answers={answers} /> : null}
+      <div className="site-setup-columns">
+        <nav className="site-setup-steps" aria-label="Steps">
+          <ol className="imp-stages imp-stages-upright">
+            {[null, ...steps].map((one, index) => {
+              const state = index < at ? 'done' : index === at ? 'now' : 'todo';
+              return (
+                <li
+                  key={one ?? 'page'}
+                  className={`imp-stage imp-stage-${state}`}
+                  data-state={state}
+                  aria-current={state === 'now' ? 'step' : undefined}
+                >
+                  <span className="imp-stage-mark" aria-hidden="true">
+                    {state === 'done' ? <UiIcon name="check" size={16} /> : index + 1}
+                  </span>
+                  <button
+                    type="button"
+                    className="imp-stage-text site-setup-step-button"
+                    data-testid={`site-setup-go-${one ?? 'page'}`}
+                    disabled={look.kind === 'waiting'}
+                    onClick={() => {
+                      goToStep(one);
+                    }}
+                  >
+                    <strong>{one ? STEP_TITLES[one] : 'The address'}</strong>
+                    <small>{one ? STEP_LINES[one] : hostOfAddress(address)}</small>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="imp-note imp-note-accent">
+            <UiIcon name="eye" size={16} />
+            <span>
+              Atlas reads nothing by itself during the set-up. It looks only at the page you show
+              it.
+            </span>
+          </p>
+        </nav>
+        <div className="site-setup-main touch-scroll">
+          <h3 className="site-setup-question">{step ? STEP_TITLES[step] : 'The page'}</h3>
+          <p className="muted small site-setup-address">
+            <span className="path-inline">{address}</span>
+          </p>
+          <div className="site-setup-step" data-testid="site-setup-step">
+            {step === null ? <PageStep /> : null}
+            {answers && step === 'what' ? <WhatStep answers={answers} /> : null}
+            {answers && step === 'game' ? <GameStep answers={answers} /> : null}
+            {answers && step === 'how' ? <HowStep answers={answers} /> : null}
+            {answers && step === 'text' ? <TextStep answers={answers} /> : null}
+            {answers && step === 'pages' ? <PagesStep answers={answers} /> : null}
+            {answers && step === 'leaveOut' ? <LeaveOutStep answers={answers} /> : null}
+            {answers && step === 'pace' ? <PaceStep answers={answers} /> : null}
+            {answers && step === 'pictures' ? <PicturesStep answers={answers} /> : null}
+            {answers && step === 'licence' ? <LicenceStep answers={answers} /> : null}
+            {answers && step === 'check' ? <CheckStep answers={answers} /> : null}
+          </div>
+          {problems.length > 0 ? (
+            <ul className="small" role="alert" data-testid="site-setup-problems">
+              {problems.map((problem) => (
+                <li key={problem.message}>{problem.message}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+        <aside className="site-setup-side touch-scroll" aria-label="What Atlas makes of this page">
+          <div className="imp-heading imp-heading-2">
+            <h3>What Atlas makes of this page</h3>
+            <InfoTip label="About what Atlas makes of the page">
+              When you open the page in step 1, the importer looks at it in the window and suggests
+              answers: the site’s name, where its text is, its menu. Nothing is sent anywhere, and
+              no other page is opened.
+            </InfoTip>
+          </div>
+          {look.kind === 'read' && suggestions ? (
+            <ul className="site-setup-made" data-testid="site-setup-made">
+              {foundWords(suggestions).map((line) => (
+                <li key={line}>
+                  <UiIcon name="check" size={14} /> {line}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="imp-note-line">
+              {look.kind === 'waiting'
+                ? 'The page is open in its window.'
+                : look.kind === 'failed'
+                  ? 'The page could not be looked at. You can answer without it.'
+                  : look.kind === 'read'
+                    ? 'The importer suggested nothing for this page.'
+                    : 'Not looked at yet. Step 1 opens the page when you ask.'}
+            </p>
+          )}
+          {file && step !== 'check' ? (
+            <details className="site-setup-so-far" data-testid="site-setup-so-far">
+              <summary>See the rules file so far</summary>
+              <pre className="site-setup-file">{file.text}</pre>
+            </details>
+          ) : null}
+        </aside>
       </div>
-      {problems.length > 0 ? (
-        <ul className="small" role="alert" data-testid="site-setup-problems">
-          {problems.map((problem) => (
-            <li key={problem.message}>{problem.message}</li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="row-actions wrap dialog-section">
+      <footer className="site-setup-foot">
         {step !== null ? (
           <button
             type="button"
-            className="button"
+            className="button button-large"
             data-testid="site-setup-back"
             onClick={() => {
               moveStep(-1);
@@ -135,10 +254,14 @@ function SetupBody({ titleId, address }: { titleId: string; address: string }) {
             Back
           </button>
         ) : null}
+        <span className="imp-grow" />
+        {step !== 'check' && next ? (
+          <span className="muted">Next: {STEP_TITLES[next].toLowerCase()}</span>
+        ) : null}
         {step !== 'check' ? (
           <button
             type="button"
-            className="button button-primary"
+            className="button button-primary button-large"
             data-testid="site-setup-next"
             disabled={look.kind === 'waiting' || (step === 'what' && problems.length > 0)}
             onClick={() => {
@@ -146,9 +269,10 @@ function SetupBody({ titleId, address }: { titleId: string; address: string }) {
             }}
           >
             {step === null && look.kind !== 'read' ? 'Answer without the page' : 'Next'}
+            <UiIcon name="forward" size={16} />
           </button>
         ) : null}
-      </div>
+      </footer>
     </div>
   );
 }
@@ -259,7 +383,7 @@ function PageStep() {
     <div data-testid="site-setup-page" data-look={look.kind}>
       <p>
         No rules file describes this site yet. Answer a few questions and this app writes one for
-        you. It is kept as your own file, which you can change later in Settings, Sites.
+        you. It is kept as your own file, which you can change later in Import, Site rules.
       </p>
       {look.kind === 'none' ? (
         <>
@@ -1003,7 +1127,7 @@ function CheckStep({ answers }: { answers: SetupAnswers }) {
       ) : null}
       {saved?.kind === 'saved' ? (
         <p role="status" data-testid="site-setup-saved">
-          Saved {saved.name}. It is switched off until you switch it on in Settings, Sites.
+          Saved {saved.name}. It is switched off until you switch it on in Import, Site rules.
         </p>
       ) : null}
       <div className="row-actions wrap">

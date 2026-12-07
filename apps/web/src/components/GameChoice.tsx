@@ -43,7 +43,7 @@ import { FollowLinksChoice } from './FollowLinks';
 import { MeasureFromPage } from './MeasureFromPage';
 import { localDate } from './packFileText';
 import { SelectShown } from './SelectShown';
-import { Advanced } from './Advanced';
+import { InfoTip } from '../importer/ui';
 import { UsedDefaults } from './AddingChoices';
 
 /**
@@ -616,25 +616,25 @@ export function ChoosePages({ choice }: { choice: Choice }) {
           {over}
         </p>
       ) : null}
-      <Advanced part="choose" testId="choose-advanced">
-        <p className="muted small" data-testid="add-map-choose-how">
+      <div className="choose-bar" data-testid="choose-advanced" data-open="true">
+        {followFor ? <FollowLinksChoice importerId={followFor} /> : null}
+        <InfoTip label="About choosing pages" testId="add-map-choose-how">
           {queues && windowed ? (
             <>
               A section’s name ticks or unticks every page under it; “From here on” ticks a page and
               every page after it. This site shows its pages only to a person, so this app opens the
-              pages you tick one at a time, with a pause, in one window that it moves from page to
-              page; the window comes to the front for the first page only, so you can put it aside.
-              If a page asks you to confirm you are a person, do that in the window. If you stop it
-              or close the window, it keeps the rest, and the Library offers to continue with them
-              another time.
+              pages you tick in a window of its own, at the pace the site’s rules file sets; the
+              window comes to the front for the first page only, so you can put it aside. If a page
+              asks you to confirm you are a person, do that in the window. If you stop it or close
+              the window, it keeps the rest, and Add offers to continue with them another time.
             </>
           ) : queues ? (
             <>
               A section’s name ticks or unticks every page under it; “From here on” ticks a page and
-              every page after it. This app reads the pages you tick in one session, one at a time
-              with a pause. If you stop it or the site asks it to wait, it keeps the rest, and the
-              Library offers to continue with them another time. Once pages are read, the wiki’s
-              screen in the Library lists all of its pages, to tick and read more.
+              every page after it. This app reads the pages you tick in one session, at the pace the
+              site’s rules file sets. If you stop it or the site asks it to wait, it keeps the rest,
+              and Add offers to continue with them another time. Once pages are read, the import’s
+              Pages tab lists all of the wiki’s pages, to tick and read more.
             </>
           ) : (
             <>
@@ -642,18 +642,11 @@ export function ChoosePages({ choice }: { choice: Choice }) {
               that is already in the Library refreshes it.
             </>
           )}
-        </p>
-        {followFor ? <FollowLinksChoice importerId={followFor} /> : null}
+        </InfoTip>
         {__ATLAS_DOWNLOADS__ ? <MeasureFromPage urls={chosen.map((page) => page.url)} /> : null}
-        <div className="row-actions wrap">
-          <SaveAsJob
-            testId="add-map-choose-save-job"
-            disabled={maps === 0}
-            onSave={saveChoiceAsJob}
-          />
-        </div>
-      </Advanced>
+      </div>
       <div className="row-actions wrap">
+        <SaveAsJob testId="add-map-choose-save-job" disabled={maps === 0} onSave={saveChoiceAsJob} />
         <button
           type="button"
           className="button button-primary"

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { importsOffered, sitesOffered } from '../features';
+import { importsOffered } from '../features';
 import { AddingForm } from '../components/AddingChoices';
 import { FindSiteRow } from '../components/FindResults';
 import { howFoundText } from '../components/findText';
@@ -17,8 +17,8 @@ import { useAtlas } from '../state/store';
 /**
  * Settings, "Adding", in Atlas Importer: the default settings of adding
  * (`state/addingDefaults.ts`), each with one plain sentence, and "Back to
- * the defaults". The steps of adding use them without asking; under
- * Advanced there, they can be changed for one time.
+ * the defaults". The steps of adding use them without asking; step 3
+ * there changes them for one time.
  */
 export function AddingSettings() {
   const shown = useImporterSettings();
@@ -34,8 +34,7 @@ export function AddingSettings() {
       <h2 className="settings-group-title">Adding</h2>
       <p className="muted small">
         The default settings of adding a map, wiki or guide for a game. The steps of adding use them
-        without asking, and name them in one line; under Advanced there, you can change them for one
-        time. None of them lets this app read a site in a way its site rules file does not allow.
+        without asking, and name them in one line; step 3 there changes them for one time. None of them lets this app read a site in a way its site rules file does not allow.
       </p>
       {loaded ? (
         <AddingForm
@@ -76,18 +75,16 @@ function useImporterSettings(): boolean {
  * How each site a game is found on by its name is found (`findSources.ts`):
  * names this app knows, a list kept with when it was read and what it
  * holds, a search, or addresses made from the name; with "Read its list",
- * "Update the list" and "Forget the list". Part of Settings, Sites, or a
- * section of its own where Sites is not shown.
+ * "Update the list" and "Forget the list". A topic of Settings.
  */
 export function FindingSites({ standalone = false }: { standalone?: boolean }) {
   const shown = useImporterSettings();
-  const offered = useAtlas(sitesOffered);
   const sites = useFind((s) => s.sites);
   const loaded = useFind((s) => s.loaded);
   useEffect(() => {
     if (shown) void loadFindSites();
   }, [shown]);
-  if (!shown || (standalone && offered)) return null;
+  if (!shown) return null;
   const body = (
     <div className="finding-sites" data-testid="settings-finding">
       <h3 className="settings-subtitle">Finding a game by its name</h3>
@@ -109,8 +106,12 @@ export function FindingSites({ standalone = false }: { standalone?: boolean }) {
   );
   if (!standalone) return body;
   return (
-    <section className="settings-group" aria-label="Sites" data-testid="settings-finding-section">
-      <h2 className="settings-group-title">Sites</h2>
+    <section
+      className="settings-group"
+      aria-label="Finding a game"
+      data-testid="settings-finding-section"
+    >
+      <h2 className="settings-group-title">Finding a game</h2>
       {body}
     </section>
   );
