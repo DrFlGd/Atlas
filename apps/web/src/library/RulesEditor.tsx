@@ -572,6 +572,7 @@ function EditorBody({
                     shipped={shipped}
                     savedCopy={savedCopy}
                     reverted={reverted?.text === text ? { removed: reverted.removed } : null}
+                    rows={inline}
                     onChange={setText}
                     onOpenJson={() => {
                       setView('json');

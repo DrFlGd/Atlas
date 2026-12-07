@@ -278,12 +278,100 @@ function SetupBody({ titleId, address }: { titleId: string; address: string }) {
 }
 
 /** A step's choices: a legend and the options under it, as the steps of adding show them. */
-function Choices({ legend, children }: { legend: string; children: ReactNode }) {
+function Choices({
+  legend,
+  pictures = false,
+  children,
+}: {
+  legend: string;
+  /** Each choice is a small drawing with its words under it. */
+  pictures?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <fieldset className="follow-links">
+    <fieldset className={pictures ? 'follow-links setup-pictures' : 'follow-links'}>
       <legend>{legend}</legend>
-      <div className="follow-links-options">{children}</div>
+      <div className={pictures ? 'setup-pics' : 'follow-links-options'}>{children}</div>
     </fieldset>
+  );
+}
+
+/** The drawings of the choices about a site's layout. */
+type Sketch = 'wiki' | 'guide' | 'map' | 'sitemap' | 'menu' | 'links';
+
+/**
+ * A small drawing of a layout, in the app's own colours: the part the
+ * choice is about in the accent colour, the rest of the page as grey
+ * lines. It says nothing the words under it do not say.
+ */
+function SketchOf({ sketch }: { sketch: Sketch }) {
+  const line = (x: number, y: number, width: number) => (
+    <rect
+      key={`${x} ${y}`}
+      className="setup-wire-line"
+      x={x}
+      y={y}
+      width={width}
+      height={5}
+      rx={2.5}
+    />
+  );
+  return (
+    <svg className="setup-wire" viewBox="0 0 148 92" aria-hidden="true" focusable="false">
+      <rect className="setup-wire-page" x={0.5} y={0.5} width={147} height={91} rx={7} />
+      {sketch === 'wiki' ? (
+        <>
+          <rect className="setup-wire-mark" x={8} y={8} width={30} height={76} rx={4} />
+          {[16, 28, 40, 52, 64].map((y, index) => line(48, y, [86, 70, 78, 60, 82][index] ?? 70))}
+        </>
+      ) : null}
+      {sketch === 'guide' ? (
+        <>
+          <rect className="setup-wire-mark" x={8} y={8} width={132} height={11} rx={4} />
+          {[30, 42, 54, 66].map((y, index) => line(14, y, [120, 104, 112, 88][index] ?? 100))}
+        </>
+      ) : null}
+      {sketch === 'map' ? (
+        <>
+          <path className="setup-wire-line" d="M10 62 Q34 30 58 50 T104 36 T138 54 V82 H10 Z" />
+          {[
+            [36, 40],
+            [70, 30],
+            [96, 56],
+            [118, 28],
+          ].map(([cx, cy]) => (
+            <circle key={`${cx} ${cy}`} className="setup-wire-mark" cx={cx} cy={cy} r={6} />
+          ))}
+        </>
+      ) : null}
+      {sketch === 'sitemap' ? (
+        <>
+          {[14, 28, 42, 56, 70].map((y) => (
+            <g key={y}>
+              <rect className="setup-wire-mark" x={14} y={y} width={8} height={8} rx={2} />
+              {line(30, y + 1.5, y % 28 === 0 ? 92 : 104)}
+            </g>
+          ))}
+        </>
+      ) : null}
+      {sketch === 'menu' ? (
+        <>
+          <rect className="setup-wire-line" x={8} y={8} width={132} height={9} rx={4} />
+          <rect className="setup-wire-mark" x={8} y={24} width={34} height={60} rx={4} />
+          {[30, 42, 54, 66].map((y, index) => line(52, y, [82, 66, 74, 56][index] ?? 70))}
+        </>
+      ) : null}
+      {sketch === 'links' ? (
+        <>
+          <rect className="setup-wire-box" x={10} y={16} width={46} height={60} rx={5} />
+          <rect className="setup-wire-box" x={92} y={16} width={46} height={60} rx={5} />
+          {[28, 40, 52].map((y) => line(18, y, 30))}
+          {[28, 40, 52].map((y) => line(100, y, 30))}
+          <rect className="setup-wire-mark" x={18} y={62} width={20} height={5} rx={2.5} />
+          <path className="setup-wire-arrow" d="M60 46 H84 M78 40 L85 46 L78 52" />
+        </>
+      ) : null}
+    </svg>
   );
 }
 
@@ -293,6 +381,7 @@ function Option({
   onChange,
   title,
   says,
+  sketch,
   testId,
 }: {
   name: string;
@@ -300,10 +389,17 @@ function Option({
   onChange: () => void;
   title: ReactNode;
   says?: ReactNode;
+  /** A drawing above the words: the choice is then a tile of its own. */
+  sketch?: Sketch;
   testId?: string;
 }) {
   return (
-    <label className="follow-links-option" data-testid={testId}>
+    <label
+      className={sketch ? 'follow-links-option setup-pic' : 'follow-links-option'}
+      data-checked={sketch ? checked : undefined}
+      data-testid={testId}
+    >
+      {sketch ? <SketchOf sketch={sketch} /> : null}
       <input type="radio" name={name} checked={checked} onChange={onChange} />
       <span>
         <strong>{title}</strong>
@@ -461,7 +557,7 @@ function WhatStep({ answers }: { answers: SetupAnswers }) {
   const reader = suggestions?.reader ?? null;
   return (
     <>
-      <Choices legend="What is this site?">
+      <Choices legend="What is this site?" pictures>
         <Option
           name={name}
           checked={answers.type === 'wiki'}
@@ -470,6 +566,7 @@ function WhatStep({ answers }: { answers: SetupAnswers }) {
           }}
           title="A wiki"
           says="Pages that link to each other."
+          sketch="wiki"
           testId="site-setup-type-wiki"
         />
         <Option
@@ -480,6 +577,7 @@ function WhatStep({ answers }: { answers: SetupAnswers }) {
           }}
           title="A guide"
           says="Pages read in order, such as a walkthrough."
+          sketch="guide"
           testId="site-setup-type-guide"
         />
         <Option
@@ -490,6 +588,7 @@ function WhatStep({ answers }: { answers: SetupAnswers }) {
           }}
           title="A map"
           says="Locations on a picture of the game’s world."
+          sketch="map"
           testId="site-setup-type-map"
         />
       </Choices>
@@ -700,7 +799,7 @@ function PagesStep({ answers }: { answers: SetupAnswers }) {
       <p className="muted small">
         Each line is a path: * stands for any part of one folder, ** for anything, folders too.
       </p>
-      <Choices legend="Where the list of pages comes from">
+      <Choices legend="Where the list of pages comes from" pictures>
         <Option
           name={name}
           checked={answers.contents === 'sitemap'}
@@ -713,6 +812,7 @@ function PagesStep({ answers }: { answers: SetupAnswers }) {
               ? `The page names one at ${suggestions.sitemap}.`
               : 'A file that lists every page, often /sitemap.xml.'
           }
+          sketch="sitemap"
         />
         <Option
           name={name}
@@ -722,6 +822,7 @@ function PagesStep({ answers }: { answers: SetupAnswers }) {
           }}
           title="A menu on the page"
           says="Links that list the pages, such as a side bar or a table of contents."
+          sketch="menu"
         />
         <Option
           name={name}
@@ -731,6 +832,7 @@ function PagesStep({ answers }: { answers: SetupAnswers }) {
           }}
           title="From page to page"
           says="The pages linked from each page read."
+          sketch="links"
         />
       </Choices>
       {answers.contents === 'sitemap' ? (

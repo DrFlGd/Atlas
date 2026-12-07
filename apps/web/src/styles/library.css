@@ -2401,6 +2401,129 @@
   font-size: 20px;
 }
 
+.site-setup-main textarea.text-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+  padding: 8px 10px;
+  font-family: var(--atlas-mono);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.site-setup-main .setup-pictures + .checkbox-row {
+  margin-top: 12px;
+}
+
+/* A question about a site's layout: each choice is a drawing with its words. */
+.setup-pictures {
+  padding: 0;
+  border: 0;
+}
+
+.setup-pictures legend {
+  padding: 0 0 8px;
+}
+
+.setup-pics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.follow-links-option.setup-pic {
+  position: relative;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--atlas-border);
+  border-radius: var(--atlas-radius);
+  background: var(--atlas-surface);
+}
+
+.setup-pic:hover {
+  border-color: var(--atlas-border-strong);
+}
+
+.setup-pic[data-checked='true'] {
+  border-color: var(--atlas-accent);
+  background: var(--atlas-accent-soft);
+}
+
+.setup-pic:focus-within {
+  outline: 2px solid var(--atlas-focus);
+  outline-offset: 2px;
+}
+
+/* The radio button is the tile: its own mark shows beside the words. */
+.setup-pic input {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  margin: 0;
+  opacity: 0;
+}
+
+.setup-pic > span {
+  position: relative;
+  padding-left: 26px;
+}
+
+.setup-pic > span::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 1px;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--atlas-border-strong);
+  border-radius: 50%;
+}
+
+.setup-pic[data-checked='true'] > span::before {
+  border-color: var(--atlas-accent);
+  background: radial-gradient(var(--atlas-accent) 0 4px, transparent 5px);
+}
+
+.setup-wire {
+  display: block;
+  width: 100%;
+  max-width: 180px;
+  height: auto;
+  margin: 0 auto;
+}
+
+.setup-wire-page {
+  fill: var(--atlas-bg);
+  stroke: var(--atlas-border);
+}
+
+.setup-wire-box {
+  fill: none;
+  stroke: var(--atlas-border-strong);
+  stroke-width: 1.5;
+}
+
+.setup-wire-line {
+  fill: var(--atlas-border-strong);
+}
+
+.setup-wire-mark {
+  fill: var(--atlas-accent);
+}
+
+.setup-wire-arrow {
+  fill: none;
+  stroke: var(--atlas-accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .site-setup-address {
   margin: 4px 0 16px;
   overflow-wrap: anywhere;

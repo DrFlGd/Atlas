@@ -2309,6 +2309,113 @@
   background: var(--atlas-surface);
 }
 
+/* The settings as rows: a setting's name, its control, and an "i" for what it is for */
+.rules-form-rows {
+  --rules-name: 210px;
+}
+
+.rules-form-rows .rules-form-group {
+  gap: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rules-form-rows .rules-form-group + .rules-form-group {
+  margin-top: 8px;
+}
+
+.rules-form-rows .rules-form-group > legend {
+  padding: 10px 0 2px;
+  color: var(--atlas-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rules-form-rows .rules-form-setting {
+  display: grid;
+  grid-template-columns: var(--rules-name) minmax(0, 1fr) auto;
+  gap: 6px 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--atlas-border);
+}
+
+.rules-form-rows .rules-form-setting[data-changed='true'] {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.rules-form-rows .rules-form-setting > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.rules-form-rows .rules-form-setting > .rules-form-label {
+  grid-column: 1;
+  align-self: start;
+  padding-top: 6px;
+}
+
+.rules-form-rows .rules-form-setting > .rules-form-info {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+  padding-top: 4px;
+}
+
+/* A setting that is a group of choices: its name at the left as the others have it */
+.rules-form-rows .rules-form-setting > fieldset {
+  display: block;
+  grid-column: 1 / 3;
+  grid-row: 1;
+}
+
+.rules-form-rows .rules-form-setting > fieldset > legend {
+  float: left;
+  width: var(--rules-name);
+  margin: 0;
+  padding-top: 4px;
+}
+
+.rules-form-rows .rules-form-setting > fieldset > legend ~ * {
+  margin-left: calc(var(--rules-name) + 16px);
+}
+
+.rules-form-rows .rules-form-licence .follow-links-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.rules-form-rows .rules-form-shipped {
+  color: var(--imp-need);
+}
+
+.rules-form-rows .rules-form-set {
+  gap: 0;
+  margin: 8px 0;
+  padding: 2px 14px 4px;
+}
+
+.rules-form-rows .rules-form-set > legend .imp-info-wrap {
+  margin-left: 4px;
+}
+
+.rules-form-rows .rules-form-set .rules-form-setting:first-of-type {
+  border-top: 0;
+}
+
+.rules-form-rows .rules-form-also {
+  padding: 10px 0 0;
+  border-top: 1px solid var(--atlas-border);
+}
+
+@media (max-width: 1299px) {
+  .rules-form-rows {
+    --rules-name: 160px;
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Site rules */
 
