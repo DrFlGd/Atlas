@@ -115,8 +115,8 @@ function ForEachOne({
         <Switch checked={autoPack} testId="bulk-jobs-autopack" onChange={setAutoPack}>
           <strong>Make a pack file</strong>
           <small>
-            <span className="imp-mono">{`Game - Site - ${localDay()}.atlaspack`}</span>, when
-            each job is done and its pictures are here.
+            <span className="imp-mono">{`Game - Site - ${localDay()}.atlaspack`}</span>, when each
+            job is done and its pictures are here.
           </small>
         </Switch>
         <InfoTip label="About the pack file">
@@ -546,8 +546,7 @@ export function SiteList({ browse }: { browse: ReactNode }) {
   const chosen = usable.filter((one) => ticked.has(one.url));
   const words = query.trim().toLowerCase();
   const shown = (candidates ?? []).filter(
-    (one) =>
-      (!words || one.title.toLowerCase().includes(words)) && (!only || ticked.has(one.url)),
+    (one) => (!words || one.title.toLowerCase().includes(words)) && (!only || ticked.has(one.url)),
   );
   const titles = new Set((library ?? []).map((pack) => pack.title.toLowerCase()));
   const tick = (urls: readonly string[], on: boolean) => {
@@ -593,9 +592,7 @@ export function SiteList({ browse }: { browse: ReactNode }) {
                     />
                     <UiIcon name="map" size={16} />
                     {one.site}
-                    {one.kept !== null ? (
-                      <small>{one.kept.toLocaleString('en')} kept</small>
-                    ) : null}
+                    {one.kept !== null ? <small>{one.kept.toLocaleString('en')} kept</small> : null}
                   </label>
                 ))}
               </span>
@@ -750,7 +747,9 @@ export function SiteList({ browse }: { browse: ReactNode }) {
                   </li>
                 ))}
               </ul>
-              {shown.length === 0 ? <p className="imp-empty">Nothing in the list matches.</p> : null}
+              {shown.length === 0 ? (
+                <p className="imp-empty">Nothing in the list matches.</p>
+              ) : null}
             </>
           ) : (
             <p className="imp-empty" data-testid="bulk-jobs-sites-empty">
@@ -763,9 +762,7 @@ export function SiteList({ browse }: { browse: ReactNode }) {
         </div>
         <div className="bulk-side">
           <Card label="Ticked" testId="bulk-jobs-ticked">
-            <Heading level={2}>
-              {`${plural(chosen.length, 'job', 'jobs')} ticked`}
-            </Heading>
+            <Heading level={2}>{`${plural(chosen.length, 'job', 'jobs')} ticked`}</Heading>
             {facts ? (
               <p className="imp-note imp-note-accent">
                 <UiIcon name="layout" size={16} />

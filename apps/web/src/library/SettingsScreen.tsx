@@ -30,17 +30,83 @@ interface Topic {
 }
 
 const TOPICS: readonly Topic[] = [
-  { id: 'look', group: 'The app', label: 'Look and controls', icon: 'palette', words: 'theme dark light layout keys controls progress' },
-  { id: 'folders', group: 'The app', label: 'Folders', icon: 'folder', words: 'maps folder packs folder other folders location old' },
-  { id: 'background', group: 'The app', label: 'Background and Steam', icon: 'power', words: 'tray hotkey start with windows steam shortcut' },
-  { id: 'updates', group: 'The app', label: 'Updates', icon: 'recenter', words: 'new version update check' },
-  { id: 'adding', group: 'Importing', label: 'Adding', icon: 'plus', words: 'defaults follow links pictures licence jobs at once pack file' },
-  { id: 'answers', group: 'Importing', label: 'Refusals and errors', icon: 'details', words: 'answers codes 403 404 429 500 retry skip pause stop person check' },
-  { id: 'downloads', group: 'Importing', label: 'Downloads', icon: 'download', words: 'speed photos size video tools' },
-  { id: 'finding', group: 'Importing', label: 'Finding a game', icon: 'search', words: 'find by name sites list' },
-  { id: 'packs', group: 'Importing', label: 'Pack files kept', icon: 'cube', words: 'atlaspack kept written' },
-  { id: 'sites', group: 'Importing', label: 'Site rules', icon: 'filters', words: 'rules file site pause ways' },
-  { id: 'log', group: 'Help', label: 'Activity log', icon: 'bullets', words: 'log what happened copy' },
+  {
+    id: 'look',
+    group: 'The app',
+    label: 'Look and controls',
+    icon: 'palette',
+    words: 'theme dark light layout keys controls progress',
+  },
+  {
+    id: 'folders',
+    group: 'The app',
+    label: 'Folders',
+    icon: 'folder',
+    words: 'maps folder packs folder other folders location old',
+  },
+  {
+    id: 'background',
+    group: 'The app',
+    label: 'Background and Steam',
+    icon: 'power',
+    words: 'tray hotkey start with windows steam shortcut',
+  },
+  {
+    id: 'updates',
+    group: 'The app',
+    label: 'Updates',
+    icon: 'recenter',
+    words: 'new version update check',
+  },
+  {
+    id: 'adding',
+    group: 'Importing',
+    label: 'Adding',
+    icon: 'plus',
+    words: 'defaults follow links pictures licence jobs at once pack file',
+  },
+  {
+    id: 'answers',
+    group: 'Importing',
+    label: 'Refusals and errors',
+    icon: 'details',
+    words: 'answers codes 403 404 429 500 retry skip pause stop person check',
+  },
+  {
+    id: 'downloads',
+    group: 'Importing',
+    label: 'Downloads',
+    icon: 'download',
+    words: 'speed photos size video tools',
+  },
+  {
+    id: 'finding',
+    group: 'Importing',
+    label: 'Finding a game',
+    icon: 'search',
+    words: 'find by name sites list',
+  },
+  {
+    id: 'packs',
+    group: 'Importing',
+    label: 'Pack files kept',
+    icon: 'cube',
+    words: 'atlaspack kept written',
+  },
+  {
+    id: 'sites',
+    group: 'Importing',
+    label: 'Site rules',
+    icon: 'filters',
+    words: 'rules file site pause ways',
+  },
+  {
+    id: 'log',
+    group: 'Help',
+    label: 'Activity log',
+    icon: 'bullets',
+    words: 'log what happened copy',
+  },
   { id: 'about', group: 'Help', label: 'About', icon: 'details', words: 'version name' },
 ];
 
@@ -180,11 +246,7 @@ export function SettingsScreen({ general }: { general: boolean }) {
           <ExitButton place="settings" />
         </div>
       </nav>
-      <div
-        className="library-settings-body settings-body touch-scroll"
-        data-scroll-root
-        ref={body}
-      >
+      <div className="library-settings-body settings-body touch-scroll" data-scroll-root ref={body}>
         {panel(
           'look',
           general ? (

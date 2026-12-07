@@ -4,11 +4,7 @@ import { downloadsOffered } from '../features';
 import { followDownloads } from '../state/downloadsView';
 import { KIND_LABEL, loadAllGameFacts } from '../state/gameFacts';
 import { loadJobs } from '../state/importJobs';
-import {
-  IMPORT_FILTERS,
-  matchesImportFilter,
-  type ImportFilter,
-} from '../state/importsView';
+import { IMPORT_FILTERS, matchesImportFilter, type ImportFilter } from '../state/importsView';
 import { openImport, showImportPane, useLibrary } from '../state/libraryView';
 import { useAtlas } from '../state/store';
 import { ImportView } from './ImportView';

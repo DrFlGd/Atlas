@@ -39,25 +39,29 @@ const ACTION_WORDS: Record<AnswerAction, string> = {
 };
 
 /** The rows of the table in three groups, each with a heading. */
-const GROUPS: readonly { id: string; title: string; note?: string; has: (key: string) => boolean }[] =
-  [
-    {
-      id: 'slow-down',
-      title: 'The site asks for fewer requests',
-      note: 'Atlas can pause or stop here, never skip.',
-      has: (key) => SLOW_DOWN_CODES.includes(key),
-    },
-    {
-      id: 'page',
-      title: 'The page is not there, or not for readers',
-      has: (key) => !SLOW_DOWN_CODES.includes(key) && key.startsWith('4') && key !== '408',
-    },
-    {
-      id: 'site',
-      title: 'The site had a problem',
-      has: (key) => key === '408' || key.startsWith('5') || key === 'network',
-    },
-  ];
+const GROUPS: readonly {
+  id: string;
+  title: string;
+  note?: string;
+  has: (key: string) => boolean;
+}[] = [
+  {
+    id: 'slow-down',
+    title: 'The site asks for fewer requests',
+    note: 'Atlas can pause or stop here, never skip.',
+    has: (key) => SLOW_DOWN_CODES.includes(key),
+  },
+  {
+    id: 'page',
+    title: 'The page is not there, or not for readers',
+    has: (key) => !SLOW_DOWN_CODES.includes(key) && key.startsWith('4') && key !== '408',
+  },
+  {
+    id: 'site',
+    title: 'The site had a problem',
+    has: (key) => key === '408' || key.startsWith('5') || key === 'network',
+  },
+];
 
 const sameRule = (a: AnswerRule | undefined, b: AnswerRule | undefined) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -148,8 +152,8 @@ export function AnswerSettings() {
                 </span>
                 <span className="imp-pop-line">
                   A site’s rules file can set its own rule for a code, and that wins for its site.
-                  The activity log keeps every such answer: its code, the address, and the rule
-                  that decided.
+                  The activity log keeps every such answer: its code, the address, and the rule that
+                  decided.
                 </span>
               </>
             }

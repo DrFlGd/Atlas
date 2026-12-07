@@ -301,7 +301,8 @@ export function Ring({
         />
       </svg>
       <span className="imp-ring-inside" aria-hidden="true">
-        {children ?? (state === 'finished' ? <UiIcon name="check" size={size >= 100 ? 32 : 16} /> : null)}
+        {children ??
+          (state === 'finished' ? <UiIcon name="check" size={size >= 100 ? 32 : 16} /> : null)}
       </span>
     </span>
   );
@@ -325,11 +326,7 @@ export function SplitBar({
 }) {
   const total = parts.reduce((sum, part) => sum + part.count, 0);
   return (
-    <span
-      className={small ? 'imp-sbar imp-sbar-small' : 'imp-sbar'}
-      role="img"
-      aria-label={label}
-    >
+    <span className={small ? 'imp-sbar imp-sbar-small' : 'imp-sbar'} role="img" aria-label={label}>
       {total === 0
         ? null
         : parts

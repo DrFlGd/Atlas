@@ -3,12 +3,7 @@ import { displayTime, parseLogLine, type LogEntry } from '../activityLog';
 import { UiIcon } from '../components/icons';
 import { desktop } from '../desktop';
 import { downloadsOffered, sitesOffered } from '../features';
-import {
-  ContentsCard,
-  ImagesCard,
-  MapIconsCard,
-  PhotosCard,
-} from '../library/GamePane';
+import { ContentsCard, ImagesCard, MapIconsCard, PhotosCard } from '../library/GamePane';
 import { MapNamesCard } from '../library/MapNamesCard';
 import { useUpdatable } from '../library/updatable';
 import { WikiScreen } from '../library/WikiScreen';
@@ -236,9 +231,7 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
             type="button"
             className="button button-large"
             data-testid="import-show"
-            title={
-              shown ? 'Goes to this game, which is shown' : 'Shows this game and goes to it'
-            }
+            title={shown ? 'Goes to this game, which is shown' : 'Shows this game and goes to it'}
             onClick={() => void showGame(id)}
           >
             <UiIcon name={kind === 'wiki' ? 'book' : 'map'} size={16} />
@@ -471,7 +464,9 @@ function Overview({
                     }}
                   >
                     <UiIcon name="bullets" size={14} />{' '}
-                    {notRead > 0 ? `See the ${plural(notRead, 'page', 'pages')} not read` : 'See the pages'}
+                    {notRead > 0
+                      ? `See the ${plural(notRead, 'page', 'pages')} not read`
+                      : 'See the pages'}
                   </button>
                 </div>
               </div>
@@ -619,9 +614,7 @@ function Session({ row }: { row: ImportRow }) {
       )
     : (job?.entry.diagnostics.openPages ?? []);
   const done = run ? (row.facts.run?.done ?? 0) : (job?.entry.diagnostics.pagesDone ?? 0);
-  const total = run
-    ? run.pages.length
-    : Math.max(job?.entry.diagnostics.pagesFound ?? 0, done);
+  const total = run ? run.pages.length : Math.max(job?.entry.diagnostics.pagesFound ?? 0, done);
   const perMinute = job?.entry.diagnostics.pagesPerMinute ?? null;
   const stopping = run ? run.stopRequested : job?.entry.status === 'pausing';
   return (

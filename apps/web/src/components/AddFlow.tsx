@@ -60,10 +60,8 @@ import { SITE_MEMORY } from './removalText';
 import { BrowseKeep, CHOOSE_HOW, ChooseHowOffer, HowStep, LicenceQuestion } from './SiteReading';
 import { FindResults, FoundAddingBar } from './FindResults';
 import { VideoFlow } from './VideoFlow';
-import { useVideoImport, videosGoing } from '../state/videoImport';
 import { loadAddingDefaults, useAdding } from '../state/addingDefaults';
 import { findByName, isNameTyped } from '../state/findSources';
-import { useFoundAdding } from '../state/foundAdding';
 
 /**
  * "Add a map, wiki or guide for a game", in desktop builds that include importers: the
@@ -280,9 +278,7 @@ function Failure({
           </button>
         </div>
       ) : (
-        <p className="muted small">
-          Change the address in step 1 and press Add again.
-        </p>
+        <p className="muted small">Change the address in step 1 and press Add again.</p>
       )}
     </div>
   );

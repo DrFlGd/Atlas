@@ -122,8 +122,8 @@ function SetupBody({ titleId, address }: { titleId: string; address: string }) {
         <div className="site-setup-title">
           <h2 id={titleId}>Set up this site</h2>
           <p>
-            Atlas has not seen <strong>{hostOfAddress(address)}</strong>. A few short questions
-            make its rules file.
+            Atlas has not seen <strong>{hostOfAddress(address)}</strong>. A few short questions make
+            its rules file.
           </p>
         </div>
         <span className="imp-chip" data-testid="site-setup-at">

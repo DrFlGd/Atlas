@@ -4,12 +4,7 @@ import { downloadsOffered } from '../features';
 import { followDownloads } from '../state/downloadsView';
 import { loadJobs } from '../state/importJobs';
 import { useImportStatus } from '../state/importStatus';
-import {
-  setDownloadsOpen,
-  showWorkspace,
-  useLibrary,
-  type Workspace,
-} from '../state/libraryView';
+import { setDownloadsOpen, showWorkspace, useLibrary, type Workspace } from '../state/libraryView';
 import { useNowLine } from '../state/nowLine';
 import { useAtlas } from '../state/store';
 import { Seg, StateDot } from './ui';

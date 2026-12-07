@@ -78,7 +78,7 @@ export function SiteSettingsTab({ row, rows }: { row: ImportRow; rows: readonly 
           rulesFileFor(other.host, entries)?.key === entry.key,
       )
     : [];
-  const problem = failed && failed.key === key ? failed.message : null;
+  const problem = failed?.key === key ? failed.message : null;
   const title = entry?.title ?? row.pack.imported?.importerTitle ?? 'this site';
   return (
     <div className="site-tab touch-scroll" data-scroll-root data-testid="import-site-settings">

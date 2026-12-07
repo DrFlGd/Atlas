@@ -646,7 +646,11 @@ export function ChoosePages({ choice }: { choice: Choice }) {
         {__ATLAS_DOWNLOADS__ ? <MeasureFromPage urls={chosen.map((page) => page.url)} /> : null}
       </div>
       <div className="row-actions wrap">
-        <SaveAsJob testId="add-map-choose-save-job" disabled={maps === 0} onSave={saveChoiceAsJob} />
+        <SaveAsJob
+          testId="add-map-choose-save-job"
+          disabled={maps === 0}
+          onSave={saveChoiceAsJob}
+        />
         <button
           type="button"
           className="button button-primary"

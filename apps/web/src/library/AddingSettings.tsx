@@ -34,7 +34,8 @@ export function AddingSettings() {
       <h2 className="settings-group-title">Adding</h2>
       <p className="muted small">
         The default settings of adding a map, wiki or guide for a game. The steps of adding use them
-        without asking, and name them in one line; step 3 there changes them for one time. None of them lets this app read a site in a way its site rules file does not allow.
+        without asking, and name them in one line; step 3 there changes them for one time. None of
+        them lets this app read a site in a way its site rules file does not allow.
       </p>
       {loaded ? (
         <AddingForm

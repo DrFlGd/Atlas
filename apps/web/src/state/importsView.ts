@@ -212,8 +212,7 @@ export function importKeys(
 export function runTouches(run: RunState, packId: string, keys: ReadonlySet<string>): boolean {
   return run.pages.some(
     (page) =>
-      (page.state.kind === 'added' && page.state.packId === packId) ||
-      keys.has(pageKey(page.url)),
+      (page.state.kind === 'added' && page.state.packId === packId) || keys.has(pageKey(page.url)),
   );
 }
 

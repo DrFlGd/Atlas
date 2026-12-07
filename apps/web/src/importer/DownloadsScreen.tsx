@@ -300,8 +300,8 @@ export function DownloadsScreen() {
               </p>
               <p>
                 Jobs on one site run one after another, with the site’s pause between them. Each
-                site’s rules file sets how many of its pages are read at once, and the pause
-                between them.
+                site’s rules file sets how many of its pages are read at once, and the pause between
+                them.
               </p>
               <p>
                 A job whose page waits for you in its window shows Needs you. It does not hold up

@@ -97,9 +97,9 @@ export function AddScreen() {
           info={
             <>
               <span className="imp-pop-line">
-                A map page opens in a window of its own; if it asks you to sign in or to confirm
-                you are a person, do that there. This app reads the map data once the page shows
-                it, and then closes the window.
+                A map page opens in a window of its own; if it asks you to sign in or to confirm you
+                are a person, do that there. This app reads the map data once the page shows it, and
+                then closes the window.
               </span>
               <span className="imp-pop-line">
                 A game’s own page, where the site lists its maps, or a wiki’s start page lists its
@@ -138,13 +138,7 @@ export function AddScreen() {
       />
       {way === 'one' ? <OneAddress /> : null}
       {way === 'several' && __ATLAS_DOWNLOADS__ ? <BulkAddresses /> : null}
-      {way === 'list' && __ATLAS_DOWNLOADS__ ? (
-        <SiteList
-          browse={
-            <BrowseGames />
-          }
-        />
-      ) : null}
+      {way === 'list' && __ATLAS_DOWNLOADS__ ? <SiteList browse={<BrowseGames />} /> : null}
       {way === 'file' ? <FromAFile /> : null}
     </section>
   );
@@ -286,15 +280,7 @@ function OneAddress() {
 }
 
 /** Under the address: whether a rules file covers its site, and the way to make one. */
-function SiteLine({
-  url,
-  facts,
-  count,
-}: {
-  url: string;
-  facts: SiteFacts | null;
-  count: number;
-}) {
+function SiteLine({ url, facts, count }: { url: string; facts: SiteFacts | null; count: number }) {
   const sites = useAtlas((s) => __ATLAS_DOWNLOADS__ && sitesOffered(s));
   const [checked, setChecked] = useState<string | null>(null);
   // "Not seen" only once the site was looked up, not while it is.
@@ -381,15 +367,15 @@ function AfterChoices({ urls }: { urls: readonly string[] }) {
             >
               <strong>Make a pack file</strong>
               <small>
-                <span className="imp-mono">{`Game - Site - ${localDay()}.atlaspack`}</span>{' '}
-                in the packs folder, when a job from Downloads is done and its pictures are here.
+                <span className="imp-mono">{`Game - Site - ${localDay()}.atlaspack`}</span> in the
+                packs folder, when a job from Downloads is done and its pictures are here.
               </small>
             </Switch>
             <InfoTip label="About the pack file" testId="add-pack-info">
               A pack file (.atlaspack) holds one map, wiki or guide for a game, to read in Atlas on
               another computer or on Android. This switch counts for what you add to Downloads for
-              later. An import started here is kept in the Library; its Overview makes its pack
-              file when you ask.
+              later. An import started here is kept in the Library; its Overview makes its pack file
+              when you ask.
             </InfoTip>
           </div>
         </>
@@ -423,15 +409,25 @@ function AfterChoices({ urls }: { urls: readonly string[] }) {
           <AddingForm
             values={used}
             testPrefix="this-time"
-            only={['way', 'follow', 'pictures', 'licence', 'oneTitle', 'look', 'take', 'videoSize', 'videoRate']}
+            only={[
+              'way',
+              'follow',
+              'pictures',
+              'licence',
+              'oneTitle',
+              'look',
+              'take',
+              'videoSize',
+              'videoRate',
+            ]}
             change={(key, value) => {
               setThisTime(key, value);
             }}
           />
           <p className="imp-note-line">
             A setting changed here counts for what you add until you press Done. Settings, Adding,
-            changes it for good. Pictures now: {PICTURES_DEFAULT_LABELS[used.pictures].toLowerCase()}
-            .
+            changes it for good. Pictures now:{' '}
+            {PICTURES_DEFAULT_LABELS[used.pictures].toLowerCase()}.
           </p>
         </div>
       ) : null}
@@ -639,9 +635,7 @@ function FromAFile() {
             </button>
           </Card>
         ) : null}
-        {__ATLAS_DOWNLOADS__ ? (
-          <GameFilesButton />
-        ) : null}
+        {__ATLAS_DOWNLOADS__ ? <GameFilesButton /> : null}
       </div>
     </div>
   );
