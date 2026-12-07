@@ -234,10 +234,16 @@ export const ownListsText = JSON.stringify({
 
 /**
  * Opens a game in the Library: the folder button (classic layout) or the
- * Library section (standard layout) first, unless the Library is open.
+ * Library section (standard layout) first, unless the Library is open; from
+ * the Import workspace, by the switch at the top.
  */
 export async function openLibraryGame(page: Page, packId: string) {
-  if (!(await page.getByTestId('library').isVisible())) {
+  // With the Import workspace shown, the switch at the top leads to the Library.
+  const shown = page.getByTestId('workspace-switch');
+  if ((await shown.count()) > 0 && (await shown.getAttribute('data-value')) === 'import') {
+    await page.getByTestId('workspace-library').click();
+  }
+  if (!(await page.getByTestId('library-game').first().isVisible())) {
     const section = page.getByTestId('section-library');
     if ((await section.count()) > 0) await section.click();
     else await page.getByTestId('maps-button').click();

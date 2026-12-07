@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './layout';
 import { SITE, mock, openedPages, paste, realErrors, rows, setMock, setUp, url } from './fakeShell';
-import { collectErrors, openAdvanced } from './helpers';
+import { collectErrors, showAddWay } from './helpers';
 
 /**
  * "Add a map" with a game's address, a site's list of games, and "Update
@@ -151,8 +151,8 @@ test('lists the games of the site to tick, then their maps', async ({ page }) =>
   const errors = collectErrors(page);
   await setUp(page);
   await page.getByTestId('add-map-button').click();
-  // A site's whole list is under Advanced.
-  await openAdvanced(page, 'add-advanced');
+  // A site's whole list is a way to add of its own.
+  await showAddWay(page, 'list');
   const browse = page.getByTestId('add-map-browse-games');
   await expect(browse).toContainText('Browse a site’s list of games');
   await expect(browse).toContainText('All worlds of the demo map site');
@@ -231,6 +231,7 @@ test('lists the games of the site to tick, then their maps', async ({ page }) =>
   // Opening it again shows the kept list at once, without opening the site,
   // and marks the games that are in the maps folder now.
   await page.getByRole('button', { name: 'Add more', exact: true }).click();
+  await showAddWay(page, 'list');
   await page.getByTestId('add-map-browse-games').click();
   await expect(dialog(page)).toHaveAttribute('data-phase', 'catalogue', { timeout: 30_000 });
   await expect(page.getByTestId('add-map-catalogue-kept')).toContainText(
@@ -265,6 +266,8 @@ test('"Update all" lists the games added from web pages, and reads each game pag
   await expect(dialog(page)).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });
   await page.getByTestId('add-map-done').click();
 
+  // "Check every game for changes" is in the Library, the other workspace.
+  await page.getByTestId('workspace-library').click();
   await page.getByTestId('update-all').click();
   await expect(dialog(page)).toHaveAttribute('data-phase', 'update-games');
   const games = page.getByTestId('add-map-update-game');

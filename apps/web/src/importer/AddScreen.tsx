@@ -69,6 +69,11 @@ export function AddScreen() {
   useEffect(() => {
     if (!loaded) void loadAddingDefaults();
   }, [loaded]);
+  // Its steps are those of one address: once they end, what was kept for later is offered there.
+  const under = phase.kind !== 'idle';
+  useEffect(() => {
+    if (under) showAddWay('one');
+  }, [under]);
   const tabs = [
     { id: 'one' as const, label: 'One address', icon: 'link' as const },
     ...(downloads

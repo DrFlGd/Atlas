@@ -1,4 +1,4 @@
-import { collectErrors } from './helpers';
+import { collectErrors, openLibraryGame } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, paste, realErrors, setUp, SITE, url } from './fakeShell';
 
@@ -78,6 +78,9 @@ test('adds a map from the box, opens it, and shows its map', async ({ page }) =>
   // Open Test Valley: the game, with what it holds.
   await page.getByTestId('add-map-done').click();
   await expect(flow).toBeHidden();
+  // Done leads to its import; the Library, the other workspace, has the game.
+  await expect(page.getByTestId('import-view')).toHaveAttribute('data-pack', 'test-valley');
+  await openLibraryGame(page, 'test-valley');
   const pane = page.getByTestId('library-game-pane');
   await expect(pane).toHaveAttribute('data-pack', 'test-valley');
   // The importer, and the site of the page it was added from.
@@ -104,6 +107,7 @@ test('More names the delete row for maps, and deletes only these maps after aski
   const flow = page.getByTestId('library-flow');
   await expect(flow).toHaveAttribute('data-phase', 'done');
   await page.getByTestId('add-map-done').click();
+  await openLibraryGame(page, 'test-valley');
   const pane = page.getByTestId('library-game-pane');
   await expect(pane).toHaveAttribute('data-pack', 'test-valley');
 
