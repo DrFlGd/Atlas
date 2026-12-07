@@ -325,6 +325,93 @@
   line-height: 1.2;
 }
 
+.guide-title-block {
+  margin: 0 0 20px;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--atlas-border);
+}
+
+.guide-title-block .guides-title {
+  margin-bottom: 4px;
+}
+
+.guide-title-dates {
+  margin: 0 0 12px;
+  color: var(--atlas-muted);
+  font-size: 13.5px;
+}
+
+/* One row: what the page has on the map first, then the quiet actions. */
+.guide-title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 14px;
+}
+
+.guide-title-actions .guides-on-map,
+.guide-title-actions .build-add-bar,
+.guide-title-actions .guides-put-entries {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* A page not linked to the map says so last, after what can be done. */
+.guide-title-actions .guides-on-map-none {
+  order: 2;
+  color: var(--atlas-muted);
+}
+
+.guide-title-actions .guides-on-map-text {
+  margin: 0;
+}
+
+.guide-title-actions .touch-button,
+.guide-title-actions .own-pill-button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-color: var(--atlas-border);
+  border-radius: 10px;
+  background: none;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.touch[data-input='mouse'] .guide-title-actions .touch-button,
+.touch[data-input='mouse'] .guide-title-actions .own-pill-button {
+  min-height: 34px;
+  padding: 0 12px;
+}
+
+.guide-title-actions .touch-button:hover:not(:disabled) {
+  background: var(--atlas-surface-hover);
+}
+
+/* The one filled button: the page's locations on the map. */
+.guide-title-actions .guides-on-map-button {
+  border-color: var(--atlas-accent);
+  background: var(--atlas-accent);
+  color: var(--atlas-accent-text);
+  font-weight: 600;
+}
+
+.guide-title-actions .guides-on-map-button:hover:not(:disabled) {
+  background: var(--atlas-accent);
+  filter: brightness(1.06);
+}
+
+.guide-title-link {
+  order: 1;
+  color: var(--atlas-muted);
+}
+
 /* The layouts, after the looks, in the menu of the page-look button. */
 .guides-width-item-apart {
   margin-top: 4px;

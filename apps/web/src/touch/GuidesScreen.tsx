@@ -2026,6 +2026,10 @@ function Page({
   const video = guide.video ? shownVideo(game, guide.video) : null;
   // The Guide layout, in a wide window: the headings stand beside the page, not at its top.
   const aside = guideLayout && wide && home === undefined;
+  // Its title block, at any width: the title, when it was read, and one row of what can be done.
+  const calm = guideLayout && home === undefined;
+  // A page of another game read with this one is changed in that game.
+  const ownGame = parseId(guide.id)?.gameId === game.pack.manifest.gameId;
   return (
     <article
       className={aside ? 'guides-page guides-page-guide' : 'guides-page'}
@@ -2034,15 +2038,42 @@ function Page({
       data-home={home !== undefined ? 'true' : undefined}
     >
       {aside ? <GuideAside game={game} guide={guide} body={shown.body} /> : null}
-      <div className="guides-page-head">
-        <h1 ref={titleRef} className="guides-title">
-          {home ?? shown.title}
-        </h1>
-        {/* A page of another game read with this one is changed in that game. */}
-        {parseId(guide.id)?.gameId === game.pack.manifest.gameId ? (
-          <EditPagesButton label="Edit the page" guideId={guide.id} />
-        ) : null}
-      </div>
+      {calm ? (
+        <header className="guide-title-block" data-testid="guide-title-block">
+          <h1 ref={titleRef} className="guides-title">
+            {shown.title}
+          </h1>
+          {guide.source ? (
+            <p className="guide-title-dates" data-testid="guide-title-dates">
+              Read {readDate(guide.source.readAt)} · {guide.source.site}
+            </p>
+          ) : null}
+          <div className="guide-title-actions">
+            {guide.source && hasMap(game) ? <OnTheMap game={game} guide={guide} /> : null}
+            {ownGame ? <EditPagesButton label="Edit the page" guideId={guide.id} /> : null}
+            <AddToBuildBar build={build} thing={{ name: guide.title, guideId: guide.id }} />
+            {guide.source && hasMap(game) ? <PutEntries /> : null}
+            {guide.source ? (
+              <a
+                className="guide-title-link"
+                href={guide.source.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="guide-title-site"
+              >
+                Open on the site
+              </a>
+            ) : null}
+          </div>
+        </header>
+      ) : (
+        <div className="guides-page-head">
+          <h1 ref={titleRef} className="guides-title">
+            {home ?? shown.title}
+          </h1>
+          {ownGame ? <EditPagesButton label="Edit the page" guideId={guide.id} /> : null}
+        </div>
+      )}
       {change.wikiChanged && pack ? (
         <WikiChanged
           guideId={guide.id}
@@ -2054,13 +2085,13 @@ function Page({
           }}
         />
       ) : null}
-      {home === undefined ? (
+      {home === undefined && !calm ? (
         <AddToBuildBar build={build} thing={{ name: guide.title, guideId: guide.id }} />
       ) : null}
-      {guide.source && hasMap(game) && home === undefined ? (
+      {guide.source && hasMap(game) && home === undefined && !calm ? (
         <OnTheMap game={game} guide={guide} />
       ) : null}
-      {guide.source && hasMap(game) ? <PutEntries /> : null}
+      {guide.source && hasMap(game) && !calm ? <PutEntries /> : null}
       {video ? <VideoPlayer key={video.video.id} shown={video} /> : null}
       {aside ? null : <OnThisPage guideId={guide.id} body={shown.body} wide={wide} />}
       <FoldedDescription folds={video !== null && shown.body.length > DESCRIPTION_FOLD_CHARS}>

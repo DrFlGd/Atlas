@@ -81,6 +81,16 @@ test.describe('in a wide window', () => {
     const asideBox = (await aside.boundingBox())!;
     const title = (await article.locator('.guides-title').boundingBox())!;
     expect(asideBox.x + asideBox.width).toBeLessThanOrEqual(title.x);
+    // The title block: the title, when the page was read, and one row of what can be done with it.
+    const block = article.getByTestId('guide-title-block');
+    await expect(block.locator('h1')).toHaveText('Getting around');
+    await expect(block.getByTestId('guide-title-dates')).toHaveText(/^Read \d+ \w+ \d{4} · /);
+    await expect(block.getByTestId('edit-page')).toBeVisible();
+    await expect(block.getByTestId('guides-on-map')).toBeVisible();
+    await expect(block.getByTestId('guide-title-site')).toHaveAttribute('target', '_blank');
+    // Nothing of it stands between the block and the text.
+    await expect(article.getByTestId('edit-page')).toHaveCount(1);
+    await expect(article.getByTestId('guides-on-map')).toHaveCount(1);
     // The other pages of its section, this one marked.
     await expect(aside.getByTestId('guide-aside-page')).toHaveText([
       'Welcome to the Sundered Isle',
