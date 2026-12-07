@@ -276,7 +276,9 @@ export function MoreMenu({
             This map, wiki or guide is read from its pack file, and Atlas never changes a pack file.
             So it cannot be exported, deleted or refreshed here, and no map images are downloaded
             for it.
-            {reader ? '' : ' To change it, import the pack file first with Import a pack file.'}{' '}
+            {reader
+              ? ''
+              : ' To change it, import the pack file first with Import a pack file.'}{' '}
             Your lists, notes and found marks are kept by Atlas, not in the file.
           </p>
         ) : rows.length === 0 ? (
