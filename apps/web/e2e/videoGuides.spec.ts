@@ -10,7 +10,7 @@ import {
 } from '@atlas/schema';
 import type { Page, Route } from '@playwright/test';
 import { DOWNLOADS_BUILD, mock, setUp } from './fakeShell';
-import { collectErrors } from './helpers';
+import { collectErrors, openAdd } from './helpers';
 import { expect, test } from './layout';
 import { choosePlace, search } from './touch';
 
@@ -739,7 +739,7 @@ async function videoSite(page: Page, refuseAt: string | null = null): Promise<vo
 }
 
 async function addAddress(page: Page, address: string): Promise<void> {
-  await page.getByTestId('section-library').click();
+  await openAdd(page);
   await page.getByTestId('add-map-url').fill(address);
   await page.getByTestId('add-map-start').click();
 }

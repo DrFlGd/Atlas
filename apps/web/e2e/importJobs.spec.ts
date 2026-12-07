@@ -78,7 +78,8 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
   await pagesJob.getByTestId('saved-job-name-save').click();
   await expect(pagesJob.getByTestId('saved-job-name')).toHaveText('East Field only');
   await pagesJob.getByTestId('saved-job-change').click();
-  await pagesJob.getByTestId('saved-job-pages').fill(url('test-valley', 'east-field'));
+  // On the host of the site's list, so that both jobs are of one site.
+  await pagesJob.getByTestId('saved-job-pages').fill(`${SITE}/test-valley/east-field`);
   await pagesJob.getByTestId('saved-job-change-save').click();
   await expect(pagesJob.getByTestId('saved-job-text')).toHaveText('Reads 1 page on Demo map site.');
   const gamesJob = jobs.nth(1);
@@ -114,11 +115,12 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
     `${SITE}/test-valley/west-ridge`,
     `${SITE}/test-valley/checklists/beacons`,
     `${SITE}/test-hills/high-pass`,
-    // The address as it was pasted.
-    url('test-valley', 'east-field'),
+    `${SITE}/test-valley/east-field`,
   ]);
 
-  // Removed after asking; what it added stays.
+  // Removed after asking, from Not started; what it added stays.
+  await pagesRow.getByTestId('saved-job-unqueue').click();
+  await pagesRow.getByTestId('saved-job-more').click();
   await pagesRow.getByTestId('saved-job-remove').click();
   await pagesRow.getByTestId('saved-job-remove-confirm').click();
   await expect(jobs).toHaveCount(1);

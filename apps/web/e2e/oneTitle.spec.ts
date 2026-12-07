@@ -5,6 +5,7 @@ import {
   libraryMore,
   openAdd,
   openGuidesSection,
+  openLibrary,
   openLibraryGame,
   putSetting,
   storedSetting,
@@ -644,6 +645,7 @@ test.describe('in the Library', () => {
     await expect(offer).toHaveCount(0);
     await stored(page, { 'Test hills': ['hills-before', 'test-hills'] });
     await page.getByTestId('add-map-done').click();
+    await openLibrary(page);
     await expect(
       page.getByTestId('library').getByTestId('library-title').filter({ hasText: 'Test hills' }),
     ).toHaveCount(1);
@@ -756,6 +758,8 @@ test.describe('a wiki under one title, in the Library', () => {
       .check();
     await page.getByTestId('add-map-choose-confirm').click();
     await expect(flow).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });
+    // The steps of adding are a screen of the Import workspace: the Library is one switch away.
+    await openLibrary(page);
     const title = library.getByTestId('library-title');
     await expect(title).toHaveCount(1);
     await expect(title).toContainText('Valley');
