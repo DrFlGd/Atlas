@@ -179,7 +179,7 @@ function scrubRules(rules: CSSRuleList, remove: (at: number) => void): void {
 }
 
 /** The address the page's links are read against: its `<base>`, else its own. */
-function baseOf(page: Document, url: string): string {
+export function baseOf(page: Document, url: string): string {
   const href = page.querySelector('base[href]')?.getAttribute('href');
   if (!href) return url;
   try {
@@ -190,7 +190,7 @@ function baseOf(page: Document, url: string): string {
 }
 
 /** The sheets a page names, in its order: those it links to, by address, and its blocks. */
-function pageSheetsOf(page: Document, url: string): PageSheet[] {
+export function pageSheetsOf(page: Document, url: string): PageSheet[] {
   const base = baseOf(page, url);
   const sheets: PageSheet[] = [];
   for (const el of Array.from(page.querySelectorAll('link, style'))) {

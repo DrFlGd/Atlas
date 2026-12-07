@@ -97,13 +97,14 @@ describe('the look of a game’s pages', () => {
     }) as unknown as LoadedGame;
   const without = { pack: { manifest: { gameId: 'demo' }, data: {} } } as unknown as LoadedGame;
 
-  it('is the person’s choice, else the rules file’s, else the wiki’s; the app’s for a pack without one', () => {
+  it('is the person’s choice, else the rules file’s, else the original page; the app’s for a pack without one', () => {
     expect(lookOf(withLook(), state(NO_OWN_PAGES))).toEqual({
-      look: 'wiki',
+      look: 'original',
       chosen: false,
-      site: 'wiki',
+      site: 'original',
       offered: true,
     });
+    expect(lookOf(withLook('wiki'), state(NO_OWN_PAGES)).look).toBe('wiki');
     expect(lookOf(withLook('atlas'), state(NO_OWN_PAGES)).look).toBe('atlas');
     expect(lookOf(withLook('atlas'), state({ ...NO_OWN_PAGES, look: 'wiki' }))).toMatchObject({
       look: 'wiki',

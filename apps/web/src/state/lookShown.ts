@@ -99,7 +99,7 @@ function loadFonts(
   return families;
 }
 
-/** The look of a game as Guides shows it, when it shows the wiki's. */
+/** The look of a game as Guides shows it, when it shows the wiki's or the original pages. */
 export interface ShownLook {
   look: WikiLook;
   context: LookContext;
@@ -116,7 +116,8 @@ export function useShownLook(game: LoadedGame): ShownLook | null {
   const choice = lookOf(game, useOwnPages());
   const here = useLookHere();
   const look = game.pack.data.look;
-  if (!look || choice.look !== 'wiki') return null;
+  // The original page is shown in the wiki's look where the pack keeps no original of it.
+  if (!look || choice.look === 'atlas') return null;
   const packId = game.entry.id;
   const files = here.packId === packId ? here.files : null;
   const key = `${packId} ${here.packId === packId ? here.revision : -1}`;

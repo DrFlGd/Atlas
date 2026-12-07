@@ -637,7 +637,7 @@
                       },
                       "shown": {
                         "type": "string",
-                        "enum": ["wiki", "atlas"]
+                        "enum": ["original", "wiki", "atlas"]
                       },
                       "content": {
                         "type": "string"
@@ -1390,7 +1390,7 @@
                       },
                       "shown": {
                         "type": "string",
-                        "enum": ["wiki", "atlas"]
+                        "enum": ["original", "wiki", "atlas"]
                       },
                       "content": {
                         "type": "string"
@@ -2152,7 +2152,7 @@
                       },
                       "shown": {
                         "type": "string",
-                        "enum": ["wiki", "atlas"]
+                        "enum": ["original", "wiki", "atlas"]
                       },
                       "content": {
                         "type": "string"
@@ -4962,7 +4962,7 @@
                 },
                 "shown": {
                   "type": "string",
-                  "enum": ["wiki", "atlas"]
+                  "enum": ["original", "wiki", "atlas"]
                 },
                 "content": {
                   "type": "string"

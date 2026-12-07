@@ -5,15 +5,23 @@
 //! `@atlas/importer-api` for how the web app gets them.
 //!
 //! In a build with downloads the web app reads them back
-//! (`library_style_texts`, `texts`) to lay the game's saved pages out as a
-//! browser shows them, in a closed frame of its own that runs nothing and
-//! fetches nothing, every address in a sheet made empty first (see
-//! `src/layoutFrame/` in the web app). Otherwise they are data only: never
-//! served (the pack protocol never serves `import/`), never loaded as a
-//! style sheet of the app, never put in a pack file (only the pack's own
-//! files are), and they go with the game's folder when the game is
-//! deleted. Building a game again from its saved pages and deleting its map
-//! images leave them alone.
+//! (`library_style_texts`, `texts`) for two things only:
+//!
+//! - to lay the game's saved pages out as a browser shows them, in a closed
+//!   frame of its own that runs nothing and fetches nothing, every address
+//!   in a sheet made empty first (see `src/layoutFrame/` in the web app);
+//! - for a site that keeps its own look (on unless its rules file turns it
+//!   off), to keep a copy of the sheets the game's original pages use in
+//!   the pack's `look/` folder (see `wikilook.rs` and `originalPages.ts` in
+//!   the schema package), for the view "Original page", which shows a page
+//!   with them in a closed frame where no script runs.
+//!
+//! The texts here are never served (the pack protocol never serves
+//! `import/`), never loaded as a style sheet of the app's own pages, never
+//! put in a pack file (only the pack's own files are, and the copies in
+//! `look/` only when the person ticks "Include the wiki's own look"), and
+//! they go with the game's folder when the game is deleted. Building a game
+//! again from its saved pages and deleting its map images leave them alone.
 //!
 //! The same sheet is kept once: a sheet with an address replaces the text
 //! kept for that address when its text changed, and a text kept already is

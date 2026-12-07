@@ -18,9 +18,20 @@
 //!   starts as such a font does, kept as it came.
 //!
 //! One file at most [`MAX_LOOK_FILE_BYTES`] as fetched, all of a look's at
-//! most [`MAX_LOOK_BYTES`] (the web app says how much room is left). The
-//! look and its files are the person's own: a pack file carries them only
-//! when they tick "Include the wiki's own look" (see `packfile`).
+//! most [`MAX_LOOK_BYTES`] (the web app says how much room is left).
+//!
+//! The same folder keeps the wiki's original pages, for the view "Original
+//! page" (see `originalPages.ts` in the schema package), listed in
+//! `look/originals.json` ([`ORIGINALS_FILE`]): each page's original
+//! (`look/o-<id>.json`) and each style sheet they use (`look/s-<id>.css`),
+//! written by the web app ([`keep_text`]) once it made them harmless, and
+//! the pictures and fonts those sheets name, fetched as the look's own are.
+//! A file the list names is kept as a file of the look is; text only when
+//! it is text (JSON that reads as JSON, a sheet in UTF-8), at most
+//! [`MAX_LOOK_TEXT_BYTES`]. The list counts only beside a `look.json`.
+//!
+//! The look and its files are the person's own: a pack file carries them
+//! only when they tick "Include the wiki's own look" (see `packfile`).
 
 use std::{
     collections::HashSet,
@@ -33,6 +44,14 @@ use serde_json::Value;
 
 /// The pack's file of its wiki's look.
 pub const LOOK_FILE: &str = "look.json";
+/// The list of the wiki's original pages and what they use.
+pub const ORIGINALS_FILE: &str = "look/originals.json";
+/// One page's original, or one sheet of them, at most.
+pub const MAX_LOOK_TEXT_BYTES: u64 = 32 << 20;
+/// The most files the list of original pages names.
+pub const MAX_ORIGINAL_NAMES: usize = 30_000;
+/// The list of original pages is read only up to this size.
+const MAX_ORIGINALS_JSON_BYTES: u64 = 16 << 20;
 /// The folder of the pictures and fonts of the look.
 pub const LOOK_DIR: &str = "look";
 /// One file of a look at most, as fetched (`MAX_LOOK_PICTURE_BYTES` and
@@ -47,8 +66,23 @@ pub const PICTURE_SIDE: u32 = 2048;
 /// `look.json` is read only up to this size.
 const MAX_LOOK_JSON_BYTES: u64 = 8 << 20;
 
-/// The extensions of the files of a look: a picture, then the fonts.
-const EXTENSIONS: &[&str] = &["png", "woff2", "woff", "ttf", "otf"];
+/// The extensions of the files of a look: a picture, the fonts, then the
+/// texts of the original pages (a page's original, a sheet).
+const EXTENSIONS: &[&str] = &["png", "woff2", "woff", "ttf", "otf", "json", "css"];
+
+/// Whether a file of a look named `name` is text (an original page or a sheet).
+pub fn is_look_text(name: &str) -> bool {
+    name.ends_with(".json") || name.ends_with(".css")
+}
+
+/// The most bytes a file of a look named `name` may have.
+pub fn max_bytes_of(name: &str) -> u64 {
+    if is_look_text(name) {
+        MAX_LOOK_TEXT_BYTES
+    } else {
+        MAX_LOOK_FILE_BYTES
+    }
+}
 
 /// Whether `name` is the name of a file of a look: `look/`, an id of
 /// lowercase letters, digits and dashes, and one of [`EXTENSIONS`].
@@ -85,15 +119,50 @@ pub fn named_look_files(text: &str) -> Option<HashSet<String>> {
     )
 }
 
-/// The files the pack's look names, read from its `look.json`; none when
-/// it has none.
+/// The files the list of original pages names (`look/originals.json`):
+/// its pages, its sheets and the pictures and fonts they name, and the
+/// list itself; none when it is not such a list.
+pub fn named_original_files(text: &str) -> Option<HashSet<String>> {
+    let list: Value = serde_json::from_str(text).ok()?;
+    let list = list.as_object()?;
+    let pages = list
+        .get("pages")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|pages| pages.values())
+        .filter_map(Value::as_str);
+    let listed = ["sheets", "files"]
+        .into_iter()
+        .filter_map(|key| list.get(key).and_then(Value::as_array))
+        .flatten()
+        .filter_map(|entry| entry.get("file").and_then(Value::as_str));
+    let mut names: HashSet<String> = pages
+        .chain(listed)
+        .filter(|file| is_look_file_name(file) && *file != ORIGINALS_FILE)
+        .take(MAX_ORIGINAL_NAMES)
+        .map(str::to_owned)
+        .collect();
+    names.insert(ORIGINALS_FILE.to_owned());
+    Some(names)
+}
+
+/// The files the pack's look names, read from its `look.json`, with those
+/// its list of original pages names; none when it has no look.
 pub fn look_files_of(root: &Path) -> Option<HashSet<String>> {
     let path = root.join(LOOK_FILE);
     let metadata = fs::symlink_metadata(&path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_LOOK_JSON_BYTES {
         return None;
     }
-    named_look_files(&fs::read_to_string(&path).ok()?)
+    let mut named = named_look_files(&fs::read_to_string(&path).ok()?)?;
+    let list = root.join(ORIGINALS_FILE);
+    let originals = fs::symlink_metadata(&list)
+        .ok()
+        .filter(|metadata| metadata.is_file() && metadata.len() <= MAX_ORIGINALS_JSON_BYTES)
+        .and_then(|_| fs::read_to_string(&list).ok())
+        .and_then(|text| named_original_files(&text));
+    named.extend(originals.unwrap_or_default());
+    Some(named)
 }
 
 /// One file of the look here.
@@ -135,9 +204,14 @@ pub fn facts(root: &Path) -> Option<LookFacts> {
         .iter()
         .filter(|file| file.file.ends_with(".png"))
         .count() as u64;
+    let texts = here
+        .files
+        .iter()
+        .filter(|file| is_look_text(&file.file))
+        .count() as u64;
     Some(LookFacts {
         pictures,
-        fonts: here.files.len() as u64 - pictures,
+        fonts: here.files.len() as u64 - pictures - texts,
         bytes: here.bytes,
     })
 }
@@ -181,7 +255,7 @@ pub fn look_entries(root: &Path) -> Option<(u64, u64, Vec<LookEntry>)> {
     let files: Vec<LookEntry> = here
         .files
         .iter()
-        .filter(|file| file.bytes <= MAX_LOOK_FILE_BYTES)
+        .filter(|file| file.bytes <= max_bytes_of(&file.file))
         .map(|file| (file.file.clone(), root.join(&file.file), file.bytes))
         .collect();
     let count = files.len() as u64 + 1;
@@ -230,12 +304,19 @@ pub fn is_font_of(ext: &str, bytes: &[u8]) -> bool {
 }
 
 /// Whether `bytes` are what a file of a look named `name` holds: a PNG
-/// picture, or a font that starts as its extension says.
+/// picture, a font that starts as its extension says, JSON that reads as
+/// JSON, or a sheet in UTF-8.
 pub fn is_look_bytes(name: &str, bytes: &[u8]) -> bool {
     let ext = name
         .rsplit_once('.')
         .map(|(_, ext)| ext)
         .unwrap_or_default();
+    if ext == "json" {
+        return serde_json::from_slice::<serde::de::IgnoredAny>(bytes).is_ok();
+    }
+    if ext == "css" {
+        return std::str::from_utf8(bytes).is_ok();
+    }
     if ext == "png" {
         bytes.starts_with(b"\x89PNG\r\n\x1a\n")
     } else {
@@ -271,6 +352,26 @@ pub fn kept_bytes(name: &str, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Keeps a text of the wiki's original pages in the pack in `root`: a
+/// page's original or the list (`.json`, which must read as JSON) or a
+/// sheet (`.css`), as the web app made it, at most [`MAX_LOOK_TEXT_BYTES`].
+/// Its bytes.
+pub fn keep_text(root: &Path, name: &str, text: &str) -> Result<u64, String> {
+    if !is_look_file_name(name) || !is_look_text(name) {
+        return Err("That is not a page or a style sheet of a wiki's look.".to_owned());
+    }
+    if text.len() as u64 > MAX_LOOK_TEXT_BYTES {
+        return Err("The page or style sheet is too large to keep.".to_owned());
+    }
+    if !is_look_bytes(name, text.as_bytes()) {
+        return Err("The page is not in the form it should be.".to_owned());
+    }
+    fs::create_dir_all(root.join(LOOK_DIR))
+        .and_then(|()| crate::manifest::write_atomic(&root.join(name), text.as_bytes()))
+        .map_err(|error| format!("Could not keep a page of the wiki's look: {error}"))?;
+    Ok(text.len() as u64)
+}
+
 /// One answer for a file of a look, as the web app reads it.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -302,8 +403,8 @@ pub async fn fetch(
 ) -> Result<LookFetched, String> {
     use std::time::Duration;
 
-    if !is_look_file_name(name) {
-        return Err("That is not a file of a wiki's look.".to_owned());
+    if !is_look_file_name(name) || is_look_text(name) {
+        return Err("That is not a picture or font of a wiki's look.".to_owned());
     }
     let most = most.min(MAX_LOOK_FILE_BYTES);
     let accept = if name.ends_with(".png") {
@@ -418,6 +519,54 @@ mod tests {
         let (count, _, files) = look_entries(&root).unwrap();
         assert_eq!(count, 2);
         assert_eq!(files.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn keeps_the_original_pages_its_list_names_with_the_look() {
+        let root = std::env::temp_dir().join(format!("atlas-originals-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(LOOK_DIR)).unwrap();
+        fs::write(root.join(LOOK_FILE), r#"{"version":1,"parts":{}}"#).unwrap();
+        // Text only, of the names of a look, JSON that reads as JSON.
+        assert!(keep_text(&root, "look/o-abc.json", r#"{"version":1}"#).is_ok());
+        assert!(keep_text(&root, "look/s-abc.css", "body { color: red }").is_ok());
+        assert!(keep_text(&root, "look/o-bad.json", "{").is_err());
+        assert!(keep_text(&root, "look/p-abc.png", "x").is_err());
+        assert!(keep_text(&root, "look/../o.json", "{}").is_err());
+        keep_text(
+            &root,
+            ORIGINALS_FILE,
+            r#"{"version":1,"pages":{"demo:guide:a":"look/o-abc.json"},
+               "sheets":[{"file":"look/s-abc.css"}],
+               "files":[{"remote":"https://wiki.example/a.png","file":"look/p-x.png"},
+                        {"file":"../escape.png"}]}"#,
+        )
+        .unwrap();
+        fs::write(root.join("look/p-x.png"), b"1234").unwrap();
+        fs::write(root.join("look/o-stray.json"), b"{}").unwrap();
+        let named = look_files_of(&root).unwrap();
+        assert!(named.contains("look/o-abc.json"));
+        assert!(named.contains("look/s-abc.css"));
+        assert!(named.contains("look/p-x.png"));
+        assert!(named.contains(ORIGINALS_FILE));
+        assert!(!named.contains("look/o-stray.json"));
+        assert!(!named.iter().any(|name| name.contains("escape")));
+        // An import that wrote the look again keeps them, and leaves out what nothing names.
+        tidy_after_import(&root, true);
+        assert!(root.join("look/o-abc.json").is_file());
+        assert!(root.join("look/s-abc.css").is_file());
+        assert!(!root.join("look/o-stray.json").exists());
+        let facts = facts(&root).unwrap();
+        assert_eq!((facts.pictures, facts.fonts), (1, 0));
+        let (count, _, files) = look_entries(&root).unwrap();
+        assert_eq!(count, 5);
+        assert_eq!(files.len(), 4);
+        assert!(is_look_bytes("look/s-a.css", b"a{}"));
+        assert!(!is_look_bytes("look/o-a.json", b"nope"));
+        // Without a look, the list counts for nothing.
+        fs::remove_file(root.join(LOOK_FILE)).unwrap();
+        assert!(look_files_of(&root).is_none());
         let _ = fs::remove_dir_all(&root);
     }
 }

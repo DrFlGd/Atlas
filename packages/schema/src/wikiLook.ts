@@ -29,9 +29,11 @@ import { z } from 'zod';
  *   Pictures are always PNG (the app draws any picture it fetches again,
  *   an SVG drawing among them, so nothing of the file but its pixels is
  *   kept); fonts are WOFF2, WOFF, TrueType or OpenType files.
- * - `shown`: whether the pages are shown in the wiki's look or the app's
- *   by default, as the site's rules file says (`look.shown`). The person's
- *   own choice is kept with their own pages and wins (see `ownPages.ts`).
+ * - `shown`: whether the pages are shown as the original page, in the
+ *   wiki's look or in the app's by default, as the site's rules file says
+ *   (`look.shown`; the original page where the pack keeps one, unless it
+ *   says otherwise). The person's own choice is kept with their own pages
+ *   and wins (see `ownPages.ts`).
  *
  * Every value is a value of its kind, checked here: a colour is `#` and
  * six or eight hexadecimal digits, a length a number of CSS pixels within
@@ -87,8 +89,12 @@ export type LookPart = (typeof LOOK_PARTS)[number];
 export const LOOK_BLOCK_FORMS = ['card', 'side', 'row', 'columns', 'centred', 'table'] as const;
 export type LookBlockForm = (typeof LOOK_BLOCK_FORMS)[number];
 
-/** Whether the pages are shown in the wiki's look or the app's. */
-export const LOOK_CHOICES = ['wiki', 'atlas'] as const;
+/**
+ * Whether the pages are shown as the original page (the page as saved,
+ * with the wiki's own style sheets, see `originalPages.ts`), in the wiki's
+ * look (the app's page in the wiki's colours and fonts) or in the app's.
+ */
+export const LOOK_CHOICES = ['original', 'wiki', 'atlas'] as const;
 export type LookChoice = (typeof LOOK_CHOICES)[number];
 
 export const BORDER_STYLES = [

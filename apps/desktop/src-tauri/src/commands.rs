@@ -1793,6 +1793,30 @@ pub async fn import_fetch_look_file<R: Runtime>(
     fetched
 }
 
+/// Keeps one text of a game's original pages (see `wikilook.rs`): a page's
+/// original, a style sheet they use, or their list, as the web app made it
+/// harmless, in the game's `look/` folder. Its bytes.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn import_keep_look_text<R: Runtime>(
+    window: WebviewWindow<R>,
+    library: LibraryState<'_>,
+    pack_id: String,
+    file: String,
+    text: String,
+) -> Result<u64, String> {
+    if window.label() != crate::MAIN_WINDOW {
+        return Err("Only the app's own window can keep pages.".to_owned());
+    }
+    library.check_changeable(&pack_id)?;
+    let Some(dir) = library.pack_folder(&pack_id) else {
+        return Err("The game is not in the Library.".to_owned());
+    };
+    let kept = blocking(move || crate::wikilook::keep_text(&dir, &file, &text)).await?;
+    crate::keep::changed(&pack_id);
+    Ok(kept)
+}
+
 // ---------------------------------------------------------------------------
 // Pack files
 

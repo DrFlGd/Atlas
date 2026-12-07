@@ -547,25 +547,26 @@ export function choosePageWidth(width: PageWidth): boolean {
 }
 
 /**
- * Whether a game's guide pages are shown in the wiki's own look (`wiki`)
- * or the app's (`atlas`): the person's own choice, kept with their own
- * pages; else the pack's look's, as the site's rules file gave it; else
- * the wiki's. `offered` is false for a pack without a look, which always
- * shows the app's.
+ * Whether a game's guide pages are shown as the original page
+ * (`original`, where the pack keeps one; the wiki's look elsewhere), in
+ * the wiki's own look (`wiki`) or the app's (`atlas`): the person's own
+ * choice, kept with their own pages; else the pack's look's, as the
+ * site's rules file gave it; else the original page. `offered` is false
+ * for a pack without a look, which always shows the app's.
  */
 export function lookOf(
   game: LoadedGame,
   state: OwnPagesState = get(),
 ): { look: LookChoice; chosen: boolean; site: LookChoice; offered: boolean } {
   const pack = game.pack.data.look;
-  const site: LookChoice = pack?.shown ?? 'wiki';
+  const site: LookChoice = pack?.shown ?? 'original';
   const own = ownPagesOf(game.pack.manifest.gameId, state).look;
   if (!pack) return { look: 'atlas', chosen: false, site, offered: false };
   return { look: own ?? site, chosen: own !== undefined, site, offered: true };
 }
 
 /**
- * Shows the game's pages in the wiki's look or the app's, kept with the
+ * Shows the game's pages as the original page, in the wiki's look or the app's, kept with the
  * person's own pages; false when the own pages cannot be changed here.
  */
 export function chooseLook(look: LookChoice): boolean {

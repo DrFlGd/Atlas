@@ -192,7 +192,7 @@ const css = (page: Page, selector: string, property: string) =>
     .first()
     .evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
 
-async function choose(page: Page, look: 'wiki' | 'atlas'): Promise<void> {
+async function choose(page: Page, look: 'wiki' | 'atlas' | 'original'): Promise<void> {
   await page.getByTestId('guides-look').click();
   await page.getByTestId(`guides-look-${look}`).click();
   await expect(page.getByTestId('guides-look')).toHaveAttribute('data-look', look);
@@ -232,9 +232,10 @@ test.describe('on a computer', () => {
       // The menu: the two looks, the one shown checked.
       await button.click();
       const menu = page.getByRole('menu', { name: 'Look and layout of the pages' });
+      // No original pages here: none is offered.
       await expect(menu.locator('[data-testid^="guides-look-"]')).toHaveText([
-        /^Wiki’s look/u,
         /^Atlas look/u,
+        /^Wiki’s look/u,
       ]);
       await expect(menu.getByRole('menuitemradio', { name: /^Wiki’s look/u })).toHaveAttribute(
         'aria-checked',
@@ -318,4 +319,131 @@ test.describe('on a phone', () => {
       await shot(page, `atlas-look-phone-${theme}`);
     });
   }
+});
+
+/**
+ * The original pages (`look/originals.json`, see `originalPages.ts` in the
+ * schema package and `OriginalPage.tsx`): a made-up page of the demo wiki
+ * as a made-up site showed it, with a made-up style sheet, a picture the
+ * sheet shows, and things that must never run or load.
+ */
+const ORIGINAL_PAGE = {
+  version: 1,
+  url: 'https://wiki.example.org/wiki/Portal:Isle',
+  html: `<!doctype html><html class="skin-moss"><head><link rel="stylesheet" href="https://wiki.example.org/load.css"></head>
+<body class="page-portal"><div class="panel"><h2 id="tides">Tides</h2>
+<p class="rare">Bring a lantern.</p>
+<p><a href="https://wiki.example.org/wiki/Waystones" data-link-target="demo:guide:wiki-waystones">The waystones</a>
+<a href="#tides">Up</a></p>
+<img data-picture="demo:picture:wiki-waystone" alt="A waystone" width="40" height="40">
+<script>window.parent.document.title = 'ran';</script>
+<div class="box" onclick="window.parent.document.title = 'ran'" style="color: rgb(1, 2, 3); background-image: url(https://wiki.example.org/far.png)">Held</div>
+<iframe src="https://wiki.example.org/ad"></iframe></div></body></html>`,
+  sheets: [{ address: 'https://wiki.example.org/load.css' }],
+};
+const ORIGINAL_SHEET = `body { margin: 0; background: rgb(40, 60, 40); }
+.skin-moss .panel { background: url(bg.png) rgb(220, 230, 200); color: rgb(30, 50, 30); padding: 12px; }
+.rare { color: rgb(58, 123, 213); }
+@import url(https://wiki.example.org/more.css);`;
+const ORIGINALS = {
+  version: 1,
+  pages: { 'demo:guide:wiki-portal': 'look/o-portal.json' },
+  sheets: [{ address: 'https://wiki.example.org/load.css', file: 'look/s-load.css' }],
+  files: [{ remote: 'https://wiki.example.org/bg.png', file: 'look/p-bg.png' }],
+};
+
+test.describe('the original page', () => {
+  test('is shown in a closed frame with the wiki’s sheet, and its links open in the app', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    const asked: string[] = [];
+    page.on('request', (request) => {
+      if (
+        !request.url().startsWith('http://127.0.0.1') &&
+        !request.url().startsWith('http://localhost')
+      ) {
+        asked.push(request.url());
+      }
+    });
+    await serveLook(page, 'dark');
+    await page.route('**/packs/demo/look/originals.json', (route) =>
+      route.fulfill({ json: ORIGINALS }),
+    );
+    await page.route('**/packs/demo/look/o-portal.json', (route) =>
+      route.fulfill({ json: ORIGINAL_PAGE }),
+    );
+    await page.route('**/packs/demo/look/s-load.css', (route) =>
+      route.fulfill({ body: ORIGINAL_SHEET, contentType: 'text/css' }),
+    );
+    await page.route('**/packs/demo/look/p-bg.png', (route) =>
+      route.fulfill({ body: PAPER, contentType: 'image/png' }),
+    );
+    await page.goto('./');
+    await openPage(page, 'Basics', 'Isle portal');
+
+    // The original page, by default where the pack keeps it.
+    const button = page.getByTestId('guides-look');
+    await expect(button).toHaveAttribute('data-look', 'original');
+    const frame = page.getByTestId('original-page');
+    await expect(frame).toHaveAttribute('data-state', 'shown');
+    await expect(frame).toHaveAttribute('sandbox', 'allow-same-origin');
+    const inside = page.frameLocator('[data-testid="original-page"]');
+    await expect(inside.locator('.rare')).toHaveText('Bring a lantern.');
+    // The wiki's sheet, its picture from the pack; the page's own style without its address.
+    await expect(inside.locator('.rare')).toHaveCSS('color', 'rgb(58, 123, 213)');
+    await expect(inside.locator('.panel')).toHaveCSS('background-color', 'rgb(220, 230, 200)');
+    await expect(inside.locator('.panel')).toHaveCSS('background-image', /look\/p-bg\.png/u);
+    await expect(inside.locator('.box')).toHaveCSS('color', 'rgb(1, 2, 3)');
+    await expect(inside.locator('.box')).toHaveCSS('background-image', 'none');
+    // The pack's picture in place of the site's.
+    await expect(inside.locator('img')).toHaveAttribute('src', /pictures\/wiki-waystone\.png/u);
+    // Nothing of the site that runs or loads, and no handler.
+    await expect(inside.locator('script, iframe, link')).toHaveCount(0);
+    await expect(inside.locator('[onclick]')).toHaveCount(0);
+    await inside.locator('.box').click();
+    expect(await page.title()).not.toBe('ran');
+    // The frame is as tall as the page in it: nothing scrolls inside it.
+    expect(
+      await frame.evaluate(
+        (el) =>
+          (el as HTMLIFrameElement).contentDocument!.documentElement.scrollHeight <=
+          el.getBoundingClientRect().height + 1,
+      ),
+    ).toBe(true);
+    // The menu: the three looks, the original page checked.
+    await button.click();
+    const menu = page.getByRole('menu', { name: 'Look and layout of the pages' });
+    await expect(menu.locator('[data-testid^="guides-look-"]')).toHaveText([
+      /^Atlas look/u,
+      /^Wiki’s look/u,
+      /^Original page/u,
+    ]);
+    await expect(menu.getByRole('menuitemradio', { name: /^Original page/u })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+
+    // A link the importer marked opens the app's page.
+    await inside.getByText('The waystones').click();
+    await expect(page.getByTestId('guides-page').locator('h1')).toHaveText('Waystones');
+    // A page the pack keeps no original of: in the wiki's look.
+    await expect(page.getByTestId('original-page')).toHaveCount(0);
+    await expect(area(page)).toHaveClass(/guide-look/u);
+
+    // The wiki's look and Atlas's, by choice.
+    await openPage(page, 'Basics', 'Isle portal');
+    await choose(page, 'wiki');
+    await expect(page.getByTestId('original-page')).toHaveCount(0);
+    await choose(page, 'atlas');
+    await expect(area(page)).not.toHaveClass(/guide-look/u);
+    await page.getByTestId('guides-look').click();
+    await page.getByTestId('guides-look-original').click();
+    await expect(page.getByTestId('original-page')).toHaveAttribute('data-state', 'shown');
+
+    // Nothing was asked of any site.
+    expect(asked).toEqual([]);
+    expect(errors.filter((error) => !error.includes('Failed to load resource'))).toEqual([]);
+  });
 });

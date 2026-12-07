@@ -422,7 +422,7 @@ A page of a video guide names its video in `guides.json` (`video`); one video is
 
 ## The wiki's own look
 
-A pack read from a wiki whose site rules file keeps the wiki's look (`look.keep`, see the guide to site rules files) may hold `look.json`: as close a recreation of how the wiki shows its pages as the app can show, for the person's own use. Guides shows it when the person chooses **Wiki's look** in the head of Guides (beside **Page width**; the default is the rules file's `look.shown`, else the wiki's look), and the app's own look with **Atlas look**. The file is version 1:
+A pack read from a wiki whose site rules file keeps the wiki's look (`look.keep`, see the guide to site rules files) may hold `look.json`: as close a recreation of how the wiki shows its pages as the app can show, for the person's own use. Guides shows it when the person chooses **Wiki's look** in the head of Guides (beside **Page width**; the default is the rules file's `look.shown`, else **Original page**), and the app's own look with **Atlas look**. The file is version 1:
 
 ```json
 {
@@ -470,6 +470,7 @@ A pack read from a wiki whose site rules file keeps the wiki's look (`look.keep`
 - A look holds values only: colours as `#` and six or eight hex digits, sizes in pixels within bounds, font names, border types, and pictures by an id of `files`. It never holds a style sheet, a selector or an address of a page; the app sets the values on Guides alone, through the page's own properties, and keeps text readable against its background (4.5 to 1), in a dark theme and a light one alike.
 - `files` are the pictures (`look/<id>.png`, always PNG: any other picture is drawn again as one, an SVG drawing without anything in it run) and fonts (`.woff2`, `.woff`, `.ttf`, `.otf`, with the family, weight, style and characters, `range`, they are for) the look uses, at most 80, 16 of them fonts, each at most 2 MB and all at most 24 MB. `remote` is where the app fetches a file that is not here yet, as it fetches pages: only from the wiki's own host and the hosts its importer names for its files, never for a page read as the person browsed it. A file not here is left out of the look, which shows without it.
 - The pack's manifest says it keeps a look (`"look": true`), so an app asks for `look.json` only then; a file without the look has no such field. An app that does not know the look ignores both. A look of a later version is not shown.
+- `look/originals.json` (optional, version 1) lists the original pages, for **Original page**: `pages`, by guide id, the file of each page's original (`look/o-<id>.json`: `version`, the page's `url`, its `html` cut to its article and the elements around it, and the `sheets` it names in its order, by `address` or as `text`); `sheets`, the style sheets kept for the game (`look/s-<id>.css`, with the `address` they came from); and `files`, the pictures and fonts those sheets show (`look/p-<id>.png`, `look/f-<id>.woff2` and so on, with their `remote`, fetched as the look's own files). The app made each page harmless when it kept it, and reads it as data from a site again when it shows it: in a closed frame without scripts, whose only loads are these files. Each page or sheet is at most 32 MB; the list names at most 30,000 files. A reader keeps only the files the list names.
 
 ## What is never in a pack file
 

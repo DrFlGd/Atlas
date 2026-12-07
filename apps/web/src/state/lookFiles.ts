@@ -50,7 +50,7 @@ export const lookHostOf = (url: string): string | null => {
  * host or one of `fileHosts`, not here yet and not tried in this go.
  */
 export function lookFilesToFetch(
-  look: WikiLook,
+  look: Pick<WikiLook, 'files'>,
   pageUrl: string,
   fileHosts: readonly string[],
   here: LookHere,
@@ -75,19 +75,22 @@ export const lookFileMost = (file: LookFile): number =>
 
 /**
  * Fetches the files of `look` that are not here, one after the other,
- * with `fetchOne` (which asks as the app does): never more than
- * {@link MAX_LOOK_BYTES} kept in all. Notes each file asked for in
- * `tried`. How many it kept.
+ * with `fetchOne` (which asks as the app does): never more than `budget`
+ * bytes kept in all ({@link MAX_LOOK_BYTES} for a look; more for the
+ * files of the sheets of a wiki's original pages, which are listed with
+ * the look's, see `originalPages.ts` in `@atlas/schema`). Notes each file
+ * asked for in `tried`. How many it kept.
  */
 export async function fetchLookFiles(
-  look: WikiLook,
+  look: Pick<WikiLook, 'files'>,
   pageUrl: string,
   fileHosts: readonly string[],
   here: LookHere,
   tried: Set<string>,
   fetchOne: (file: LookFile & { remote: string }, most: number) => Promise<LookFetchOutcome>,
+  budget = MAX_LOOK_BYTES,
 ): Promise<number> {
-  let room = MAX_LOOK_BYTES - here.bytes;
+  let room = budget - here.bytes;
   let kept = 0;
   for (const file of lookFilesToFetch(look, pageUrl, fileHosts, here, tried)) {
     const most = Math.min(lookFileMost(file), room);

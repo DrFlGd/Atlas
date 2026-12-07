@@ -3,6 +3,7 @@ import {
   DEFAULT_WAIT_SECONDS,
   HOME_PAGE_KIND,
   MAP_KIND,
+  MAX_ORIGINAL_PAGE_CHARS,
   MAX_PAGE_DATA_CHARS,
   asImporter,
   catalogueAt,
@@ -59,6 +60,7 @@ import {
   type ListedPage,
   type ListingContext,
   NO_LICENCE_RECORDED,
+  type OriginalPage,
   type PageObservations,
   type PageStyles,
   type PictureSize,
@@ -80,6 +82,7 @@ import {
 } from '@atlas/importer-api';
 import {
   COLLECTION_NAMES,
+  MAX_ORIGINAL_BYTES,
   WIKI_LOOK_FILE,
   type WikiLook,
   MANIFEST_FILE,
@@ -155,7 +158,9 @@ import {
   sheetFromAnswer,
   type SheetAnswer,
 } from './pageStyles';
-import { fetchLookFiles } from './lookFiles';
+import { fetchLookFiles, type LookFetchOutcome } from './lookFiles';
+import { keepOriginals } from '../originalView/keepOriginals';
+import { refreshOriginals, useOriginals } from './originals';
 import { refreshLookHere, useLookHere } from './lookShown';
 import {
   choiceGame,
@@ -1613,36 +1618,133 @@ function queueLookFiles(
     const tried = lookTried.byGame.get(packId) ?? new Set<string>();
     lookTried.byGame.set(packId, tried);
     const info = siteInfoOf(next.importer, next.pageUrl);
-    const limits = limitsOf(next.importer, next.pageUrl);
-    const pauseMs = info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
     const kept = await fetchLookFiles(
       next.look,
       next.pageUrl,
       info.fileHosts ?? [],
       here,
       tried,
-      async (file, most) => {
-        try {
-          const asked = await askAsApp(
-            shell,
-            file.remote,
-            id,
-            limits,
-            { ask: (at) => shell.tiles.fetchLookFile(packId, at, file.file, most), pauseMs },
-            undefined,
-            { importerId: next.importer.id },
-          );
-          if (asked.kind === 'cancelled' || asked.kind === 'refused') return { kind: 'stop' };
-          if (asked.kind !== 'answer') return { kind: 'not' };
-          const answer = asked.answer;
-          return answer.kept !== null ? { kind: 'kept', bytes: answer.kept } : { kind: 'not' };
-        } catch {
-          return { kind: 'not' };
-        }
-      },
+      lookFetcher(shell, next.importer, next.pageUrl, packId, id),
     );
     // Guides shows the files kept now, where it shows the game.
     if (kept > 0 && useLookHere.getState().packId === packId) await refreshLookHere(packId);
+  });
+}
+
+/**
+ * How one file of a wiki's look (or of the sheets of its original pages)
+ * is fetched in session `id`, as the app fetches pages ({@link askAsApp}),
+ * and kept in game `packId`.
+ */
+function lookFetcher(
+  shell: NonNullable<typeof desktop>,
+  importer: AtlasImporter,
+  pageUrl: string,
+  packId: string,
+  id: number,
+): (file: { remote: string; file: string }, most: number) => Promise<LookFetchOutcome> {
+  const info = siteInfoOf(importer, pageUrl);
+  const limits = limitsOf(importer, pageUrl);
+  const pauseMs = info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
+  return async (file, most) => {
+    try {
+      const asked = await askAsApp(
+        shell,
+        file.remote,
+        id,
+        limits,
+        { ask: (at) => shell.tiles.fetchLookFile(packId, at, file.file, most), pauseMs },
+        undefined,
+        { importerId: importer.id },
+      );
+      if (asked.kind === 'cancelled' || asked.kind === 'refused') return { kind: 'stop' };
+      if (asked.kind !== 'answer') return { kind: 'not' };
+      const answer = asked.answer;
+      return answer.kept !== null ? { kind: 'kept', bytes: answer.kept } : { kind: 'not' };
+    } catch {
+      return { kind: 'not' };
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// A wiki's original pages (see `originalView/keepOriginals.ts`)
+
+/** The most characters of original pages one convert call holds until they are kept. */
+const MAX_ORIGINALS_HELD_CHARS = 64 * 1024 * 1024;
+
+/** Whether this app keeps original pages: a build that downloads, in the desktop app. */
+const keepsOriginals = () => __ATLAS_DOWNLOADS__ && desktop !== null;
+
+/** By game: the original pages waiting to be kept, and how their sheets' files are fetched. */
+const originalsWaiting = new Map<
+  string,
+  { pages: Map<string, OriginalPage>; importer: AtlasImporter; pageUrl: string; fetches: boolean }
+>();
+
+/**
+ * Once a game whose pack keeps a wiki's look is saved: keeps the original
+ * pages its importer handed over (see `keepOriginals.ts`), after the style
+ * work before it, then fetches the pictures and fonts their sheets show
+ * that are not here yet, as {@link queueLookFiles} fetches the look's own:
+ * never for pages read as the person browsed (`fetches` false), and only
+ * where the app fetches style sheets itself.
+ */
+function queueOriginals(
+  shell: NonNullable<typeof desktop>,
+  importer: AtlasImporter,
+  pageUrl: string,
+  packId: string,
+  pages: readonly OriginalPage[],
+  fetches: boolean,
+): void {
+  if (pages.length === 0) return;
+  const waiting = originalsWaiting.get(packId);
+  const held = waiting?.pages ?? new Map<string, OriginalPage>();
+  for (const one of pages) held.set(one.guideId, one);
+  originalsWaiting.set(packId, { pages: held, importer, pageUrl, fetches });
+  if (waiting) return;
+  const id = session;
+  queueStyles(async () => {
+    const next = originalsWaiting.get(packId);
+    originalsWaiting.delete(packId);
+    const entry = useAtlas.getState().catalog.find((one) => one.id === packId);
+    if (!next || !entry) return;
+    const packUrl = new URL(entry.url, document.baseURI).href;
+    const index = await keepOriginals(
+      {
+        packUrl,
+        keepText: (file, text) => shell.tiles.keepLookText(packId, file, text),
+        keptSheets: () => shell.library.styleTexts(packId),
+      },
+      [...next.pages.values()],
+    ).catch(() => null);
+    if (!index) return;
+    const shown = () => useOriginals.getState().packId === packId;
+    if (shown()) await refreshOriginals(packId, packUrl);
+    if (!next.fetches || !fetchesSheets() || !live(id)) return;
+    const here = await shell.library.look(packId).catch(() => null);
+    if (!here) return;
+    if (lookTried.session !== id) lookTried = { session: id, byGame: new Map() };
+    const tried = lookTried.byGame.get(packId) ?? new Set<string>();
+    lookTried.byGame.set(packId, tried);
+    const files = index.files.map((file) => ({
+      id: file.file.slice('look/'.length).replace(/\.[a-z0-9]+$/u, ''),
+      type: file.file.endsWith('.png') ? ('picture' as const) : ('font' as const),
+      file: file.file,
+      remote: file.remote,
+    }));
+    const kept = await fetchLookFiles(
+      { files },
+      next.pageUrl,
+      siteInfoOf(next.importer, next.pageUrl).fileHosts ?? [],
+      here,
+      tried,
+      lookFetcher(shell, next.importer, next.pageUrl, packId, id),
+      MAX_ORIGINAL_BYTES,
+    );
+    // Guides shows the files kept now, where it shows the game.
+    if (kept > 0 && shown()) await refreshOriginals(packId, packUrl);
   });
 }
 
@@ -3124,8 +3226,27 @@ async function convertPage(
   const readAt = new Map<string, number>();
   // A listed game that could not be opened: the read stops even if the importer went on without it.
   let unopened = false;
+  // The pages the importer handed over as the site showed them, by guide: of the last convert only.
+  let originals = new Map<string, OriginalPage>();
+  let originalChars = 0;
+  const keepOriginal = (given: OriginalPage) => {
+    // An importer's value, whatever it is: read field by field.
+    const fields: unknown = given;
+    const { guideId, url, html } = (
+      typeof fields === 'object' && fields !== null ? fields : {}
+    ) as Partial<OriginalPage>;
+    if (typeof guideId !== 'string' || guideId.length === 0 || guideId.length > 200) return;
+    if (typeof url !== 'string' || !/^https?:\/\//iu.test(url) || url.length > 2048) return;
+    if (typeof html !== 'string' || html.length > MAX_ORIGINAL_PAGE_CHARS) return;
+    const before = originals.get(guideId);
+    const chars = originalChars - (before?.html.length ?? 0) + html.length;
+    if (chars > MAX_ORIGINALS_HELD_CHARS) return;
+    originals.set(guideId, { guideId, url, html });
+    originalChars = chars;
+  };
   const noting = (given: ImportContext): ImportContext => ({
     ...given,
+    ...(keepsOriginals() ? { keepOriginal } : {}),
     existingPack: (packId) => {
       readAt.set(packId, packSaves(packId));
       return given.existingPack(packId).catch((error: unknown) => {
@@ -3149,6 +3270,8 @@ async function convertPage(
   });
   let context = noting(contextWith(site?.licence));
   const convert = async () => {
+    originals = new Map();
+    originalChars = 0;
     try {
       const checked = checkOutcome(await importer.convert(data, context), page.url);
       return unopened ? { ok: false as const, message: PACK_NOT_OPENED } : checked;
@@ -3315,6 +3438,13 @@ async function convertPage(
     // The pictures and fonts of the wiki's own look; never for pages read as the person browsed.
     if (desktop && outcome.pack.look && (page.way ?? site?.way) !== 'browse') {
       queueLookFiles(desktop, importer, page.url, outcome.packId, outcome.pack.look);
+    }
+    // The pages as the site showed them, for the view "Original page": kept with the look only.
+    if (desktop && outcome.pack.look && originals.size > 0) {
+      const guides = new Set(outcome.pack.guides.map((guide) => guide.id));
+      const pages = [...originals.values()].filter((one) => guides.has(one.guideId));
+      const fetches = (page.way ?? site?.way) !== 'browse';
+      queueOriginals(desktop, importer, page.url, outcome.packId, pages, fetches);
     }
     // A new game with the title of one here: offered once to show them under one title.
     if (__ATLAS_DOWNLOADS__ && !existing) void offerSameTitle(outcome.packId);

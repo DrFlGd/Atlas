@@ -308,6 +308,19 @@ export interface ImportContext {
    */
   keepsWikiLook?: boolean;
   /**
+   * Optional: where the app keeps a wiki's original pages, for its view
+   * "Original page" (see `originalPages.ts` in `@atlas/schema`): an
+   * importer that keeps a site's own look (`look.keep`, on unless the
+   * site's rules file turns it off) hands it each page it writes, by the
+   * guide the page became ({@link OriginalPage}). The app keeps it with the
+   * wiki's look, for the person's own use, makes it harmless (it keeps no
+   * script, frame, form, event or loaded address of it), and shows it with
+   * the sheets it kept for the game, in a closed frame where nothing runs.
+   * Must not throw; what it is handed past its limits is left out. An app
+   * without it keeps no original pages.
+   */
+  keepOriginal?: (page: OriginalPage) => void;
+  /**
    * Optional: true when the app keeps the manifest's `siteWidth`, the width
    * of the site's own pages in CSS pixels (measured on the pages laid out
    * with the site's style sheets, see `layoutNotes.ts`, or as the site's
@@ -1534,6 +1547,36 @@ export interface ImportSuccess {
   pack: PackData;
   summary: ImportSummary;
 }
+
+/**
+ * A page as the site showed it, for the app's view "Original page" (see
+ * {@link ImportContext.keepOriginal}): a whole HTML document, cut to what
+ * the guide shows. It holds the page's `<html>` and `<body>` (their
+ * classes say a site's theme), its style sheets in their order (`<link
+ * rel="stylesheet">` by address, and its `<style>` blocks), and of its body
+ * only the article (or the chapter the guide is) and the elements around
+ * it, without the site's header, menus, footer, advertising and what the
+ * rules file leaves out. Every address in it is whole (not relative to the
+ * page). An importer may mark:
+ *
+ * - on a link (`<a>`), where the app opens it: `data-link-target`, the
+ *   target the guide's Markdown gives the same link (a guide's or another
+ *   in-app id, or a web address), and `data-link-section`, the section it
+ *   names there;
+ * - on a picture (`<img>`), `data-picture`, the id of the pack's picture
+ *   it is (see `Picture` in `@atlas/schema`): the app shows that picture's
+ *   file, since it shows nothing from the site.
+ */
+export interface OriginalPage {
+  /** The guide the page (or one chapter of it) became. */
+  guideId: string;
+  /** The page's address. */
+  url: string;
+  html: string;
+}
+
+/** One original page's HTML at most, in characters: the app leaves out a larger one. */
+export const MAX_ORIGINAL_PAGE_CHARS = 8 * 1024 * 1024;
 
 /** A picture file a page showed, with its bytes (see {@link ImportSuccess.pictureFiles}). */
 export interface PictureFile {
