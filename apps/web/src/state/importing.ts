@@ -27,7 +27,10 @@ import {
   pageMeasureStep,
   pageTilesFit,
   refusalFor,
-  refusalOf,
+  statusReason,
+  type AnswerDecision,
+  type AnswerFacts,
+  type AnswerRuleLayers,
   rulesFromAnswer,
   sameSite,
   siteInfoOf,
@@ -92,6 +95,8 @@ import {
 } from '../desktop';
 import { downloadsOffered } from '../features';
 import { AnchoredPages } from './anchoredPages';
+import { askFollowingRules } from './answerLoop';
+import { loadAnswerRules, settingsLayers, useAnswerRules } from './answerRules';
 import { clearThisTime, followFor, loadAddingDefaults, usedAdding } from './addingDefaults';
 import { loadGame, notify } from './actions';
 import {
@@ -235,6 +240,8 @@ export type ImportPhase =
       note: string | null;
       /** The data has been read and the map picture is being measured from the page. */
       measuring?: boolean;
+      /** Read by itself: the site answered with an error, and this app waits to ask again; `note` says why. */
+      asking?: boolean;
     }
   | {
       kind: 'converting';
@@ -611,7 +618,23 @@ async function readPage(
   // A site read only as the person browses it: nothing is opened or fetched by itself.
   if (way === 'browse') return { state: 'failed', message: BROWSE_ONLY };
   const fetcher = fetcherFor(importer, reading, url, way);
-  if (fetcher) return fetchPage(shell, url, fetcher, importer, id, reading, pace);
+  if (fetcher) {
+    // While it waits to ask the site again after an error, the page says so.
+    const startedAt = Date.now();
+    const asking = (note: string | null) => {
+      if (note !== null) {
+        onWaiting({
+          startedAt,
+          now: Date.now(),
+          waitSeconds: 0,
+          loading: false,
+          note,
+          asking: true,
+        });
+      }
+    };
+    return fetchPage(shell, url, fetcher, importer, id, reading, pace, asking);
+  }
   const { pageReader, waitSeconds } = readerFor(importer, reading, url);
   return (window?.pages ?? pageWindows).read(
     window?.bridge ?? shell.importWindow,
@@ -691,6 +714,12 @@ interface FetchPace {
 }
 let lastFetchAt = 0;
 let rateStopped: { session: number; message: string } | null = null;
+/**
+ * Until when the session pauses on a site, by origin: after an answer
+ * whose rule pauses the session (429 and 503 by default), every address
+ * of the site waits until then.
+ */
+const siteHeld = new Map<string, number>();
 const crawlTurns = new Map<string, Promise<void>>();
 
 /** The robots.txt rules of each site, read once in a go (`session`), or in a session held. */
@@ -730,6 +759,7 @@ function limitsOf(importer: AtlasImporter, address: string): SiteLimits {
     pauseMs: info.pauseMs ?? (info.pause === undefined ? 1000 : info.pause * 1000),
     ...(info.keepOff ? { keepOff: info.keepOff } : {}),
     ...(info.permission ? { permission: info.permission } : {}),
+    ...(info.answers ? { answers: info.answers } : {}),
   };
   try {
     limitsByOrigin.set(new URL(address).origin, limits);
@@ -740,9 +770,26 @@ function limitsOf(importer: AtlasImporter, address: string): SiteLimits {
 }
 
 /**
- * Asks for one address as the app, after the pause between pages and at
- * least the pause after the last request; null when another go or a cancel
- * took over meanwhile.
+ * Waits `ms`, a short while at a time, while session `id` goes on: false
+ * when another go or a cancel took over, or Stop was pressed, meanwhile.
+ */
+async function waitInSession(ms: number, id: number): Promise<boolean> {
+  const until = Date.now() + ms;
+  for (;;) {
+    if (id !== session || rateStopped?.session === id) return false;
+    if (currentRun?.state.stopRequested) return false;
+    const left = until - Date.now();
+    if (left <= 0) return true;
+    await sleep(Math.min(left, 500));
+  }
+}
+
+/**
+ * Asks for one address as the app, after the pause between pages, at
+ * least the pause after the last request, and while its site's session
+ * pauses (see {@link askWithRules}) until that pause is over; null when
+ * another go or a cancel took over meanwhile, or Stop was pressed during a
+ * pause of the site. Throws when there was no answer.
  */
 async function fetchAsApp<T = ShellFetchedPage>(
   shell: NonNullable<typeof desktop>,
@@ -754,51 +801,166 @@ async function fetchAsApp<T = ShellFetchedPage>(
   pauseMs = 0,
   pace?: FetchPace,
 ): Promise<T | null> {
+  const origin = originOf(address);
   const wait = Math.max(0, (pace?.lastFetchAt ?? lastFetchAt) + pauseMs - Date.now());
   if (wait > 0) await sleep(wait);
+  // The site's session pauses: every page of it waits until the pause is over.
+  for (let held = siteHeldFor(origin); held > 0; held = siteHeldFor(origin)) {
+    if (!(await waitInSession(held, id))) return null;
+  }
   if (id !== session || rateStopped?.session === id) return null;
   try {
-    const answer = await ask(address);
-    if (
-      id === session &&
-      typeof answer === 'object' &&
-      answer !== null &&
-      'status' in answer &&
-      typeof answer.status === 'number'
-    ) {
-      const retryAfter =
-        'retryAfter' in answer && typeof answer.retryAfter === 'string' ? answer.retryAfter : null;
-      const message = refusalOf(answer.status, retryAfter);
-      if (message) {
-        rateStopped = { session: id, message };
-        currentRun?.stop();
-      }
-    }
-    return answer;
+    return await ask(address);
   } finally {
     lastFetchAt = Date.now();
     if (pace) pace.lastFetchAt = lastFetchAt;
   }
 }
 
+const originOf = (address: string): string => {
+  try {
+    return new URL(address).origin;
+  } catch {
+    return address;
+  }
+};
+
+/** How long the session of the site of `origin` still pauses, in milliseconds. */
+const siteHeldFor = (origin: string): number => (siteHeld.get(origin) ?? 0) - Date.now();
+
+/** What the person sees and the log keeps of the answers of one address (see {@link askWithRules}). */
+interface AnswerWatch {
+  /** The importer whose page it is, for the log. */
+  importerId?: string | null;
+  /** Shown on the page while it waits to ask again; null when it asks again. */
+  note?: (text: string | null) => void;
+  /** The answer is a page: one that asks to confirm the reader is a person stops the session. */
+  page?: boolean;
+}
+
+/** How asking for one address, with the rules of its answers, ended. */
+type RuledAsk<T> =
+  /** An answer to use: a success, or an error code its rule skips (`skipped` says so, in words). */
+  | { kind: 'answer'; answer: T; skipped: string | null }
+  /** No answer, after the tries its rule allows, or Stop was pressed while it waited. */
+  | { kind: 'failed'; message: string }
+  /** Its rule stopped the session. */
+  | { kind: 'refused'; refusal: string }
+  | { kind: 'cancelled' };
+
+/** The rules the answers of a site's addresses follow: its rules file's, then Settings'. */
+const answerLayers = (limits: SiteLimits): AnswerRuleLayers => ({
+  site: limits.answers,
+  ...settingsLayers(),
+});
+
+/**
+ * Asks for one address as the app, and follows the rule of its answer
+ * ({@link askFollowingRules}): every answer that is an error code, no
+ * answer or a check page goes to the activity log with its code and
+ * reason, its address, `Retry-After`, whether it was a check page, why
+ * there was no answer and the rule that decided. A rule that pauses makes
+ * every address of the site wait as long ({@link siteHeld}); one that
+ * stops ends the session.
+ */
+async function askWithRules<T>(
+  address: string,
+  id: number,
+  once: () => Promise<T | null>,
+  layers: AnswerRuleLayers,
+  watch: AnswerWatch = {},
+): Promise<RuledAsk<T>> {
+  const origin = originOf(address);
+  const end = await askFollowingRules<T>({
+    once,
+    layers,
+    page: watch.page === true,
+    wait: (ms) => waitInSession(ms, id),
+    holdSite: (ms) => {
+      siteHeld.set(origin, Math.max(siteHeld.get(origin) ?? 0, Date.now() + ms));
+    },
+    log: (facts, decision) => {
+      reportAnswer(watch.importerId ?? null, address, facts, decision);
+    },
+    ...(watch.note ? { note: watch.note } : {}),
+    current: () => id === session,
+  });
+  switch (end.kind) {
+    case 'answer':
+    case 'failed':
+      return end;
+    case 'stop':
+      if (rateStopped?.session !== id) rateStopped = { session: id, message: end.message };
+      currentRun?.stop();
+      return { kind: 'refused', refusal: end.message };
+    case 'ended':
+      return rateStopped?.session === id
+        ? { kind: 'refused', refusal: rateStopped.message }
+        : id === session && currentRun?.state.stopRequested
+          ? { kind: 'failed', message: STOPPED_WAITING }
+          : { kind: 'cancelled' };
+  }
+}
+
+/** Said of a page whose site this app was waiting for when Stop was pressed. */
+const STOPPED_WAITING = 'You stopped the session while this app waited to ask the site again.';
+
+/** Keeps one answer that was not a success in the activity log, with the rule that decided. */
+function reportAnswer(
+  importerId: string | null,
+  address: string,
+  facts: AnswerFacts,
+  decision: AnswerDecision,
+): void {
+  report({
+    importerId,
+    outcome: 'answer',
+    message: decision.message,
+    answer: {
+      url: address,
+      status: facts.status,
+      reason: facts.status === null ? null : statusReason(facts.status) || null,
+      retryAfter: facts.retryAfter,
+      personCheck: facts.personCheck,
+      networkError: facts.networkError,
+      rule: decision.ruleText,
+      next: decision.next,
+      waitMs: decision.waitMs,
+      attempt: decision.attempt,
+    },
+  });
+}
+
 /**
  * The robots.txt rules of the site of `origin` in go `id`, asked for once
- * in a go; a refusal when the site refused that, null when another go or a
- * cancel took over.
+ * in a go; a refusal when an answer for it stopped the session, null when
+ * another go or a cancel took over. Its answers follow their rules, as
+ * every address's do; one with no answer at all, after its tries, throws.
  */
 async function robotsFor(
   shell: NonNullable<typeof desktop>,
   origin: string,
   id: number,
+  layers: AnswerRuleLayers,
+  /** The importer that asks, for the log. */
+  importerId: string | null = null,
 ): Promise<RobotsRules | { refusal: string } | null> {
   const owner = anchoredPages.keptFor(id);
   const robots = robotsOf.get(origin);
   if (robots?.session === owner) return robots.rules;
   const rules = (async () => {
-    const answer = await fetchAsApp(shell, `${origin}/robots.txt`, id);
-    if (!answer) return null;
-    const refusal = refusalOf(answer.status, answer.retryAfter);
-    if (refusal) return { refusal };
+    const address = `${origin}/robots.txt`;
+    const asked = await askWithRules<ShellFetchedPage>(
+      address,
+      id,
+      () => fetchAsApp(shell, address, id),
+      layers,
+      { importerId },
+    );
+    if (asked.kind === 'cancelled') return null;
+    if (asked.kind === 'refused') return { refusal: asked.refusal };
+    if (asked.kind === 'failed') throw new Error(asked.message);
+    const answer = asked.answer;
     return [401, 403, 407, 451].includes(answer.status)
       ? rulesFromAnswer(null)
       : rulesFromAnswer(answer);
@@ -809,12 +971,15 @@ async function robotsFor(
 
 /** How asking for one address as the app ended (see {@link askAsApp}). */
 type AppAsk<T = ShellFetchedPage> =
-  | { kind: 'answer'; answer: T }
+  /** An answer: a success, or an error code its rule skips (`skipped` says so, in words). */
+  | { kind: 'answer'; answer: T; skipped: string | null }
   | { kind: 'cancelled' }
   /** The site's rules file keeps the app off it: nothing was asked. */
   | { kind: 'kept-off' }
-  /** The site refused robots.txt itself. */
+  /** An answer stopped the session (`refusal` says what the site answered). */
   | { kind: 'refused'; refusal: string }
+  /** No answer after the tries its rule allows, or Stop was pressed while it waited. */
+  | { kind: 'failed'; message: string }
   /** robots.txt does not allow it, and no permission covers it. */
   | { kind: 'robots' };
 
@@ -824,7 +989,8 @@ type AppAsk<T = ShellFetchedPage> =
  * the app off is never asked for (nor its robots.txt); otherwise robots.txt
  * first (once per site in a go), and an address it does not allow is asked
  * for only where the site's permission the file records covers it. Then
- * the address, after the pause.
+ * the address, after the pause, following the rule of its answer
+ * ({@link askWithRules}).
  */
 async function askAsApp<T = ShellFetchedPage>(
   shell: NonNullable<typeof desktop>,
@@ -834,9 +1000,19 @@ async function askAsApp<T = ShellFetchedPage>(
   /** How the address is asked for, and the site's own pause (see {@link fetchAsApp}). */
   how?: { ask: (address: string) => Promise<T>; pauseMs: number },
   pace?: FetchPace,
+  watch?: AnswerWatch,
 ): Promise<AppAsk<T>> {
   if (keptOff(limits, address)) return { kind: 'kept-off' };
-  const robots = await robotsFor(shell, new URL(address).origin, id);
+  // What Settings say of the answers, read once; Settings keeps it current after that.
+  if (!useAnswerRules.getState().loaded) await loadAnswerRules();
+  const layers = answerLayers(limits);
+  const robots = await robotsFor(
+    shell,
+    new URL(address).origin,
+    id,
+    layers,
+    watch?.importerId ?? null,
+  );
   if (!robots)
     return rateStopped?.session === id
       ? { kind: 'refused', refusal: rateStopped.message }
@@ -853,8 +1029,8 @@ async function askAsApp<T = ShellFetchedPage>(
       : fetchAsApp<T>(shell, address, id, undefined, pauseMs, pacing);
   // A positive Crawl-delay applies across all workers of the origin, not just one.
   const origin = new URL(address).origin;
-  let answer: T | null;
-  if ((robots.crawlDelay ?? 0) > 0) {
+  const once = async (): Promise<T | null> => {
+    if ((robots.crawlDelay ?? 0) <= 0) return ask();
     const previous = crawlTurns.get(origin) ?? Promise.resolve();
     let release: () => void = () => undefined;
     const turn = new Promise<void>((resolve) => {
@@ -863,18 +1039,13 @@ async function askAsApp<T = ShellFetchedPage>(
     crawlTurns.set(origin, turn);
     await previous;
     try {
-      answer = await ask();
+      return await ask();
     } finally {
       release();
       if (crawlTurns.get(origin) === turn) crawlTurns.delete(origin);
     }
-  } else {
-    answer = await ask();
-  }
-  if (answer) return { kind: 'answer', answer };
-  return rateStopped?.session === id
-    ? { kind: 'refused', refusal: rateStopped.message }
-    : { kind: 'cancelled' };
+  };
+  return askWithRules(address, id, once, layers, watch);
 }
 
 // ---------------------------------------------------------------------------
@@ -909,19 +1080,24 @@ function wholePictures(
     const limits = limitsOf(importer, pageUrl);
     const pauseMs = sitePauseMs(importer, pageUrl);
     try {
-      const asked = await askAsApp(shell, url, id, limits, {
-        ask: (at) => shell.tiles.fetchPicture(at),
-        pauseMs,
-      });
+      const asked = await askAsApp(
+        shell,
+        url,
+        id,
+        limits,
+        { ask: (at) => shell.tiles.fetchPicture(at), pauseMs },
+        undefined,
+        { importerId: importer.id },
+      );
       if (asked.kind === 'cancelled') return failed('cancelled', 'The session was stopped.');
       if (asked.kind === 'kept-off') return failed('kept-off', keptOffMessage(url));
-      if (asked.kind === 'refused') {
-        return failed('stop', `${asked.refusal} This app stopped and read no more pages.`);
-      }
+      if (asked.kind === 'refused') return failed('stop', asked.refusal);
+      if (asked.kind === 'failed') return failed('failed', asked.message);
       if (asked.kind === 'robots') return failed('stop', robotsStopMessage(url, limits));
       const answer = asked.answer;
-      const refusal = refusalOf(answer.status, answer.retryAfter);
-      if (refusal) return failed('stop', `${refusal} This app stopped and read no more pages.`);
+      if (asked.skipped) {
+        return failed([404, 410].includes(answer.status) ? 'missing' : 'failed', asked.skipped);
+      }
       if (answer.picture === null) {
         return answer.tooLarge
           ? failed('size', 'Its file is larger than this app keeps.')
@@ -996,19 +1172,24 @@ function sceneModels(
     let build: string | null = null;
     try {
       for (const url of addresses) {
-        const asked = await askAsApp(shell, url, id, limits, {
-          ask: (at) => shell.tiles.fetchModel(at, build, field),
-          pauseMs,
-        });
+        const asked = await askAsApp(
+          shell,
+          url,
+          id,
+          limits,
+          { ask: (at) => shell.tiles.fetchModel(at, build, field), pauseMs },
+          undefined,
+          { importerId: importer.id },
+        );
         if (asked.kind === 'cancelled') return failed('cancelled', 'The session was stopped.');
         if (asked.kind === 'kept-off') return failed('kept-off', keptOffMessage(url));
-        if (asked.kind === 'refused') {
-          return failed('stop', `${asked.refusal} This app stopped and read no more pages.`);
-        }
+        if (asked.kind === 'refused') return failed('stop', asked.refusal);
+        if (asked.kind === 'failed') return failed('failed', asked.message);
         if (asked.kind === 'robots') return failed('stop', robotsStopMessage(url, limits));
         const answer = asked.answer;
-        const refusal = refusalOf(answer.status, answer.retryAfter);
-        if (refusal) return failed('stop', `${refusal} This app stopped and read no more pages.`);
+        if (asked.skipped) {
+          return failed([404, 410].includes(answer.status) ? 'missing' : 'failed', asked.skipped);
+        }
         if (answer.build === null) {
           if (answer.tooLarge) return failed('size', 'Its model is larger than this app keeps.');
           return answer.noField
@@ -1124,10 +1305,13 @@ export function keptSceneModels(
 /**
  * Fetches the addresses an importer names for `url`, as the app, one at a
  * time ({@link askAsApp}): robots.txt first (once per site in a go), then
- * each address after the pause. An answer that refuses stops here, and so
- * does an address robots.txt does not allow that no permission covers. A
- * page whose address, or an address it needs, the site's rules file keeps
- * the app off is not read, and the go goes on.
+ * each address after the pause. Each answer follows its rule (see
+ * `answers.ts`): an answer whose rule stops the session stops here, and
+ * so does an address robots.txt does not allow that no permission covers.
+ * A page that is skipped is not read (401, 403, 407 and 451 here, saying
+ * what the site answered; any other code is handed to the importer, which
+ * says it), and the go goes on. So is a page whose address, or an address
+ * it needs, the site's rules file keeps the app off.
  */
 async function fetchPage(
   shell: NonNullable<typeof desktop>,
@@ -1137,6 +1321,8 @@ async function fetchPage(
   id: number,
   reading: Reading,
   pace?: FetchPace,
+  /** Called with what the site answered while this app waits to ask it again. */
+  note?: (text: string | null) => void,
 ): Promise<PageRead> {
   if (keptOff(limitsOf(importer, url), url)) {
     return { state: 'failed', message: keptOffMessage(url) };
@@ -1157,29 +1343,20 @@ async function fetchPage(
         continue;
       }
       const limits = limitsOf(importer, address);
-      const asked = await askAsApp(shell, address, id, limits, undefined, pace);
+      const asked = await askAsApp(shell, address, id, limits, undefined, pace, {
+        importerId: importer.id,
+        page: true,
+        ...(note ? { note } : {}),
+      });
       if (asked.kind === 'cancelled') return { state: 'cancelled' };
       if (asked.kind === 'kept-off') return { state: 'failed', message: keptOffMessage(address) };
-      if (asked.kind === 'refused') {
-        return stop(`${asked.refusal} This app stopped and read no more pages.`);
-      }
+      if (asked.kind === 'refused') return stop(asked.refusal);
+      if (asked.kind === 'failed') return { state: 'failed', message: asked.message };
       if (asked.kind === 'robots')
         return { state: 'failed', message: robotsStopMessage(address, limits) };
       const answer = asked.answer;
-      const refusal = refusalOf(answer.status, answer.retryAfter);
-      if (refusal) return stop(`${refusal} This app stopped and read no more pages.`);
-      if ([401, 403, 407, 451].includes(answer.status)) {
-        // A check page can use an ordinary refusal status. Let the reader recognise it.
-        if (
-          !/<title[^>]*>\s*(?:just a moment|attention required|verify you are human|are you a robot|ddos-guard)|\bid=["'](?:challenge-form|challenge-running|cf-wrapper)["']/iu.test(
-            answer.text,
-          )
-        ) {
-          return {
-            state: 'failed',
-            message: `The site refused to serve this page (${answer.status}).`,
-          };
-        }
+      if (asked.skipped && [401, 403, 407, 451].includes(answer.status)) {
+        return { state: 'failed', message: asked.skipped };
       }
       const { retryAfter: _, ...page } = answer;
       fetched.push(page);
@@ -1333,14 +1510,18 @@ function queueLookFiles(
       tried,
       async (file, most) => {
         try {
-          const asked = await askAsApp(shell, file.remote, id, limits, {
-            ask: (at) => shell.tiles.fetchLookFile(packId, at, file.file, most),
-            pauseMs,
-          });
+          const asked = await askAsApp(
+            shell,
+            file.remote,
+            id,
+            limits,
+            { ask: (at) => shell.tiles.fetchLookFile(packId, at, file.file, most), pauseMs },
+            undefined,
+            { importerId: next.importer.id },
+          );
           if (asked.kind === 'cancelled' || asked.kind === 'refused') return { kind: 'stop' };
           if (asked.kind !== 'answer') return { kind: 'not' };
           const answer = asked.answer;
-          if (refusalOf(answer.status, answer.retryAfter)) return { kind: 'stop' };
           return answer.kept !== null ? { kind: 'kept', bytes: answer.kept } : { kind: 'not' };
         } catch {
           return { kind: 'not' };
@@ -1449,9 +1630,9 @@ async function fetchSheet(
     if (asked.kind === 'cancelled') return { kind: 'cancelled' };
     if (asked.kind === 'kept-off') return { kind: 'not', reason: 'kept-off' };
     if (asked.kind === 'refused') return { kind: 'not', reason: 'refused', stop: true };
+    if (asked.kind === 'failed') return { kind: 'not', reason: 'failed' };
     if (asked.kind === 'robots') return { kind: 'not', reason: 'robots' };
-    const answer = asked.answer;
-    return sheetFromAnswer({ ...answer, refusal: refusalOf(answer.status, answer.retryAfter) });
+    return sheetFromAnswer({ ...asked.answer, refusal: null });
   } catch {
     return { kind: 'not', reason: 'failed' };
   }

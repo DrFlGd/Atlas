@@ -397,6 +397,34 @@
                           "type": "string"
                         }
                       },
+                      "answers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^(?:[45]\\d\\d|4xx|5xx|network)$"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "do": {
+                              "type": "string",
+                              "enum": ["skip", "retry", "pause", "stop"]
+                            },
+                            "tries": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "waitMs": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1800000
+                            }
+                          },
+                          "required": ["do"],
+                          "additionalProperties": false
+                        }
+                      },
                       "permission": {
                         "type": "object",
                         "properties": {
@@ -892,6 +920,34 @@
                         "type": "array",
                         "items": {
                           "type": "string"
+                        }
+                      },
+                      "answers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^(?:[45]\\d\\d|4xx|5xx|network)$"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "do": {
+                              "type": "string",
+                              "enum": ["skip", "retry", "pause", "stop"]
+                            },
+                            "tries": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "waitMs": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1800000
+                            }
+                          },
+                          "required": ["do"],
+                          "additionalProperties": false
                         }
                       },
                       "permission": {
@@ -1537,6 +1593,34 @@
                         "type": "array",
                         "items": {
                           "type": "string"
+                        }
+                      },
+                      "answers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^(?:[45]\\d\\d|4xx|5xx|network)$"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "do": {
+                              "type": "string",
+                              "enum": ["skip", "retry", "pause", "stop"]
+                            },
+                            "tries": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "waitMs": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1800000
+                            }
+                          },
+                          "required": ["do"],
+                          "additionalProperties": false
                         }
                       },
                       "permission": {
@@ -2205,6 +2289,34 @@
                         "type": "array",
                         "items": {
                           "type": "string"
+                        }
+                      },
+                      "answers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^(?:[45]\\d\\d|4xx|5xx|network)$"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "do": {
+                              "type": "string",
+                              "enum": ["skip", "retry", "pause", "stop"]
+                            },
+                            "tries": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "waitMs": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1800000
+                            }
+                          },
+                          "required": ["do"],
+                          "additionalProperties": false
                         }
                       },
                       "permission": {
@@ -3117,6 +3229,34 @@
                           "type": "string"
                         }
                       },
+                      "answers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^(?:[45]\\d\\d|4xx|5xx|network)$"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "do": {
+                              "type": "string",
+                              "enum": ["skip", "retry", "pause", "stop"]
+                            },
+                            "tries": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "waitMs": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1800000
+                            }
+                          },
+                          "required": ["do"],
+                          "additionalProperties": false
+                        }
+                      },
                       "permission": {
                         "type": "object",
                         "properties": {
@@ -3464,6 +3604,34 @@
                         "type": "array",
                         "items": {
                           "type": "string"
+                        }
+                      },
+                      "answers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^(?:[45]\\d\\d|4xx|5xx|network)$"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "do": {
+                              "type": "string",
+                              "enum": ["skip", "retry", "pause", "stop"]
+                            },
+                            "tries": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10
+                            },
+                            "waitMs": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 1800000
+                            }
+                          },
+                          "required": ["do"],
+                          "additionalProperties": false
                         }
                       },
                       "permission": {
@@ -4238,6 +4406,34 @@
                   "type": "array",
                   "items": {
                     "type": "string"
+                  }
+                },
+                "answers": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^(?:[45]\\d\\d|4xx|5xx|network)$"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "do": {
+                        "type": "string",
+                        "enum": ["skip", "retry", "pause", "stop"]
+                      },
+                      "tries": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10
+                      },
+                      "waitMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1800000
+                      }
+                    },
+                    "required": ["do"],
+                    "additionalProperties": false
                   }
                 }
               },

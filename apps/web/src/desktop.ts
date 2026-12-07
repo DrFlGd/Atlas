@@ -254,6 +254,31 @@ export interface SaveReport {
   message?: string;
 }
 
+/**
+ * One answer of a site that was an error code or no answer, for the
+ * activity log (see `answers.ts` in the importer contract): never the
+ * answer's text. The log keeps the address without its query.
+ */
+export interface AnswerReport {
+  url: string;
+  /** The status code; null when there was no answer. */
+  status: number | null;
+  /** The code's standard reason ("Forbidden"), when it has one. */
+  reason: string | null;
+  retryAfter: string | null;
+  /** The answer was a page that asks to confirm the reader is a person. */
+  personCheck: boolean;
+  /** Why there was no answer. */
+  networkError: string | null;
+  /** The rule that decided, with where it came from, in words. */
+  rule: string;
+  /** What came next: asked again after `waitMs`, the page skipped, or the session stopped. */
+  next: 'again' | 'skip' | 'stop';
+  waitMs: number;
+  /** Which try this answer was, from 1. */
+  attempt: number;
+}
+
 /** How an import ended, for the activity log. Never page data. */
 export interface ImportReport {
   importerId: string | null;
@@ -275,7 +300,9 @@ export interface ImportReport {
     /** A game page or a list of games gave no usable list. */
     | 'listing-failed'
     /** Reading game pages to update games started. */
-    | 'update-started';
+    | 'update-started'
+    /** A site answered a request with an error code or not at all: `answer` says what came back. */
+    | 'answer';
   packId?: string;
   mapId?: string;
   message?: string;
@@ -292,6 +319,8 @@ export interface ImportReport {
   games?: number;
   /** How the map's picture was sized, when the importer could measure it. */
   picture?: PictureSummary;
+  /** What a site answered, when it was an error code or no answer, and the rule that decided what came next. */
+  answer?: AnswerReport;
   /** A run's figures. */
   run?: {
     added?: number;

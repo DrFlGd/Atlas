@@ -19,10 +19,12 @@
  * - An address the site's rules file keeps the app off
  *   (`SiteInfo.keepOff`) is never asked for, nor opened in a window, and
  *   no permission changes that.
- * - An answer that refuses (see {@link refusalOf}) stops the whole go at
- *   once: nothing is tried again or around it. An importer that sees a
- *   page asking to confirm the reader is a person does the same, with a
- *   failure that has `stop: true`.
+ * - An answer with an error code, or no answer, is handled by its rule
+ *   (see `answers.ts`): the page is skipped, asked for again after a
+ *   wait, the session waits and asks again, or the session stops. Only
+ *   429 and 503 stop a session by default, after a few tries; a page
+ *   that asks to confirm the reader is a person always stops it, and
+ *   nothing is ever tried around it.
  * - A page read at one of its anchors (an address with a fragment, `#…`),
  *   for which the importer names that page without its fragment, is asked
  *   for once in a go, and once in a session of games added one at a time:
@@ -34,6 +36,7 @@
  * reads this way fails plainly in one that cannot.
  */
 
+import { answerSaid } from './answers';
 import { addressBegins } from './sitePatterns';
 import type { SiteInfo } from './sites';
 
@@ -138,12 +141,16 @@ export function isFetchedPages(value: unknown): value is FetchedPages {
 }
 
 /**
- * Why an answer stops the session, or null when it does not. Only a rate
- * limit (429, 503, or a Retry-After header) stops a session.
+ * What an answer that asks to slow down (429) or says the site is not
+ * serving (503) says, with its code; null for any other answer. A
+ * `Retry-After` header on any other answer (a 200, say) says nothing
+ * here. What the app does after such an answer, and after any other error
+ * code, is the answer's rule (see `answers.ts`): by default it pauses the
+ * session and asks again, and stops after a few tries.
  */
-export function refusalOf(status: number, retryAfter: string | null = null): string | null {
-  if (status === 429 || status === 503 || retryAfter !== null) {
-    return 'The site asked to slow down.';
+export function refusalOf(status: number, _retryAfter: string | null = null): string | null {
+  if (status === 429 || status === 503) {
+    return `${answerSaid({ status, retryAfter: null, personCheck: false, networkError: null })}.`;
   }
   return null;
 }
@@ -278,7 +285,7 @@ export function rulesFromAnswer(
 // What a site's rules file says of the addresses the app opens on its own
 
 /** What a site's rules file says of the addresses this app opens on its own (see `SiteInfo`). */
-export type SiteLimits = Pick<SiteInfo, 'keepOff' | 'permission' | 'pauseMs'>;
+export type SiteLimits = Pick<SiteInfo, 'keepOff' | 'permission' | 'pauseMs' | 'answers'>;
 
 /**
  * Whether the site's rules file keeps this app off `address`: it never

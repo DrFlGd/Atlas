@@ -70,6 +70,7 @@ import type { SiteInfo, SiteLicence } from './sites';
 import type { SiteFinder } from './finding';
 import { GAME_FILES_KIND_PATTERN, type GameFilesImport } from './gameFiles';
 
+export * from './answers';
 export * from './fetching';
 export * from './finding';
 export * from './findRules';
@@ -409,10 +410,13 @@ export interface ImportContext {
    * itself in a go: never an address the site's rules file keeps it off,
    * the site's live `robots.txt` first, its own pause before the request,
    * its own name (`Atlas/<version>`), no cookies, and redirects on the same
-   * site only. A refusal (see {@link refusalOf}), or an address `robots.txt`
+   * site only. Its answer follows the rule of its code (see `answers.ts`):
+   * an answer whose rule stops the session, or an address `robots.txt`
    * does not allow that no permission covers, ends the answer with
    * `stop`: the importer then stops too, with a failure that has `stop`,
-   * and the app reads no more of the go. One picture at a time; it never
+   * and the app reads no more of the go. An answer its rule skips ends it
+   * as `missing` or `failed`, saying what the site answered. One picture
+   * at a time; it never
    * rejects. Nothing is written into a pack until the importer names the
    * cut in {@link ImportSuccess.cutPictures} and the pack is saved; a cut
    * no saved pack names is thrown away.

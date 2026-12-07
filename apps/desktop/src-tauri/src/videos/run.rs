@@ -194,10 +194,15 @@ pub fn explain(stderr: &str) -> Explained {
         (Trouble::Failed, "yt-dlp does not read this address.")
     } else if text.contains("http error 404") || text.contains("does not exist") {
         (Trouble::Failed, "The site has nothing at this address.")
-    } else if text.contains("http error 403") || text.contains("http error 429") {
+    } else if text.contains("http error 429") {
         (
             Trouble::Refused,
-            "The site refused to answer (it may be asking the app to slow down), so Atlas stopped reading this site for now.",
+            "The site answered 429 Too Many Requests: it asks Atlas to slow down, so Atlas stopped reading this site for now.",
+        )
+    } else if text.contains("http error 403") {
+        (
+            Trouble::Refused,
+            "The site answered 403 Forbidden: it will not serve this video to Atlas, so Atlas stopped reading this site for now.",
         )
     } else if text.contains("unable to download webpage")
         || text.contains("getaddrinfo")
@@ -605,6 +610,23 @@ mod tests {
             ffmpeg: ffmpeg.then(|| PathBuf::from("ffmpeg")),
             deno: None,
         }
+    }
+
+    #[test]
+    fn a_refusal_says_the_code_the_site_answered() {
+        let slow = explain(
+            "ERROR: [site] abc: Unable to download webpage: HTTP Error 429: Too Many Requests",
+        );
+        assert_eq!(slow.trouble, Trouble::Refused);
+        assert!(slow
+            .reason
+            .starts_with("The site answered 429 Too Many Requests"));
+        let forbidden = explain("ERROR: [site] abc: HTTP Error 403: Forbidden");
+        assert_eq!(forbidden.trouble, Trouble::Refused);
+        assert!(forbidden
+            .reason
+            .starts_with("The site answered 403 Forbidden"));
+        assert!(!forbidden.reason.contains("slow down"));
     }
 
     #[test]

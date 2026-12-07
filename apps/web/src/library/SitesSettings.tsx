@@ -71,8 +71,8 @@ export function SitesSettings() {
           author gives permission, and you check each file before you switch it on. A file of yours
           that reads more than a file of the importers, or reads a site they refuse, says so before
           it is on. Some things no file changes: the app always says who it is, follows a site’s
-          robots.txt when it reads by itself, pauses between pages, stops at the first refusal and
-          never answers a check that you are a person.
+          robots.txt when it reads by itself, pauses between pages, stops when a site keeps asking
+          it to slow down and never answers a check that you are a person.
         </p>
         {folder ? (
           <p className="muted small">
