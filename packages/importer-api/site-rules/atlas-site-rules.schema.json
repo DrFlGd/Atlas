@@ -590,6 +590,41 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "colours": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "select": {
+                              "type": "string"
+                            },
+                            "colour": {
+                              "type": "string",
+                              "pattern": "^#[0-9a-fA-F]{6}$"
+                            }
+                          },
+                          "required": ["select", "colour"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "tabs": {
+                        "type": "object",
+                        "properties": {
+                          "select": {
+                            "type": "string"
+                          },
+                          "titles": {
+                            "type": "string"
+                          },
+                          "panels": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["select", "titles", "panels"],
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": false
@@ -692,6 +727,34 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200
+                        }
+                      },
+                      "sections": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "page": {
+                              "type": "string"
+                            },
+                            "pages": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["title"],
+                          "additionalProperties": false
                         }
                       }
                     },
@@ -1138,7 +1201,19 @@
                         "type": "string"
                       },
                       "credit": {
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "minItems": 1,
+                            "maxItems": 5,
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
                       },
                       "chapters": {
                         "type": "string"
@@ -1268,6 +1343,41 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "colours": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "select": {
+                              "type": "string"
+                            },
+                            "colour": {
+                              "type": "string",
+                              "pattern": "^#[0-9a-fA-F]{6}$"
+                            }
+                          },
+                          "required": ["select", "colour"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "tabs": {
+                        "type": "object",
+                        "properties": {
+                          "select": {
+                            "type": "string"
+                          },
+                          "titles": {
+                            "type": "string"
+                          },
+                          "panels": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["select", "titles", "panels"],
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": false
@@ -1370,6 +1480,34 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200
+                        }
+                      },
+                      "sections": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "page": {
+                              "type": "string"
+                            },
+                            "pages": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["title"],
+                          "additionalProperties": false
                         }
                       }
                     },
@@ -1811,7 +1949,19 @@
                         "type": "string"
                       },
                       "credit": {
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "minItems": 1,
+                            "maxItems": 5,
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
                       },
                       "chapters": {
                         "type": "string"
@@ -1955,6 +2105,41 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "colours": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "select": {
+                              "type": "string"
+                            },
+                            "colour": {
+                              "type": "string",
+                              "pattern": "^#[0-9a-fA-F]{6}$"
+                            }
+                          },
+                          "required": ["select", "colour"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "tabs": {
+                        "type": "object",
+                        "properties": {
+                          "select": {
+                            "type": "string"
+                          },
+                          "titles": {
+                            "type": "string"
+                          },
+                          "panels": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["select", "titles", "panels"],
+                        "additionalProperties": false
                       }
                     },
                     "additionalProperties": false
@@ -2057,6 +2242,34 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 200
+                        }
+                      },
+                      "sections": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "page": {
+                              "type": "string"
+                            },
+                            "pages": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["title"],
+                          "additionalProperties": false
                         }
                       }
                     },
@@ -4702,6 +4915,41 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "colours": {
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "select": {
+                        "type": "string"
+                      },
+                      "colour": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      }
+                    },
+                    "required": ["select", "colour"],
+                    "additionalProperties": false
+                  }
+                },
+                "tabs": {
+                  "type": "object",
+                  "properties": {
+                    "select": {
+                      "type": "string"
+                    },
+                    "titles": {
+                      "type": "string"
+                    },
+                    "panels": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["select", "titles", "panels"],
+                  "additionalProperties": false
                 }
               },
               "additionalProperties": false
@@ -4804,6 +5052,34 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
+                  }
+                },
+                "sections": {
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "page": {
+                        "type": "string"
+                      },
+                      "pages": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": ["title"],
+                    "additionalProperties": false
                   }
                 }
               },

@@ -369,6 +369,12 @@ export const MAX_LAYOUT_SELECTORS = 20;
 export const MAX_LAYOUT_LEAVE_OUT = 40;
 
 const layoutSelectors = (max: number) => once(selector, 'selector').min(1).max(max);
+/** A colour of the layout and look sections: `#` and six hexadecimal digits. */
+const sixDigitColour = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/u, 'must be # and six hexadecimal digits, such as #1f2a44');
+/** Entries `layout.colours` holds at most. */
+export const MAX_LAYOUT_COLOURS = 20;
 /** A size of words against the page's text, such as 1.2. */
 const sizeOfText = z.number().min(1).max(4);
 
@@ -383,7 +389,13 @@ const sizeOfText = z.number().min(1).max(4);
  * `pageWidth`, the width the game's pages are shown at by default, `site`
  * among them; and `siteWidth`, the width of the site's own pages in CSS
  * pixels, which wins over the one an importer measures (see `pageWidth.ts`
- * in `@atlas/schema`).
+ * in `@atlas/schema`); `colours`, words a site colours by its style sheet
+ * (an item's rarity, say), each selector with the colour its words are
+ * written in (the guide Markdown's `[like this]{color=#rrggbb}`), where
+ * the page's HTML names no colour of its own; and `tabs`, sets of tabs
+ * whose panels are written one after another, each as a card titled by
+ * its tab (`select` the sets, `titles` the tabs' titles and `panels` their
+ * panels inside each set, matched in order).
  */
 const layoutSchema = z.strictObject({
   read: z.enum(LAYOUT_READS).optional(),
@@ -412,6 +424,12 @@ const layoutSchema = z.strictObject({
   pageWidth: z.enum(PAGE_WIDTHS).optional(),
   siteWidth: z.int().min(MIN_SITE_WIDTH).max(MAX_SITE_WIDTH).optional(),
   faint: layoutSelectors(MAX_LAYOUT_SELECTORS).optional(),
+  colours: z
+    .array(z.strictObject({ select: selector, colour: sixDigitColour }))
+    .min(1)
+    .max(MAX_LAYOUT_COLOURS)
+    .optional(),
+  tabs: z.strictObject({ select: selector, titles: selector, panels: selector }).optional(),
 });
 
 export type SiteLayout = z.infer<typeof layoutSchema>;
@@ -458,9 +476,7 @@ function layoutProblems(layout: SiteLayout | undefined, at: Path): SiteRulesProb
 /** The most font names a list of the look section holds. */
 export const MAX_LOOK_FONT_NAMES = 6;
 
-const lookColour = z
-  .string()
-  .regex(/^#[0-9a-fA-F]{6}$/u, 'must be # and six hexadecimal digits, such as #1f2a44');
+const lookColour = sixDigitColour;
 const lookFonts = z
   .array(
     z
@@ -533,6 +549,16 @@ export type MenuFrom = (typeof MENU_FROM)[number];
 export const MAX_MENU_HEADINGS = 40;
 
 const menuHeadings = once(text(200), 'heading').min(1).max(MAX_MENU_HEADINGS);
+/** Sections `menu.sections` holds at most, and address patterns one section holds at most. */
+export const MAX_MENU_SECTIONS = 20;
+export const MAX_MENU_SECTION_PATTERNS = 20;
+
+/** One section of `menu.sections`: its title, the page that leads it, and the paths of its pages. */
+const menuSectionSchema = z.strictObject({
+  title: text(200),
+  page: pattern.optional(),
+  pages: z.array(pattern).min(1).max(MAX_MENU_SECTION_PATTERNS).optional(),
+});
 
 /**
  * The `menu` section of a wiki or guide part, and of a reader's defaults:
@@ -552,12 +578,20 @@ const menuHeadings = once(text(200), 'heading').min(1).max(MAX_MENU_HEADINGS);
  * - `leaveOut`: blocks and groups left out, by their heading's words.
  * - `keep`: blocks and groups kept whatever the general rules say (a
  *   block of dated items that is no news), by their heading's words.
+ * - `sections`: the sections of the menu as the file names them, in its
+ *   order, before every other: each with its `title`, the page that leads
+ *   it (`page`, a path pattern) and the paths of the pages in it (`pages`,
+ *   path patterns); a page is in the first section whose patterns match
+ *   its address. For a site whose own menu is a bar of sections whose
+ *   pages its saved pages do not list (drop-downs filled by a script).
+ *   The menu `from` names follows, without the pages they placed.
  */
 const menuSchema = z.strictObject({
   from: z.enum(MENU_FROM).optional(),
   headings: selector.optional(),
   leaveOut: menuHeadings.optional(),
   keep: menuHeadings.optional(),
+  sections: z.array(menuSectionSchema).min(1).max(MAX_MENU_SECTIONS).optional(),
 });
 
 export type SiteMenu = z.infer<typeof menuSchema>;
@@ -574,6 +608,23 @@ function menuProblems(menu: SiteMenu | undefined, at: Path): SiteRulesProblem[] 
         message: `is also in "keep": a heading is either left out or kept`,
       });
     }
+  });
+  const titles = new Set<string>();
+  (menu.sections ?? []).forEach((section, i) => {
+    if (section.page === undefined && section.pages === undefined) {
+      problems.push({
+        field: fieldPath([...at, 'sections', i]),
+        message: 'needs "page", "pages" or both: a section with neither holds no page',
+      });
+    }
+    const words = section.title.trim().toLowerCase();
+    if (titles.has(words)) {
+      problems.push({
+        field: fieldPath([...at, 'sections', i, 'title']),
+        message: 'is the title of an earlier section: each section has a title of its own',
+      });
+    }
+    titles.add(words);
   });
   return problems;
 }
@@ -694,7 +745,7 @@ const articleSchema = z.strictObject({
   categories: selector.optional(),
   facts: selector.optional(),
   missing: selector.optional(),
-  credit: selector.optional(),
+  credit: z.union([selector, z.array(selector).min(1).max(5)]).optional(),
   chapters: selector.optional(),
   joinPre: z.boolean().optional(),
 });
@@ -2903,6 +2954,16 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     if ('mapLinks' in part && part.mapLinks !== undefined) {
       if (part.type === 'map') add([...at, 'mapLinks'], 'is only for a wiki or guide part');
       problems.push(...mapLinkProblems(part.mapLinks, [...at, 'mapLinks'], onlyStartPieces));
+    }
+    if ('menu' in part && part.menu?.sections !== undefined) {
+      part.menu.sections.forEach((section, n) => {
+        if (section.page !== undefined) {
+          onlyStartPieces([...at, 'menu', 'sections', n, 'page'], section.page);
+        }
+        (section.pages ?? []).forEach((pattern, m) => {
+          onlyStartPieces([...at, 'menu', 'sections', n, 'pages', m], pattern);
+        });
+      });
     }
     if (!readByRules(part)) return;
     if (part.game !== undefined && !pieces.includes('game') && !hostGame) {

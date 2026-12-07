@@ -85,8 +85,9 @@ describe('the guide', () => {
     // a map part with the site’s list of games and the page of each game,
     // a map part of 3D models, a site with one host for each game,
     // and the three examples of finding a game by its name (one with the game's other names).
-    // And a video part, a part that keeps the site's own look, and a part with rules for answers.
-    expect(blocks.length).toBe(26);
+    // And a video part, a part that keeps the site's own look, a part with rules for answers,
+    // and a part whose menu names its sections.
+    expect(blocks.length).toBe(27);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {
@@ -1845,6 +1846,14 @@ describe('the additions of the general reader', () => {
       'parts[0].contents.groups',
     ]);
     ok(file({ article: { content: 'main', credit: '.byline' } }));
+    // Credit in several places of a page: the writer and the date, at most five selectors.
+    ok(file({ article: { content: 'main', credit: ['.byline', '.updated'] } }));
+    expect(fields(file({ article: { content: 'main', credit: [] } }))).toEqual([
+      'parts[0].article.credit',
+    ]);
+    expect(
+      fields(file({ article: { content: 'main', credit: ['.a', '.b', '.c', '.d', '.e', '.f'] } })),
+    ).toEqual(['parts[0].article.credit']);
   });
 
   it('reads a refusal, its third shape, which covers a domain and every host under it', () => {
@@ -2009,6 +2018,38 @@ describe('the menu section of a wiki or guide part', () => {
       file({ ...wiki, menu: { from: 'side', leaveOut: ['Community'] }, pagesInOrder: false }),
       file({ ...RULES_WIKI, menu: { from: 'main', keep: ['Latest guides'] } }),
       file({ ...RULES_WIKI, type: 'guide', order: { from: 'menu' }, pagesInOrder: true }),
+      file({
+        ...RULES_WIKI,
+        type: 'guide',
+        order: { from: 'menu' },
+        start: '/builds',
+        pages: { include: ['/builds/*', '/getting-started'] },
+        menu: {
+          sections: [
+            { title: 'Getting started', page: '/getting-started' },
+            { title: 'Builds', page: '/builds', pages: ['/builds/*'] },
+          ],
+        },
+      }),
+      {
+        ...SMALLEST,
+        site: { id: 'example-guides', name: 'Example Guides', hosts: ['guides.example.org'] },
+        parts: [
+          {
+            ...RULES_WIKI,
+            type: 'guide',
+            order: { from: 'menu' },
+            start: '/{game}',
+            pages: { include: ['/{game}/*'] },
+            menu: {
+              sections: [
+                { title: 'Getting started', page: '/{game}/getting-started' },
+                { title: 'Builds', page: '/{game}/builds', pages: ['/{game}/builds/*'] },
+              ],
+            },
+          },
+        ],
+      },
       {
         format: 'atlas-site-rules',
         version: 1,
@@ -2040,6 +2081,22 @@ describe('the menu section of a wiki or guide part', () => {
       'parts[0].menu.headings',
     ]);
     expect(fields(file({ ...wiki, menu: { title: 'Menu' } }))).toEqual(['parts[0].menu.title']);
+    expect(
+      said(
+        file({
+          ...RULES_WIKI,
+          menu: { sections: [{ title: 'Guides' }, { title: ' guides ', page: '/guides' }] },
+        }),
+      ),
+    ).toEqual([
+      'Part 1, menu.sections, entry 1: needs "page", "pages" or both: a section with neither holds no page.',
+      'Part 1, menu.sections, entry 2.title: is the title of an earlier section: each section has a title of its own.',
+    ]);
+    // A piece the start does not hold.
+    expect(
+      fields(file({ ...RULES_WIKI, menu: { sections: [{ title: 'A', pages: ['/{game}/a/*'] }] } })),
+    ).toEqual(['parts[0].menu.sections[0].pages[0]']);
+    expect(fields(file({ ...wiki, menu: { sections: [] } }))).toEqual(['parts[0].menu.sections']);
     expect(fields(file({ ...wiki, pagesInOrder: 'yes' }))).toEqual(['parts[0].pagesInOrder']);
     expect(
       said(file({ ...wiki, type: 'map', menu: { from: 'main' }, pagesInOrder: true })),
@@ -2070,6 +2127,8 @@ describe('the layout section of a wiki or guide part', () => {
       longLines: 'fours',
       pictures: 'linked',
       pageWidth: 'wide',
+      colours: [{ select: 'mark.rare-item', colour: '#4f6ad7' }],
+      tabs: { select: 'div.variants', titles: '.variant-tab', panels: '.variant-panel' },
     };
     for (const value of [
       file(layout),
@@ -2124,6 +2183,13 @@ describe('the layout section of a wiki or guide part', () => {
     expect(fields(file({ row: ['a:hover'] }))).toEqual(['parts[0].layout.row[0]']);
     expect(said(file({ headings: { size: 9 } }))).toEqual([
       'Part 1, layout.headings.size: must be at most 4.',
+    ]);
+    expect(said(file({ colours: [{ select: '.rare', colour: 'blue' }] }))).toEqual([
+      'Part 1, layout.colours, entry 1.colour: must be # and six hexadecimal digits, such as #1f2a44.',
+    ]);
+    expect(fields(file({ colours: [] }))).toEqual(['parts[0].layout.colours']);
+    expect(fields(file({ tabs: { select: '.tabs', titles: '.tab' } }))).toEqual([
+      'parts[0].layout.tabs.panels',
     ]);
     expect(said(file({ columns: ['ul.items'] }))).toEqual([
       'Part 1, layout.columns: is not a field of this format; a file holds only the fields the guide names.',
