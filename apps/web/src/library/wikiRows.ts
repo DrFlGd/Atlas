@@ -276,7 +276,7 @@ export const unread = (row: WikiRow) => row.state === 'not-read' || row.state ==
 /**
  * "About 9 minutes": how long reading `pages` takes, one at a time with the
  * pause: about 5 seconds a page fetched by the app, about 2 seconds a page
- * read in the window kept for a go (its shorter pause, `WINDOW_PAGE_PAUSE_MS`).
+ * read in the window kept for a session (its shorter pause, `WINDOW_PAGE_PAUSE_MS`).
  */
 export function readingTime(pages: number, inWindow = false): string {
   const seconds = pages * (inWindow ? 2 : 5);

@@ -39,6 +39,14 @@ export const MAX_RUN_ADDRESSES = 25;
  * on one site, before the window moves to the next page.
  */
 export const RUN_PAUSE_MS = 3000;
+/**
+ * The pause between two pages of a session read in the window kept for it
+ * (pages an importer names through `fetch.inWindow`), where the site's
+ * rules file sets no pause: after one page has been read and before the
+ * window moves to the next. A pause the rules file sets is used instead.
+ * Every other page with no pause in its rules waits {@link RUN_PAUSE_MS}.
+ */
+export const WINDOW_PAGE_PAUSE_MS = 1000;
 /** Pages in a row that end without their map data before the run stops. */
 export const NO_DATA_IN_A_ROW = 2;
 

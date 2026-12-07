@@ -109,6 +109,7 @@ import { loadGame, notify } from './actions';
 import {
   ImportRun,
   RUN_PAUSE_MS,
+  WINDOW_PAGE_PAUSE_MS,
   checkAddresses,
   parseAddresses,
   runCounts,
@@ -2397,6 +2398,8 @@ async function runPages(
     { pages: PageWindows; bridge: ImportWindowBridge; slot: number }
   >();
   const workerPaces = new Map<number, FetchPace>();
+  /** The worker that read each page, for the pause after it. */
+  const readBy = new Map<number, number>();
   const closeWorkerWindows = async () => {
     const open = [...workerWindows.values()];
     workerWindows.clear();
@@ -2427,6 +2430,7 @@ async function runPages(
         const site = sites[index];
         currentImporter = importer.id;
         const kept = keptInWindow(importer, url, site?.way);
+        if (worker !== undefined) readBy.set(index, worker);
         let window = worker === undefined ? undefined : workerWindows.get(worker);
         if (
           worker !== undefined &&
@@ -2571,9 +2575,21 @@ async function runPages(
         }
       },
     },
+    // The pause after page `index`: the one its site's rules file sets. Without one, a page
+    // read next in the window kept from this one follows after the kept window's shorter pause,
+    // and any other after the usual pause.
     (index) => {
       const info = sites[index]?.info;
-      return info?.pauseMs ?? (info?.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
+      const set = info?.pauseMs ?? (info?.pause === undefined ? null : info.pause * 1000);
+      if (set !== null) return set;
+      const next = pages[index + 1];
+      const worker = readBy.get(index);
+      const windows = (worker === undefined ? undefined : workerWindows.get(worker))?.pages;
+      return next &&
+        keptInWindow(next.importer, next.url, sites[index + 1]?.way) &&
+        (windows ?? pageWindows).continues(id, next.importer.id, next.url)
+        ? WINDOW_PAGE_PAUSE_MS
+        : RUN_PAUSE_MS;
     },
     Math.max(firstPauseMs, pages[0] ? pauseLeft(sitePauseMs(pages[0].importer, pages[0].url)) : 0),
     concurrency,
