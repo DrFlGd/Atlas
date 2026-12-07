@@ -9,6 +9,7 @@ import {
   lookColour,
   lookStyleOf,
   pictureAddress,
+  readLayoutColour,
   readLayoutStyleIndex,
   readLayoutStyles,
   type LayoutStylesNote,
@@ -229,6 +230,28 @@ describe('a wiki’s look, built page by page', () => {
     expect(look.pages).toBeUndefined();
   });
 
+  it('draws a see-through page over the colour behind it: its own picture on it, the page’s under it', () => {
+    const panel = { ...STYLES[0], bg: 'rgba(36, 26, 22, 0.5)' };
+    const under = (page: LayoutStylesNote['page']) => {
+      const builder = new WikiLookBuilder(null, { fetches });
+      builder.page(
+        'lantern:guide:home',
+        { ...NOTE, page, styles: [panel, ...STYLES.slice(1)] },
+        USE,
+      );
+      return builder.look()!.parts.page!;
+    };
+    // The page's picture behind the panel: the panel stays see-through, the page's colour behind.
+    const behind = under({ ...PAGE, bg: panel.bg, ubg: 'rgb(23, 17, 14)', pu: '1' });
+    expect(behind.background).toBe('#241a1680');
+    expect(behind.backdrop).toBe('#17110e');
+    expect(behind.picture).toMatch(/^p-/u);
+    // No picture behind it: the panel's colour as seen over the page's, not over white.
+    const plain = under({ ...PAGE, bi: undefined, bg: panel.bg, ubg: 'rgb(0, 0, 0)' });
+    expect(plain.background).toBe('#120d0b');
+    expect(plain.backdrop).toBeUndefined();
+  });
+
   it('lists the pictures and the best font file of each face, only from the hosts it may fetch', () => {
     const look = built()!;
     const files = look.files ?? [];
@@ -389,6 +412,9 @@ describe('the notes of a page’s look', () => {
     expect(readLayoutStyleIndex('12')).toBe(12);
     expect(readLayoutStyleIndex('400')).toBeNull();
     expect(readLayoutStyleIndex('-1')).toBeNull();
+    expect(readLayoutColour(' #FFB02E ')).toBe('#ffb02e');
+    expect(readLayoutColour('red')).toBeNull();
+    expect(readLayoutColour('#ffb02e80')).toBeNull();
   });
 });
 

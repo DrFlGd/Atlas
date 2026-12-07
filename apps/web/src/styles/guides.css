@@ -2075,3 +2075,8 @@ img[data-opens-large]:focus-visible {
 .guide-look .guides-page-body table {
   width: fit-content;
 }
+
+/* A box of facts keeps its table as wide as the box, the wiki's frame of it around the whole box. */
+.guide-look .guides-page-body .guide-box table {
+  width: 100%;
+}

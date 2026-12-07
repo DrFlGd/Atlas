@@ -165,6 +165,13 @@ const four = <T extends z.ZodType>(item: T) => z.tuple([item, item, item, item])
 export const lookStyleSchema = z.strictObject({
   colour: colour.optional(),
   background: colour.optional(),
+  /**
+   * For the page only: the colour of the page behind its own see-through
+   * `background` (a panel of the wiki over its textured page), with its
+   * `picture` drawn on that colour, under the panel's, as the wiki shows
+   * it. Without it, the picture is the panel's own, over its colour.
+   */
+  backdrop: colour.optional(),
   /** The id of a picture of `files` shown behind it. */
   picture: fileId.optional(),
   pictureRepeat: z.enum(PICTURE_REPEATS).optional(),

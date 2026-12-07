@@ -83,7 +83,11 @@ export interface LayoutFrame {
 const PLACE = 'data-atlas-at';
 const NOTE_NAMES: readonly string[] = Object.values(LAYOUT_NOTE_ATTRIBUTES);
 /** The notes of a page's look, which a page laid out for its look only gets alone. */
-const LOOK_NAMES: readonly string[] = [LAYOUT_NOTE_ATTRIBUTES.style, LAYOUT_NOTE_ATTRIBUTES.styles];
+const LOOK_NAMES: readonly string[] = [
+  LAYOUT_NOTE_ATTRIBUTES.style,
+  LAYOUT_NOTE_ATTRIBUTES.styles,
+  LAYOUT_NOTE_ATTRIBUTES.colour,
+];
 
 /**
  * The notes of a page's look as the frame gives them back: each picture's
