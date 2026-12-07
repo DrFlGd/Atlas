@@ -27,7 +27,9 @@ import {
   pageMeasureStep,
   pageTilesFit,
   refusalFor,
+  DISALLOW_ALL,
   statusReason,
+  statusText,
   type AnswerDecision,
   type AnswerFacts,
   type AnswerRuleLayers,
@@ -961,13 +963,26 @@ async function robotsFor(
     if (asked.kind === 'refused') return { refusal: asked.refusal };
     if (asked.kind === 'failed') throw new Error(asked.message);
     const answer = asked.answer;
-    return [401, 403, 407, 451].includes(answer.status)
+    const rules = [401, 403, 407, 451].includes(answer.status)
       ? rulesFromAnswer(null)
       : rulesFromAnswer(answer);
+    // Not read: nothing is allowed, and a page says why, not that robots.txt said so.
+    if (rules === DISALLOW_ALL) {
+      const unread: RobotsRules = { ...DISALLOW_ALL };
+      unreadRobots.set(
+        unread,
+        `This app could not read ${address}: the site answered ${statusText(answer.status)}. A robots.txt that cannot be read allows nothing, so this app reads nothing of the site by itself.`,
+      );
+      return unread;
+    }
+    return rules;
   })();
   robotsOf.set(origin, { session: owner, rules });
   return rules;
 }
+
+/** Why a site's robots.txt could not be read, for the rules that allow nothing in its place. */
+const unreadRobots = new WeakMap<RobotsRules, string>();
 
 /** How asking for one address as the app ended (see {@link askAsApp}). */
 type AppAsk<T = ShellFetchedPage> =
@@ -1020,7 +1035,10 @@ async function askAsApp<T = ShellFetchedPage>(
   if ('refusal' in robots) return { kind: 'refused', refusal: robots.refusal };
   const verdict = fetchVerdict(robots, limits, address).verdict;
   if (verdict === 'kept-off') return { kind: 'kept-off' };
-  if (verdict === 'robots') return { kind: 'robots' };
+  if (verdict === 'robots') {
+    const unread = unreadRobots.get(robots);
+    return unread ? { kind: 'failed', message: unread } : { kind: 'robots' };
+  }
   const pauseMs = Math.max(how?.pauseMs ?? limits.pauseMs ?? 1000, (robots.crawlDelay ?? 0) * 1000);
   const pacing = (robots.crawlDelay ?? 0) > 0 ? undefined : pace;
   const ask = () =>
@@ -1353,7 +1371,7 @@ async function fetchPage(
       if (asked.kind === 'refused') return stop(asked.refusal);
       if (asked.kind === 'failed') return { state: 'failed', message: asked.message };
       if (asked.kind === 'robots')
-        return { state: 'failed', message: robotsStopMessage(address, limits) };
+        return { state: 'failed', message: robotsStopMessage(address, limits, false) };
       const answer = asked.answer;
       if (asked.skipped && [401, 403, 407, 451].includes(answer.status)) {
         return { state: 'failed', message: asked.skipped };

@@ -222,7 +222,7 @@ export async function addFound(
         if (result.refused) {
           set({
             stopped:
-              'The site refused or asked to confirm you are a person, so this app stopped and read no more sources. The ones left are still ticked.',
+              'A site’s answer stopped this app, so it read no more sources: the source it stopped at says what the site answered. The ones left are still ticked.',
           });
           break;
         }
