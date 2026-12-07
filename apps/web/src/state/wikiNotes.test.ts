@@ -146,4 +146,35 @@ describe('the notes of a large wiki', () => {
     expect(last.links[pageKey(at(5))]).toBeUndefined();
     expect(Object.keys(last.links)).toHaveLength(2499);
   });
+
+  it('reads notes kept under an escaped spelling of a page as notes of that page', async () => {
+    const importer = 'escaped-wiki';
+    // Kept before the app spelt each path one way: `%21` for `!`, `%27` for `'`.
+    await progressStore().putSetting(SETTINGS.wikiLeftOut(importer), [`${WIKI}/Bang%21`]);
+    await progressStore().putSetting(SETTINGS.wikiFailed(importer), {
+      [`${WIKI}/Miller%27s_Cart`]: {
+        url: `${WIKI}/Miller%27s_Cart`,
+        message: 'The wiki has no such page.',
+        at: '2026-12-01T09:00:00Z',
+      },
+    });
+    const notes = await loadWikiNotes(importer);
+    expect(notes.leftOut).toEqual([pageKey(`${WIKI}/Bang!`)]);
+    expect(Object.keys(notes.failed)).toEqual([pageKey(`${WIKI}/Miller's_Cart`)]);
+    const groups = wikiGroups({
+      contents: {
+        address: `${WIKI}/Contents`,
+        game: 'Example Wiki',
+        readAt: '',
+        pages: [
+          { url: `${WIKI}/Bang!`, title: 'Bang!' },
+          { url: `${WIKI}/Miller's_Cart`, title: "Miller's Cart" },
+        ],
+      },
+      read: [],
+      guides: [],
+      notes,
+    });
+    expect(allRows(groups).map((row) => row.state)).toEqual(['left-out', 'failed']);
+  });
 });

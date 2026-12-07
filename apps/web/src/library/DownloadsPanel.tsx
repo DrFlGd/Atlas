@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { downloadPercent, formatBytes, roughDuration } from '../components/downloadFormat';
 import { UiIcon } from '../components/icons';
 import { JobsList } from '../components/ImportJobs';
+import { PictureFailures } from '../components/PictureFailures';
+import { picturesLine } from '../components/pictureFailureText';
 import { BrowseStrip } from '../components/SiteReading';
 import type { JobEntry } from '../desktop';
 import { numberFormat } from '../state/derived';
@@ -264,8 +266,10 @@ export function DownloadsPanel() {
                   {gameTitle(entry)}
                 </span>
                 <span className="muted small">
-                  {numberFormat.format(entry.job.done)} of {numberFormat.format(entry.job.total)},{' '}
-                  {downloadPercent(entry.job)}%
+                  {noun(entry) === 'photos'
+                    ? picturesLine(entry.job, 'photos')
+                    : `${numberFormat.format(entry.job.done)} of ${numberFormat.format(entry.job.total)}`}
+                  , {downloadPercent(entry.job)}%
                   {entry.job.secondsLeft !== null
                     ? `, ${roughDuration(entry.job.secondsLeft)} left`
                     : ''}
@@ -276,6 +280,9 @@ export function DownloadsPanel() {
                     style={{ width: `${(entry.job.done / Math.max(1, entry.job.total)) * 100}%` }}
                   />
                 </span>
+                {entry.kind === 'photos' ? (
+                  <PictureFailures packId={entry.packId} job={entry.job} />
+                ) : null}
                 {stop(entry) ?? (
                   <span className="row-actions">
                     <button
@@ -423,6 +430,9 @@ export function DownloadsPanel() {
                 <span className="small library-status-problem" data-testid="downloads-reason">
                   {entry.job.reason ?? 'It stopped.'}
                 </span>
+                {entry.kind === 'photos' ? (
+                  <PictureFailures packId={entry.packId} job={entry.job} />
+                ) : null}
                 <span className="row-actions">
                   <button
                     type="button"
@@ -463,7 +473,13 @@ export function DownloadsPanel() {
                     {entry.job.state === 'cancelled'
                       ? `Stopped, ${numberFormat.format(entry.job.saved)} kept`
                       : `${numberFormat.format(entry.job.saved)} downloaded${entry.job.bytes ? `, ${formatBytes(entry.job.bytes)}` : ''}`}
+                    {entry.kind === 'photos' && entry.job.failed > 0
+                      ? `, ${numberFormat.format(entry.job.failed)} could not be kept`
+                      : ''}
                   </span>
+                  {entry.kind === 'photos' ? (
+                    <PictureFailures packId={entry.packId} job={entry.job} />
+                  ) : null}
                 </li>
               ))}
             </ul>

@@ -44,6 +44,7 @@ import {
 } from './jobQueue';
 import { setDownloadsOpen } from './libraryView';
 import { localDay } from './packFile';
+import { whyItWaits } from './pageWindow';
 import { SETTINGS, progressStore } from './services';
 
 /**
@@ -514,6 +515,10 @@ export function runDiagnostics(state: RunState): {
               url: page.url,
               since: page.state.startedAt,
               waiting: page.state.attention === true,
+              why:
+                page.state.attention === true
+                  ? whyItWaits({ ...page.state, now: Date.now() })
+                  : null,
             },
           ]
         : [],

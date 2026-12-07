@@ -65,7 +65,7 @@ use serde::{Deserialize, Serialize};
 use tokio::{sync::watch, task::JoinSet, time::Instant};
 
 use super::{
-    downscale::{looks_like_gif, looks_like_image, looks_like_svg},
+    downscale::{looks_like_gif, looks_like_image, looks_like_svg, opened_drawing},
     store::TileStore,
 };
 use crate::activity::{self, ActivityLog, Area};
@@ -124,6 +124,11 @@ pub struct Settings {
     pub max_retry_after: Duration,
     /// Stop after this many tiles in a row have failed.
     pub max_consecutive_failures: u32,
+    /// Only images that got no answer at all count towards
+    /// `max_consecutive_failures` ([`no_answer`]): a picture the site
+    /// answered for but that could not be kept is skipped, and the job goes
+    /// on. Pictures of pages; map images keep the stop for every failure.
+    pub stop_only_without_answer: bool,
     /// Stop as a refusal after this many "access denied" answers of an
     /// object store in a row, with no image in between.
     pub max_denied_in_a_row: u32,
@@ -142,6 +147,7 @@ impl Default for Settings {
             max_backoff: Duration::from_secs(60),
             max_retry_after: Duration::from_secs(15 * 60),
             max_consecutive_failures: 10,
+            stop_only_without_answer: false,
             max_denied_in_a_row: DENIED_IN_A_ROW,
             timeout: Duration::from_secs(30),
             max_tile_bytes: 16 << 20,
@@ -176,6 +182,9 @@ pub enum Stop {
     /// The server sent a web page instead of an image.
     WebPage,
     TooManyFailures(u32),
+    /// This many pictures in a row got no answer at all (see
+    /// [`Settings::stop_only_without_answer`]).
+    NoAnswer(u32),
     /// An object store answered "access denied" for this many images in a
     /// row after it had sent images.
     DeniedInARow(u32),
@@ -198,6 +207,11 @@ impl Stop {
             Stop::TooManyFailures(count) => format!(
                 "{count} map images in a row could not be downloaded, so the download stopped. \
                  Check the internet connection and try again later."
+            ),
+            Stop::NoAnswer(count) => format!(
+                "{count} pictures in a row got no answer from the site, so the download stopped. \
+                 Check the internet connection and try again later. Pictures the site answered \
+                 for but that could not be kept were skipped and are listed."
             ),
             Stop::DeniedInARow(count) => format!(
                 "The map image server answered \"access denied\" for {count} map images in a row \
@@ -1062,13 +1076,28 @@ impl Downloader {
                 self.commit_pending()?;
             }
             on_outcome(task, &outcome);
-            let failures = if matches!(outcome, Outcome::Failed(_)) {
+            // A picture the site answered for but that could not be kept
+            // is skipped: only no answer at all counts, where asked.
+            let counts = match &outcome {
+                Outcome::Failed(reason) => {
+                    !self.settings.stop_only_without_answer || no_answer(reason)
+                }
+                _ => false,
+            };
+            let failures = if counts {
                 self.consecutive_failures.fetch_add(1, Ordering::SeqCst) + 1
             } else {
                 self.consecutive_failures.store(0, Ordering::SeqCst);
                 0
             };
             if failures >= self.settings.max_consecutive_failures {
+                if self.settings.stop_only_without_answer {
+                    self.log.error(
+                        Area::Download,
+                        format!("{failures} pictures in a row got no answer; the job stops"),
+                    );
+                    return Err(Stop::NoAnswer(failures));
+                }
                 self.log.error(
                     Area::Download,
                     format!("{failures} map images in a row failed; the job stops"),
@@ -1442,6 +1471,12 @@ impl Downloader {
                 Err(error) => return Ok(Err(network_error(&error))),
             }
         }
+        // A drawing the server sent compressed (gzip) is opened first, for a
+        // job that makes its pictures ready itself.
+        let body = match self.transform.as_ref().and(opened_drawing(&body)) {
+            Some(opened) if !content_type.contains("html") => opened,
+            _ => body,
+        };
         // An SVG drawing is a picture, not a web page: a job that makes its
         // pictures ready itself (pictures of pages) gets it to draw, and a
         // GIF picture to keep its first frame; a map image cannot be either.
@@ -1516,14 +1551,40 @@ impl Downloader {
     }
 }
 
+/// The starts of the reasons [`network_error`] gives: no answer came.
+const NO_ANSWER_REASONS: [&str; 3] = [
+    "The server did not answer in time",
+    "Could not connect to the server",
+    "Network error: ",
+];
+
 fn network_error(error: &reqwest::Error) -> String {
     if error.is_timeout() {
-        "The server did not answer in time".to_owned()
+        NO_ANSWER_REASONS[0].to_owned()
     } else if error.is_connect() {
-        "Could not connect to the server".to_owned()
+        NO_ANSWER_REASONS[1].to_owned()
     } else {
-        format!("Network error: {error}")
+        format!("{}{error}", NO_ANSWER_REASONS[2])
     }
+}
+
+/// Whether the reason an image failed is that no answer came at all (the
+/// connection, a time-out), not an answer that could not be kept.
+pub fn no_answer(reason: &str) -> bool {
+    NO_ANSWER_REASONS
+        .iter()
+        .any(|start| reason.starts_with(start))
+}
+
+/// The answer code a failure's reason names (`HTTP 406 Not Acceptable`),
+/// when it names one.
+pub fn status_of_reason(reason: &str) -> Option<u16> {
+    let at = reason.find("HTTP ")?;
+    let digits: String = reason[at + 5..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    (digits.len() == 3).then(|| digits.parse().ok()).flatten()
 }
 
 fn http_error(status: StatusCode) -> String {

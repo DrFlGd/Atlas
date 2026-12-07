@@ -760,6 +760,7 @@ fn stop_reason(stop: &Stop) -> String {
         Stop::Refused(status) => format!("the server refused access (HTTP {status})"),
         Stop::WebPage => "the server sent a web page instead of an image".to_owned(),
         Stop::TooManyFailures(count) => format!("{count} requests in a row failed"),
+        Stop::NoAnswer(count) => format!("{count} requests in a row got no answer"),
         Stop::DeniedInARow(count) => format!(
             "the server answered \"access denied\" {count} times in a row after it had sent images"
         ),

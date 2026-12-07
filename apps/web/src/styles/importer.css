@@ -2683,3 +2683,37 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Pictures of a download that could not be kept, with why (PictureFailures.tsx). */
+.picture-failures {
+  width: 100%;
+  margin-top: 6px;
+  font-size: 13.5px;
+}
+
+.picture-failures > summary {
+  cursor: pointer;
+  color: var(--atlas-danger);
+}
+
+.picture-failures-list {
+  max-height: 260px;
+  margin: 6px 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.picture-failures-list > li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  border-top: 1px solid var(--atlas-border);
+}
+
+.picture-failure-address {
+  overflow-wrap: anywhere;
+  font-family: var(--atlas-mono);
+  font-size: 12.5px;
+}

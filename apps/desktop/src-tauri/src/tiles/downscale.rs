@@ -178,6 +178,26 @@ pub fn looks_like_gif(data: &[u8]) -> bool {
     data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a")
 }
 
+/// The most a compressed drawing is opened to.
+pub const MAX_OPENED_DRAWING_BYTES: usize = 4 << 20;
+
+/// A drawing compressed with gzip (as an `.svgz` file is, or as a server
+/// may send an `.svg` file), opened: None for bytes that are not gzip, that
+/// open to more than [`MAX_OPENED_DRAWING_BYTES`], or that are not an SVG
+/// drawing once opened.
+pub fn opened_drawing(data: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Read;
+    if !data.starts_with(&[0x1f, 0x8b]) {
+        return None;
+    }
+    let mut opened = Vec::new();
+    flate2::read::GzDecoder::new(data)
+        .take(MAX_OPENED_DRAWING_BYTES as u64 + 1)
+        .read_to_end(&mut opened)
+        .ok()?;
+    (opened.len() <= MAX_OPENED_DRAWING_BYTES && looks_like_svg(&opened)).then_some(opened)
+}
+
 /// Whether bytes are an SVG drawing: XML whose outermost element is `svg`,
 /// after the XML line, comments and a document type of `svg`. A web page
 /// that holds a drawing is not one.
@@ -255,6 +275,28 @@ mod tests {
             assert!(!looks_like_svg(other.as_bytes()), "{other}");
         }
         assert!(!looks_like_svg(&[0x89, b'P', b'N', b'G']));
+    }
+
+    #[test]
+    fn opens_a_compressed_drawing_only() {
+        use std::io::Write;
+        let gzip = |bytes: &[u8]| {
+            let mut encoder =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(bytes).unwrap();
+            encoder.finish().unwrap()
+        };
+        let drawing = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\"/>";
+        assert_eq!(
+            opened_drawing(&gzip(drawing)).as_deref(),
+            Some(&drawing[..])
+        );
+        // A compressed web page, plain bytes, and a drawing that opens too large are not.
+        assert_eq!(opened_drawing(&gzip(b"<html><svg/></html>")), None);
+        assert_eq!(opened_drawing(drawing), None);
+        let mut huge = b"<svg>".to_vec();
+        huge.resize(MAX_OPENED_DRAWING_BYTES + 10, b' ');
+        assert_eq!(opened_drawing(&gzip(&huge)), None);
     }
 
     fn pixel(bytes: &[u8], x: u32, y: u32) -> [u8; 3] {

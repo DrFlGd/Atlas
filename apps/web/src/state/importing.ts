@@ -2540,7 +2540,7 @@ async function runPages(
             );
             // The pages it links to join this go, when the person chose that.
             if (following && links.length > 0) {
-              await followFrom(index, url, importer, links);
+              await followFrom(index, url, importer, links, outcome.packId);
             }
           } else if (importer.fetch && outcome.kind === 'failed') {
             void noteWikiFailed(importer.id, url, outcome.message);
@@ -2594,22 +2594,44 @@ async function runPages(
     Math.max(firstPauseMs, pages[0] ? pauseLeft(sitePauseMs(pages[0].importer, pages[0].url)) : 0),
     concurrency,
   );
+  /**
+   * The keys of every page read before into a game, from the pages it was
+   * read from as kept on this computer: the Library's listing names at
+   * most its first 1,000 (`MAX_SOURCE_PAGES` of the shell), and a wiki
+   * read from thousands of pages has more. Read once a go for each game,
+   * then each page this go reads joins them.
+   */
+  const readInGame = new Map<string, Promise<Set<string>>>();
+  const keysReadInGame = (packId: string, importerId: string): Promise<Set<string>> => {
+    let keys = readInGame.get(packId);
+    if (!keys) {
+      keys = shell.library
+        .importSourceList(packId, importerId)
+        .catch(() => [])
+        .then((pages) => new Set(pages.flatMap((page) => keysOf(page.url))));
+      readInGame.set(packId, keys);
+    }
+    return keys;
+  };
   /** Adds the pages a page read links to, as `follow` says, within the go's limit. */
   async function followFrom(
     index: number,
     url: string,
     importer: AtlasImporter,
     links: readonly string[],
+    packId: string,
   ): Promise<void> {
     const notes = await loadWikiNotes(importer.id).catch(() => null);
     const depth = depths[index] ?? 0;
+    const inGame = await keysReadInGame(packId, importer.id);
+    for (const key of keysOf(url)) inGame.add(key);
     const { add } = pagesToFollow({
       follow: follow?.get(importer.id) ?? 'ticked',
       depth,
       links,
       importer,
       inGo,
-      read: recordedKeys(),
+      read: new Set([...recordedKeys(), ...inGame]),
       leftOut: new Set(notes?.leftOut ?? []),
       ...(notes ? { otherNames: notes.otherNames } : {}),
     });

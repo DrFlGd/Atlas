@@ -23,6 +23,8 @@ import { StopDetails } from '../components/StopDetails';
 import { desktop, type Detail, type DownloadSnapshot, type ListedPack } from '../desktop';
 import { downloadsOffered, importsOffered } from '../features';
 import { notify } from '../state/actions';
+import { PictureFailures } from '../components/PictureFailures';
+import { picturesLine } from '../components/pictureFailureText';
 import { numberFormat } from '../state/derived';
 import { loadDownloads, loadDownloadSettings } from '../state/downloads';
 import { loadJobs } from '../state/downloadsView';
@@ -1025,6 +1027,20 @@ export function PhotosCard({ id, facts, kind }: { id: string; facts: GameFacts; 
         {state}
       </p>
       {job && going ? <Bar done={job.done} total={job.total} label={noun} /> : null}
+      {job && job.failed > 0 ? (
+        <p className="library-card-note" data-testid="library-photos-failed">
+          {picturesLine(job, noun)}.
+        </p>
+      ) : null}
+      {job ? (
+        <PictureFailures
+          packId={id}
+          job={job}
+          onRetried={() => {
+            void act(id, shown, () => Promise.resolve());
+          }}
+        />
+      ) : null}
       {job?.state === 'stopped' && job.stopDetail ? <StopDetails detail={job.stopDetail} /> : null}
       <div className="row-actions wrap">
         {main}

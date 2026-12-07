@@ -76,6 +76,8 @@ export interface OpenPage {
   since: number;
   /** It waits for the person in its window. */
   waiting: boolean;
+  /** Why it waits, as the page's reader or the window said ("Why it waits: …."), once it says. */
+  why?: string | null;
 }
 
 /** The most errors a job keeps for the person to see. */

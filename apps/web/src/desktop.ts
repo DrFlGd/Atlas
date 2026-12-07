@@ -100,6 +100,20 @@ export interface DownloadSnapshot {
   statusRevision: number;
   /** When it ended (done, cancelled or stopped), in milliseconds since 1970; null while not over. */
   finishedAt?: number | null;
+  /**
+   * Pictures of a photo job that could not be kept, in the order they
+   * failed (at most 500; `failed` counts all): never for map images.
+   */
+  failures?: FailedPicture[];
+}
+
+/** A picture a photo job could not keep: its address, why, and the answer code when there was one. */
+export interface FailedPicture {
+  url: string;
+  reason: string;
+  status: number | null;
+  /** No answer came at all (the connection or a time-out). */
+  noAnswer: boolean;
 }
 
 /** One job of this app, for the Downloads panel (see {@link DesktopBridge.tiles.jobs}). */
@@ -1883,6 +1897,8 @@ export interface DesktopBridge {
     photosStartAgain(packId: string): Promise<DownloadSnapshot>;
     /** "Get this map's icons": downloads the pictures of the pack's types only. */
     photosStartTypes(packId: string): Promise<DownloadSnapshot>;
+    /** "Try these again": the pictures at these addresses (those a photo job could not keep) once more each. */
+    photosRetry(packId: string, addresses: readonly string[]): Promise<DownloadSnapshot>;
     photosPause(packId: string): Promise<DownloadSnapshot>;
     photosResume(packId: string): Promise<DownloadSnapshot>;
     photosCancel(packId: string): Promise<void>;
@@ -2449,6 +2465,7 @@ function noDownloads(): DesktopBridge['tiles'] {
     photosStart: missing,
     photosStartAgain: missing,
     photosStartTypes: missing,
+    photosRetry: missing,
     photosPause: missing,
     photosResume: missing,
     photosCancel: missing,
@@ -2558,6 +2575,8 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           photosStart: (packId) => call('photos_start', { packId }),
           photosStartAgain: (packId) => call('photos_start_again', { packId }),
           photosStartTypes: (packId) => call('photos_start_types', { packId }),
+          photosRetry: (packId, addresses) =>
+            call('photos_retry', { packId, addresses: [...addresses] }),
           photosPause: (packId) => call('photos_pause', { packId }),
           photosResume: (packId) => call('photos_resume', { packId }),
           photosCancel: (packId) => call('photos_cancel', { packId }),

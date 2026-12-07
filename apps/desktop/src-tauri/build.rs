@@ -145,6 +145,7 @@ const DOWNLOAD_COMMANDS: &[&str] = &[
     "photos_start",
     "photos_start_again",
     "photos_start_types",
+    "photos_retry",
     "photos_pause",
     "photos_resume",
     "photos_cancel",

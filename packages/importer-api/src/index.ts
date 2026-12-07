@@ -2705,11 +2705,39 @@ const catalogueOutcomeSchema = z.discriminatedUnion('ok', [
   failureSchema,
 ]);
 
-/** The key two addresses of one page share: the address without its query, fragment and a trailing slash. */
+/**
+ * Characters a path may hold as they are, so that their escaped spelling
+ * (`%21`, `%27`) names the same page: letters, digits and the marks no
+ * address gives a meaning of its own inside a path part. `/`, `?`, `#`
+ * and `%` keep their escapes.
+ */
+const PLAIN_IN_PATH = /^[A-Za-z0-9\-._~!$&'()*+,;=:@]$/u;
+
+/**
+ * A path spelt one way: each escape of a character a path may hold as it
+ * is ({@link PLAIN_IN_PATH}) written as that character, every other escape
+ * in capitals (`%ce%b4` as `%CE%B4`, as an address with `δ` is written).
+ * So `Stick%21` and `Stick!`, `Druid%27s_Crow` and `Druid's_Crow` are one
+ * page, as a wiki serves them.
+ */
+export function plainPath(path: string): string {
+  return path.replace(/%([0-9A-Fa-f]{2})/gu, (_escape, hex: string) => {
+    const char = String.fromCharCode(Number.parseInt(hex, 16));
+    return PLAIN_IN_PATH.test(char) ? char : `%${hex.toUpperCase()}`;
+  });
+}
+
+/**
+ * The key two addresses of one page share: the address without its query,
+ * fragment and a trailing slash, its path spelt one way ({@link plainPath}).
+ * The one place the app tells whether two addresses are one page: the
+ * pages a wiki lists, the pages read and the pages they link to are all
+ * compared by it.
+ */
 export function pageKey(text: string): string {
   try {
     const url = new URL(text.trim());
-    const path = url.pathname.replace(/\/+$/, '');
+    const path = plainPath(url.pathname.replace(/\/+$/, ''));
     return `${url.protocol}//${siteOf(url)}${url.port ? `:${url.port}` : ''}${path}`;
   } catch {
     return text.trim();

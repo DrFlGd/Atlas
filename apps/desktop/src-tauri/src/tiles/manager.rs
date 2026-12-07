@@ -152,6 +152,28 @@ pub struct Snapshot {
     /// When the job ended (done, cancelled or stopped), in milliseconds
     /// since 1970; none while it is not over.
     pub finished_at: Option<u64>,
+    /// Pictures of a photo job that could not be kept, in the order they
+    /// failed, each with its address and why: at most
+    /// [`MAX_LISTED_FAILURES`], the count of all is `failed`. Always empty
+    /// for map images.
+    pub failures: Vec<FailedImage>,
+}
+
+/// The most failed pictures a job lists; `failed` counts all of them.
+pub const MAX_LISTED_FAILURES: usize = 500;
+
+/// A picture a photo job could not keep.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedImage {
+    /// The address asked for.
+    pub url: String,
+    /// Why, in words: the answer, or that none came.
+    pub reason: String,
+    /// The answer code, when the site answered with one that is not a success.
+    pub status: Option<u16>,
+    /// No answer came at all (the connection or a time-out).
+    pub no_answer: bool,
 }
 
 struct Progress {
@@ -911,6 +933,7 @@ impl DownloadManager {
                 seconds_left: Some(estimate_seconds(&pace, total, typical_bytes)),
                 status_revision,
                 finished_at: None,
+                failures: Vec::new(),
             },
             layer_maps,
             recent: VecDeque::new(),
@@ -1286,11 +1309,18 @@ impl DownloadManager {
             Ok(()) => {
                 snapshot.state = JobState::Done;
                 if snapshot.failed > 0 {
-                    snapshot.reason = Some(format!(
-                        "{} {} could not be downloaded. Download again to retry them.",
-                        snapshot.failed,
-                        if photos { "photos" } else { "map images" }
-                    ));
+                    snapshot.reason = Some(if photos {
+                        format!(
+                            "{} {} could not be kept. They are listed with why; Try these again asks for them once more.",
+                            snapshot.failed,
+                            if snapshot.failed == 1 { "picture" } else { "pictures" }
+                        )
+                    } else {
+                        format!(
+                            "{} map images could not be downloaded. Download again to retry them.",
+                            snapshot.failed
+                        )
+                    });
                 }
                 if !photos {
                     self.remove_record(pack_id);

@@ -940,6 +940,25 @@ pub async fn photos_start_types(manager: Manager<'_>, pack_id: String) -> Result
     manager.start_type_pictures(&pack_id)
 }
 
+/// "Try these again": the pictures at these addresses (those a photo job
+/// could not keep), asked for once more each, as a photo job of their own.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn photos_retry(
+    manager: Manager<'_>,
+    pack_id: String,
+    addresses: Vec<String>,
+) -> Result<Snapshot, String> {
+    if addresses.is_empty() || addresses.len() > 10_000 {
+        return Err("No pictures to try again.".to_owned());
+    }
+    crate::keep::changed(&pack_id);
+    let manager = Arc::clone(&manager);
+    tokio::task::spawn_blocking(move || manager.start_photos_only(&pack_id, &addresses))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 /// "Download again at full size": the photos kept smaller before, asked
 /// for once more each, with those not here yet.
 #[cfg(feature = "downloads")]

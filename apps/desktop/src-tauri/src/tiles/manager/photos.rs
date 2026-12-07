@@ -47,7 +47,7 @@ use crate::{
     library::MAX_PACK_FILE_BYTES,
     packfile::{card_copy_path, has_card_copy, is_picture_path},
     tiles::{
-        download::{Task, Transform},
+        download::{no_answer, status_of_reason, Task, Transform},
         downscale::{looks_like_gif, looks_like_svg},
     },
 };
@@ -771,6 +771,36 @@ fn encode(image: &DynamicImage, format: ImageFormat) -> Result<Vec<u8>, String> 
     Ok(out.into_inner())
 }
 
+/// A picture that could not be kept, for the job's list.
+fn failed_picture(task: &Task, reason: &str) -> FailedImage {
+    FailedImage {
+        url: task.url.clone(),
+        reason: reason
+            .trim()
+            .trim_end_matches('.')
+            .chars()
+            .take(300)
+            .collect(),
+        status: status_of_reason(reason),
+        no_answer: no_answer(reason),
+    }
+}
+
+/// The log line of a picture that could not be kept: its address, the
+/// answer code when there was one, and why.
+fn failure_line(failure: &FailedImage) -> String {
+    format!(
+        "Picture not kept: {} | {} | {} | the download goes on with the next picture",
+        failure.url,
+        match failure.status {
+            Some(status) => format!("answer code {status}"),
+            None if failure.no_answer => "no answer".to_owned(),
+            None => "answered, no error code".to_owned(),
+        },
+        failure.reason
+    )
+}
+
 fn host_text(address: &str) -> String {
     reqwest::Url::parse(address)
         .ok()
@@ -864,15 +894,49 @@ impl DownloadManager {
         self.start_photos_with(pack_id, true, false)
     }
 
+    /// "Try these again": [`Self::start_photos`] for the pictures at these
+    /// addresses only (a picture's address, or the copy its page showed),
+    /// as the same job.
+    pub fn start_photos_only(
+        self: &Arc<Self>,
+        pack_id: &str,
+        addresses: &[String],
+    ) -> Result<Snapshot, String> {
+        let only: HashSet<String> = addresses.iter().cloned().collect();
+        self.start_photos_with_only(pack_id, false, false, Some(&only))
+    }
+
     fn start_photos_with(
         self: &Arc<Self>,
         pack_id: &str,
         again: bool,
         types_only: bool,
     ) -> Result<Snapshot, String> {
+        self.start_photos_with_only(pack_id, again, types_only, None)
+    }
+
+    fn start_photos_with_only(
+        self: &Arc<Self>,
+        pack_id: &str,
+        again: bool,
+        types_only: bool,
+        only: Option<&HashSet<String>>,
+    ) -> Result<Snapshot, String> {
         let store = self.store(pack_id)?;
         let root = store.bundled.clone().expect("set by store()");
         let mut all = photo_tasks(&root)?;
+        if let Some(only) = only {
+            all.retain(|task| {
+                only.contains(&task.url)
+                    || task
+                        .shown_at
+                        .as_ref()
+                        .is_some_and(|shown| only.contains(shown))
+            });
+            if all.is_empty() {
+                return Err("None of those pictures is listed by this pack now.".to_owned());
+            }
+        }
         if types_only {
             all.retain(|task| task.of_type);
             if all.is_empty() {
@@ -951,6 +1015,7 @@ impl DownloadManager {
                 )),
                 status_revision,
                 finished_at: None,
+                failures: Vec::new(),
             },
             layer_maps: vec![0],
             recent: VecDeque::new(),
@@ -965,9 +1030,12 @@ impl DownloadManager {
             concurrency: 1,
             ..pace
         }));
+        // A picture that cannot be kept is skipped: only pictures that get
+        // no answer at all, ten in a row, stop the job (a lost connection).
         let settings = Settings {
             concurrency: 1,
             max_tile_bytes: MAX_PHOTO_BYTES,
+            stop_only_without_answer: true,
             ..self.settings.clone()
         };
         let transform = photo_transform(&all, store.clone(), photo_size);
@@ -1066,6 +1134,14 @@ impl DownloadManager {
                         progress.record(task, outcome);
                         if matches!(outcome, Outcome::Saved(_)) {
                             progress.snapshot.status_revision += 1;
+                        }
+                        if let Outcome::Failed(reason) = outcome {
+                            let failure = failed_picture(task, reason);
+                            log.warn(Area::Download, failure_line(&failure));
+                            let failures = &mut progress.snapshot.failures;
+                            if failures.len() < MAX_LISTED_FAILURES {
+                                failures.push(failure);
+                            }
                         }
                         progress.progress_line()
                     };
@@ -1674,6 +1750,197 @@ mod tests {
         assert_eq!(size_of(&c), (30, 20));
         // Nothing the drawing names was asked for.
         assert_eq!(server.seen().len(), 3);
+    }
+
+    /// Bytes as base64, for a picture held inside a drawing.
+    fn base64(bytes: &[u8]) -> String {
+        const LETTERS: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let n = chunk
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, byte)| n | (u32::from(*byte) << (16 - 8 * i)));
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(char::from(LETTERS[((n >> (18 - 6 * i)) & 63) as usize]));
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn draws_a_picture_held_inside_a_drawing_and_opens_a_compressed_one() {
+        use std::io::Write;
+        // A drawing made of one picture inside it, as drawings exported
+        // from a game's files often are: drawn, not left empty.
+        let inside = picture(8, 8, ImageFormat::Png);
+        let drawing = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="8" height="8"><image width="8" height="8" xlink:href="data:image/png;base64,{}"/></svg>"#,
+            base64(&inside)
+        );
+        let drawn = draw_svg(drawing.as_bytes()).unwrap().to_rgba8();
+        assert_eq!(drawn.get_pixel(32, 32).0, [90, 140, 60, 255]);
+        // A drawing sent compressed is opened, then drawn.
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(DRAWING.as_bytes()).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let opened = crate::tiles::downscale::opened_drawing(&compressed).unwrap();
+        let png = shrink_photo(opened, Path::new("pictures/a.png")).unwrap();
+        assert_eq!(size_of(&png), (80, 40));
+    }
+
+    /// A pack listing `count` pictures, `p0.svg` to `p<count - 1>.svg`, on `server`.
+    fn many_pack(dir: &Path, server: &MockServer, count: usize) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            r#"{"schemaVersion":2,"gameId":"t","title":"Test Isle","packVersion":"1.0.0"}"#,
+        )
+        .unwrap();
+        let pictures: Vec<String> = (0..count)
+            .map(|n| {
+                format!(
+                    r#"{{"id":"t:picture:p{n}","file":"pictures/p{n}.png","shareable":false,"remote":"{}"}}"#,
+                    server.url(&format!("/images/p{n}.svg?1"))
+                )
+            })
+            .collect();
+        fs::write(
+            dir.join("pictures.json"),
+            format!("[{}]", pictures.join(",")),
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn skips_pictures_it_cannot_keep_lists_them_and_tries_those_again() {
+        ensure_crypto();
+        let png = picture(20, 20, ImageFormat::Png);
+        let server = MockServer::start(Arc::new(move |path: &str, _| {
+            let n: usize = path
+                .trim_start_matches("/images/p")
+                .split('.')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(99);
+            match n {
+                // Twelve in a row that the site answers but that cannot be kept.
+                0..=3 => Reply::status(406),
+                4..=7 => Reply {
+                    headers: vec![("Content-Type", "text/plain".to_owned())],
+                    body: b"no picture here".to_vec(),
+                    ..Reply::status(200)
+                },
+                8..=11 => Reply {
+                    headers: vec![("Content-Type", "image/svg+xml".to_owned())],
+                    body: b"<svg xmlns=\"http://www.w3.org/2000/svg\"><g></svg>".to_vec(),
+                    ..Reply::status(200)
+                },
+                12 => Reply {
+                    headers: vec![("Content-Type", "image/svg+xml".to_owned())],
+                    body: DRAWING.as_bytes().to_vec(),
+                    ..Reply::status(200)
+                },
+                _ => Reply::image(png.clone()),
+            }
+        }))
+        .await;
+        let dir = TempDir::new("photo-skips");
+        let pack_dir = dir.0.join("pack");
+        many_pack(&pack_dir, &server, 14);
+        let manager = manager(&dir, &pack_dir);
+        manager.start_photos("t").unwrap();
+        let done = wait_done(&manager, "t").await;
+        // Not stopped after ten in a row: each is skipped and listed.
+        assert_eq!(done.state, JobState::Done, "{:?}", done.reason);
+        assert_eq!((done.saved, done.failed, done.done), (2, 12, 14));
+        assert_eq!(done.failures.len(), 12);
+        let first = &done.failures[0];
+        assert_eq!(first.url, server.url("/images/p0.svg?1"));
+        assert_eq!(first.status, Some(406));
+        assert!(first.reason.contains("HTTP 406"), "{}", first.reason);
+        assert!(!first.no_answer);
+        assert_eq!(done.failures[4].status, None);
+        assert!(
+            done.failures[4].reason.contains("not an image"),
+            "{}",
+            done.failures[4].reason
+        );
+        assert!(
+            done.failures[8].reason.contains("drawing"),
+            "{}",
+            done.failures[8].reason
+        );
+        assert!(done
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("12 pictures could not be kept"));
+        assert!(pack_dir.join("pictures/p12.png").exists());
+        // Each is in the activity log with its address and its answer code.
+        let log = fs::read_dir(dir.0.join("logs"))
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap_or_default())
+            .collect::<String>();
+        assert!(
+            log.contains(&format!(
+                "Picture not kept: {} | answer code 406 | HTTP 406",
+                server.url("/images/p0.svg?1")
+            )),
+            "{log}"
+        );
+        // "Try these again": only those asked for.
+        let asked = server.seen().len();
+        manager
+            .start_photos_only(
+                "t",
+                &[
+                    server.url("/images/p0.svg?1"),
+                    server.url("/images/p5.svg?1"),
+                ],
+            )
+            .unwrap();
+        let again = wait_done(&manager, "t").await;
+        assert_eq!((again.total, again.failed), (2, 2));
+        assert_eq!(server.seen().len(), asked + 2);
+        assert!(manager
+            .start_photos_only("t", &["https://elsewhere.example.com/x.svg".to_owned()])
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn stops_after_ten_pictures_in_a_row_get_no_answer() {
+        ensure_crypto();
+        let server = MockServer::start(Arc::new(|_: &str, _| Reply {
+            hang_up: true,
+            ..Reply::status(200)
+        }))
+        .await;
+        let dir = TempDir::new("photo-no-answer");
+        let pack_dir = dir.0.join("pack");
+        many_pack(&pack_dir, &server, 14);
+        let manager = manager(&dir, &pack_dir);
+        manager.start_photos("t").unwrap();
+        let done = wait_done(&manager, "t").await;
+        assert_eq!(done.state, JobState::Stopped);
+        assert_eq!(done.failed, 10);
+        assert!(done
+            .failures
+            .iter()
+            .all(|failure| failure.no_answer && failure.status.is_none()));
+        assert!(
+            done.reason
+                .as_deref()
+                .unwrap()
+                .starts_with("10 pictures in a row got no answer"),
+            "{:?}",
+            done.reason
+        );
     }
 
     /// A pack with one picture kept at full size, `remote` and `shown` on `server`.
