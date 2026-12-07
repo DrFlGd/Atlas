@@ -23,7 +23,9 @@ describe('importLive', () => {
       ...NOTHING,
       pages: { total: 10, read: 4, failed: 0 },
       run: { status: 'running', done: 1, total: 3, needsYou: true },
-      downloads: [{ noun: 'map images', job: { state: 'running', done: 1, total: 2 } }],
+      downloads: [
+        { noun: 'map images', job: { state: 'running', done: 1, total: 2, reason: null } },
+      ],
     });
     expect(live.state).toBe('needs-you');
     expect(live.line).toBe('Needs you: a page waits in its window');
@@ -46,7 +48,7 @@ describe('importLive', () => {
     const one = (state: 'running' | 'stopped' | 'queued' | 'paused') =>
       importLive({
         ...NOTHING,
-        downloads: [{ noun: 'pictures', job: { state, done: 1, total: 4 } }],
+        downloads: [{ noun: 'pictures', job: { state, done: 1, total: 4, reason: null } }],
       });
     expect(one('running')).toEqual({
       state: 'reading',

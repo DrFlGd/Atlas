@@ -64,7 +64,7 @@ export function siteFactsOf(url: string): Promise<SiteFacts | null> {
       const file = rulesFileFor(host, useSites.getState().entries);
       return {
         host,
-        title: file && file.on ? file.title : importer.title,
+        title: file?.on ? file.title : importer.title,
         way: inWindow ? 'window' : 'fetch',
         atOnce: Math.max(1, atOnce),
         pauseMs: sitePauseMs(importer, url),

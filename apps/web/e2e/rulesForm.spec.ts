@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { collectErrors } from './helpers';
+import { collectErrors, openSiteRules } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, pickSiteFile, realErrors, setUp } from './fakeShell';
 
@@ -54,19 +54,7 @@ const row = (page: Page, key: string) =>
 const setting = (editor: Locator, field: string) =>
   editor.locator(`[data-testid="rules-form-setting"][data-field="${field}"]`);
 
-async function openSites(page: Page): Promise<Locator> {
-  const section = page.getByTestId('section-settings');
-  if ((await section.count()) > 0) await section.click();
-  else {
-    if (!(await page.getByTestId('library').isVisible())) {
-      await page.getByTestId('maps-button').click();
-    }
-    await page.getByTestId('library-settings').click();
-  }
-  const sites = page.getByTestId('settings-sites');
-  await expect(sites).toBeVisible();
-  return sites;
-}
+const openSites = openSiteRules;
 
 /** Scrolls the settings back to their start, for a screenshot. */
 const toFormStart = (editor: Locator) =>

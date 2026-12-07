@@ -313,7 +313,7 @@ export function DownloadsScreen() {
         </div>
         <div className="downloads-columns">
           <div className="downloads-main">
-            {browsing ? <BrowseStrip phase={browsing} /> : null}
+            {browsing ? <BrowseStrip phase={browsing} testId="downloads-browsing" /> : null}
             {nothing ? (
               <div className="imp-empty" data-testid="downloads-empty">
                 <p>Nothing is being read, nothing waits its turn, and nothing was done today.</p>

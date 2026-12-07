@@ -70,7 +70,9 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
   );
 
   // Rename, and change what it reads.
+  // Rename, Change and Remove are behind More, with what its last session did.
   const pagesJob = jobs.nth(0);
+  await pagesJob.getByTestId('saved-job-more').click();
   await pagesJob.getByTestId('saved-job-rename').click();
   await pagesJob.getByTestId('saved-job-name-input').fill('East Field only');
   await pagesJob.getByTestId('saved-job-name-save').click();
@@ -80,6 +82,7 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
   await pagesJob.getByTestId('saved-job-change-save').click();
   await expect(pagesJob.getByTestId('saved-job-text')).toHaveText('Reads 1 page on Demo map site.');
   const gamesJob = jobs.nth(1);
+  await gamesJob.getByTestId('saved-job-more').click();
   await gamesJob.getByTestId('saved-job-change').click();
   await gamesJob.getByTestId('saved-job-game').filter({ hasText: 'Demo again' }).click();
   await gamesJob.getByTestId('saved-job-change-save').click();

@@ -110,6 +110,10 @@ export function useNowLine(): NowLine {
     share = done / Math.max(1, run.pages.length);
   } else if (licence) {
     text = 'A page waits for you to choose the wiki’s licence.';
+  } else if (phase.kind === 'browse' && !phase.ended) {
+    const last = phase.kept.at(-1);
+    const kept = phase.kept.length;
+    text = `browsing ${phase.site}${last ? `. Kept: ${last.title}` : ''}, ${kept === 1 ? '1 page kept' : `${kept.toLocaleString('en')} pages kept`}`;
   } else if (now) {
     text = `Downloading ${noun(now)} of ${gameTitle(now)}, ${downloadPercent(now.job)}%`;
     share = now.job.done / Math.max(1, now.job.total);

@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, realErrors, setMock, setUp } from './fakeShell';
-import { collectErrors } from './helpers';
+import { collectErrors, showAddWay } from './helpers';
 
 /**
  * "Make a 3D map from game files", against a stand-in for the desktop
@@ -181,6 +181,7 @@ test('makes 3D maps from a game’s files: the folder picked, levels ticked, per
     importers: [{ id: 'made-up-engine', title: 'Made-up engine files', source: IMPORTER }],
   });
   await page.getByTestId('add-map-button').click();
+  await showAddWay(page, 'file');
   const start = page.getByTestId('game-files-start');
   await expect(start).toContainText('Make a 3D map from game files');
   await page.screenshot({ path: `${SHOTS}/1-button.png` });

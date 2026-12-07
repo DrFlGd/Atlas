@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { collectErrors, storedSetting } from './helpers';
+import { collectErrors, openAdd, openSiteRules, showSettingsTopic, storedSetting } from './helpers';
 import { expect, test } from './layout';
 import {
   DOWNLOADS_BUILD,
@@ -76,12 +76,7 @@ const BY_RULES = {
 const row = (page: Page, key: string) =>
   page.locator(`[data-testid="site-row"][data-key="${key}"]`);
 
-async function openSites(page: Page) {
-  await page.getByTestId('section-settings').click();
-  const sites = page.getByTestId('settings-sites');
-  await expect(sites).toBeVisible();
-  return sites;
-}
+const openSites = openSiteRules;
 
 test('lists the files, adds one of the person’s off until switched on, and saves the guide', async ({
   page,
@@ -126,10 +121,10 @@ test('lists the files, adds one of the person’s off until switched on, and sav
   expect((await mock(page)).sites.switches.on).toEqual({});
   await sites.screenshot({ path: `${SHOTS}/sites-confirm.png` });
 
-  // Switched on, it takes the place of the importer's file for the same site.
+  // Switched on, it takes the place of the shipped file for the same site.
   await confirm.getByTestId('sites-confirm-on').click();
   await expect(own).toHaveAttribute('data-on', 'true');
-  await expect(own).toContainText('In place of the importer’s');
+  await expect(own).toContainText('In place of the shipped file');
   await expect(own).toContainText('As I browse');
   await expect(harbour).toContainText('Your file harbour-wiki.atlas-site.json is switched on');
   const on = (await mock(page)).sites.switches.on;
@@ -532,6 +527,7 @@ test('Settings, Adding: each default setting in a sentence, kept, and back to th
   const errors = collectErrors(page);
   await setUp(page, true, { others: OTHERS });
   await page.getByTestId('section-settings').click();
+  await showSettingsTopic(page, 'adding');
   const adding = page.getByTestId('settings-adding');
   await expect(adding).toBeVisible();
   await expect(adding.getByTestId('setting-adding-way')).toHaveValue('site');
@@ -558,7 +554,7 @@ test('Settings, Adding: each default setting in a sentence, kept, and back to th
     'Some settings differ from the defaults.',
   );
   // Where the person adds, the line names them.
-  await page.getByTestId('section-library').click();
+  await openAdd(page);
   await expect(page.getByTestId('adding-defaults-line-text')).toHaveText(
     'Default settings: pages read in a window of this app, where its file allows it; sources of one game kept apart; everything listed is added.',
   );
@@ -571,13 +567,15 @@ test('Settings, Adding: each default setting in a sentence, kept, and back to th
   expect(realErrors(errors)).toEqual([]);
 });
 
-test('Settings, Sites: how each site is found by a game’s name, with its list read and forgotten', async ({
+test('Settings, Finding by name: how each site is found by a game’s name, with its list read and forgotten', async ({
   page,
 }) => {
   const errors = collectErrors(page);
   await setUp(page, true, { others: OTHERS, wiki: EXAMPLE_WIKI });
-  const sites = await openSites(page);
-  const finding = sites.getByTestId('settings-finding');
+  // Finding by a game's name has its own topic in Settings.
+  await page.getByTestId('section-settings').click();
+  await showSettingsTopic(page, 'finding');
+  const finding = page.getByTestId('settings-finding');
   const site = (id: string) =>
     finding.locator(`[data-testid="settings-finding-site"][data-site="${id}"]`);
   await expect(site('example-wiki:wiki').getByTestId('settings-finding-how')).toHaveText(
