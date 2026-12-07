@@ -159,3 +159,50 @@ test('Settings lists its topics in a menu at the side, and finds a setting by it
   await expect(page.getByTestId('settings-sites')).toBeVisible();
   expect(realErrors(errors)).toEqual([]);
 });
+
+test('an address on a site with no rules file offers the set-up, which asks with drawings', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  // The importer that reads sites by rules files is the one that sets a site up.
+  await setUp(page, true, {
+    others: {
+      'harbour.example.net': {
+        headings: [{ title: 'The harbour', pages: ['Quay'] }],
+        pages: { Quay: { title: 'Quay', body: 'The quay is made of grey stone.' } },
+      },
+    },
+  });
+  await openAdd(page);
+  await page.getByTestId('add-map-url').fill('https://tides.example.com/guide/start');
+  const line = page.getByTestId('add-site-line');
+  await expect(line).toHaveAttribute('data-known', 'false');
+  await line.getByTestId('add-site-set-up').click();
+
+  // The set-up fills the window: its steps at the left, one question at a time.
+  const setup = page.getByTestId('site-setup');
+  await expect(setup).toBeVisible();
+  await expect(setup).toContainText('tides.example.com');
+  await expect(setup.getByTestId('site-setup-at')).toHaveText(/^Step 1 of \d+$/);
+  // Nothing is opened by itself: the page is looked at only when asked.
+  expect((await mock(page)).events.filter((e) => e.url?.includes('tides.example.com'))).toEqual([]);
+  await setup.getByTestId('site-setup-next').click();
+  await expect(setup.getByTestId('site-setup-at')).toHaveText(/^Step 2 of \d+$/);
+
+  // What the site is: three choices, each a drawing with its words.
+  for (const type of ['wiki', 'guide', 'map']) {
+    await expect(setup.getByTestId(`site-setup-type-${type}`).locator('svg')).toBeVisible();
+  }
+  const guide = setup.getByTestId('site-setup-type-guide');
+  await guide.click();
+  await expect(guide).toHaveAttribute('data-checked', 'true');
+  await expect(guide.getByRole('radio')).toBeChecked();
+  await expect(setup.getByTestId('site-setup-type-wiki')).toHaveAttribute('data-checked', 'false');
+  // By keyboard too: the arrows move among the choices.
+  await guide.getByRole('radio').press('ArrowRight');
+  await expect(setup.getByTestId('site-setup-type-map').getByRole('radio')).toBeChecked();
+
+  await setup.getByTestId('site-setup-close').click();
+  await expect(setup).toBeHidden();
+  expect(realErrors(errors)).toEqual([]);
+});
