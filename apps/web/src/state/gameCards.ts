@@ -1,5 +1,4 @@
 import { coverPlan, type CoverPlan, type PackEntry } from '@atlas/core';
-import { readTile } from '@atlas/core/mapview';
 import { create } from 'zustand';
 import { useAtlas, type LoadedGame } from './store';
 
@@ -62,6 +61,8 @@ async function drawCover(
   source: { type: 'pmtiles' | 'xyz'; url: string },
 ): Promise<string | null> {
   if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') return null;
+  // The map code is loaded when a picture is first drawn, not with this file.
+  const { readTile } = await import('@atlas/core/mapview');
   const blobs = await Promise.all(
     plan.tiles.map((tile) => readTile(source, tile.z, tile.x, tile.y)),
   );
