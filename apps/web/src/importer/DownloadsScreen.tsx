@@ -280,7 +280,7 @@ export function DownloadsScreen() {
           <div className="downloads-tile" data-testid="downloads-tile-next">
             <UiIcon name="numbered" size={22} />
             <span className="imp-stat">
-              <strong>{status.waiting + saved.length}</strong>
+              <strong>{status.waiting}</strong>
               <span>Next</span>
             </span>
           </div>

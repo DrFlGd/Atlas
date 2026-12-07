@@ -50,7 +50,7 @@ jobs:
           ATLAS_ENABLE_DOWNLOADS: '1'
         run: |
           pnpm build
-          pnpm --filter @atlas/web test:e2e e2e/downloads.spec.ts e2e/wiki.spec.ts e2e/sites.spec.ts
+          pnpm --filter @atlas/web test:e2e e2e/downloads.spec.ts e2e/wiki.spec.ts e2e/sites.spec.ts e2e/importWorkspace.spec.ts
 
       - name: Upload Playwright results
         if: failure()

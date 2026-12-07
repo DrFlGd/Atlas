@@ -552,7 +552,8 @@ function WhatWillHappen({
     <Card label="What will happen" testId="add-what-will-happen">
       <Heading level={2}>What will happen</Heading>
       <StageLine upright stages={stages} testId="add-stages" />
-      {facts ? (
+      {/* Before a session starts: once pages are read, the steps above say how far they are. */}
+      {facts && (phase.kind === 'idle' || phase.kind === 'choose') ? (
         <p className="imp-note imp-note-accent" data-testid="add-can-start">
           <UiIcon name="sparkle" size={16} />
           {sameSite
