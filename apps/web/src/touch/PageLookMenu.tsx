@@ -1,7 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { LookChoice } from '@atlas/schema';
+import type { LookChoice, PageLayout } from '@atlas/schema';
 import { UiIcon } from '../components/icons';
+import type { GuideSource } from '../state/guideSources';
 import { canChangeOwnPages, chooseLook, lookOf, useOwnPages } from '../state/ownPages';
+import {
+  choosePageLayout,
+  packPageLayout,
+  pageLayoutOf,
+  usePageLayouts,
+} from '../state/pageLayoutChoice';
 import type { LoadedGame } from '../state/store';
 
 /** The two looks a wiki's pages are shown in, as the menu names them. */
@@ -18,6 +25,20 @@ const LOOK_NAMES: readonly { look: LookChoice; name: string; says: string }[] = 
   },
 ];
 
+/** The two layouts a source's pages are shown in (see `pageLayout.ts` in `@atlas/schema`). */
+const LAYOUT_NAMES: readonly { layout: PageLayout; name: string; says: string }[] = [
+  {
+    layout: 'wiki',
+    name: 'Wiki layout',
+    says: 'The menu beside the page, as a tree of its sections.',
+  },
+  {
+    layout: 'guide',
+    name: 'Guide layout',
+    says: 'The menu in a bar across the top, the page’s headings beside the page, the text wider.',
+  },
+];
+
 /**
  * "Atlas look" or "Wiki's look", beside "Page width" in the head of
  * Guides, and in the head on a phone: whether the game's pages are shown
@@ -27,18 +48,42 @@ const LOOK_NAMES: readonly { look: LookChoice; name: string; says: string }[] = 
  * built again and travels in a pack file with their pages; without one,
  * the look the site's rules file chose is shown (the wiki's, unless it
  * says otherwise).
+ *
+ * The same button chooses the layout of the pages of the source shown,
+ * where it has a menu: "Wiki layout" or "Guide layout" (see
+ * `GuideLayout.tsx`). The site's rules file says which a source has at
+ * first; the person's choice is kept on this device, for that source
+ * (see `pageLayoutChoice.ts`).
  */
-export function PageLookMenu({ game }: { game: LoadedGame }) {
+export function PageLookMenu({
+  game,
+  source,
+}: {
+  game: LoadedGame;
+  /** The source shown, where it has a menu: its layout can be chosen. */
+  source?: GuideSource | undefined;
+}) {
   const state = useOwnPages();
-  const { look, site, offered } = lookOf(game, state);
-  const can = canChangeOwnPages(state);
+  const { look, site, offered: lookOffered } = lookOf(game, state);
+  const layouts = usePageLayouts((s) => s.chosen);
+  const layout = source ? pageLayoutOf(source, layouts) : null;
+  const siteLayout = source ? packPageLayout(source) : null;
+  // The look is kept with the person's own pages; the layout on the device.
+  const canLook = canChangeOwnPages(state);
+  const offered = lookOffered || layout !== null;
+  const can = canLook || layout !== null;
+  const count = (lookOffered ? LOOK_NAMES.length : 0) + (layout !== null ? LAYOUT_NAMES.length : 0);
   const [open, setOpen] = useState(false);
   const menu = useId();
   const root = useRef<HTMLSpanElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
     if (!open) return;
-    items.current[LOOK_NAMES.findIndex((item) => item.look === look)]?.focus();
+    (
+      items.current.find(
+        (item) => item?.getAttribute('aria-checked') === 'true' && !item.disabled,
+      ) ?? items.current.find((item) => item && !item.disabled)
+    )?.focus();
     const onDown = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -46,11 +91,19 @@ export function PageLookMenu({ game }: { game: LoadedGame }) {
     return () => {
       document.removeEventListener('pointerdown', onDown);
     };
-    // Focus the chosen look only when the menu opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   if (!offered) return null;
-  const label = `Look of the pages: ${LOOK_NAMES.find((item) => item.look === look)!.name}`;
+  const label = [
+    lookOffered
+      ? `Look of the pages: ${LOOK_NAMES.find((item) => item.look === look)!.name}`
+      : null,
+    layout !== null
+      ? `Layout of the pages: ${LAYOUT_NAMES.find((item) => item.layout === layout)!.name}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join('. ');
+  const first = lookOffered ? LOOK_NAMES.length : 0;
   return (
     <span
       ref={root}
@@ -64,7 +117,14 @@ export function PageLookMenu({ game }: { game: LoadedGame }) {
           root.current?.querySelector<HTMLButtonElement>('button')?.focus();
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
-          items.current[(Math.max(at, 0) + 1) % LOOK_NAMES.length]?.focus();
+          const step = event.key === 'ArrowDown' ? 1 : count - 1;
+          for (let n = 1; n <= count; n++) {
+            const next = items.current[(Math.max(at, 0) + step * n) % count];
+            if (next && !next.disabled) {
+              next.focus();
+              break;
+            }
+          }
         }
       }}
     >
@@ -77,7 +137,8 @@ export function PageLookMenu({ game }: { game: LoadedGame }) {
         aria-expanded={open}
         aria-controls={open ? menu : undefined}
         data-testid="guides-look"
-        data-look={look}
+        data-look={lookOffered ? look : undefined}
+        data-layout={layout ?? undefined}
         disabled={!can}
         onClick={() => {
           setOpen(!open);
@@ -86,8 +147,13 @@ export function PageLookMenu({ game }: { game: LoadedGame }) {
         <UiIcon name="look" size={20} />
       </button>
       {open ? (
-        <div id={menu} className="guides-width-menu" role="menu" aria-label="Look of the pages">
-          {LOOK_NAMES.map((item, n) => (
+        <div
+          id={menu}
+          className="guides-width-menu"
+          role="menu"
+          aria-label="Look and layout of the pages"
+        >
+          {(lookOffered ? LOOK_NAMES : []).map((item, n) => (
             <button
               key={item.look}
               ref={(button) => {
@@ -98,6 +164,7 @@ export function PageLookMenu({ game }: { game: LoadedGame }) {
               aria-checked={item.look === look}
               className="guides-width-item"
               data-testid={`guides-look-${item.look}`}
+              disabled={!canLook}
               onClick={() => {
                 chooseLook(item.look);
                 setOpen(false);
@@ -117,10 +184,53 @@ export function PageLookMenu({ game }: { game: LoadedGame }) {
               </span>
             </button>
           ))}
-          <p className="guides-width-note">
-            Kept with your own pages. The wiki’s look is for your own use: a pack file leaves it out
-            unless you include it.
-          </p>
+          {lookOffered ? (
+            <p className="guides-width-note">
+              Kept with your own pages. The wiki’s look is for your own use: a pack file leaves it
+              out unless you include it.
+            </p>
+          ) : null}
+          {source && layout !== null
+            ? LAYOUT_NAMES.map((item, n) => (
+                <button
+                  key={item.layout}
+                  ref={(button) => {
+                    items.current[first + n] = button;
+                  }}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={item.layout === layout}
+                  className={
+                    n === 0 && lookOffered
+                      ? 'guides-width-item guides-width-item-apart'
+                      : 'guides-width-item'
+                  }
+                  data-testid={`guides-layout-${item.layout}`}
+                  onClick={() => {
+                    choosePageLayout(source.gameId, item.layout);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="guides-width-check" aria-hidden="true">
+                    {item.layout === layout ? <UiIcon name="check" size={16} /> : null}
+                  </span>
+                  <span className="guides-width-words">
+                    <span className="guides-width-name">
+                      {item.name}
+                      {item.layout === siteLayout && siteLayout === 'guide' ? (
+                        <span className="guides-width-site"> · the site’s rules file chose it</span>
+                      ) : null}
+                    </span>
+                    <span className="guides-width-says">{item.says}</span>
+                  </span>
+                </button>
+              ))
+            : null}
+          {layout !== null ? (
+            <p className="guides-width-note">
+              The layout is kept on this device, for the pages of this source.
+            </p>
+          ) : null}
         </div>
       ) : null}
     </span>

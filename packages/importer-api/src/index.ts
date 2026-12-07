@@ -286,6 +286,15 @@ export interface ImportContext {
    */
   keepsPageWidth?: boolean;
   /**
+   * Optional: true when the app keeps the manifest's `pageLayout`, the
+   * layout the pages of the site are shown in (see `pageLayout.ts` in
+   * `@atlas/schema`): `guide` for a site whose rules file takes its menu
+   * from the bar across the top of its pages (`menu.from` is `top`). An
+   * app that does not say so refuses a pack that has it, as any field it
+   * does not know, so an importer writes it only when this is true.
+   */
+  keepsPageLayout?: boolean;
+  /**
    * Optional: true when the app keeps a wiki's own look, the pack's
    * `look.json` (see `wikiLook.ts` in `@atlas/schema` and in this package):
    * `look` of {@link PackData}. An app that does not say so refuses a pack

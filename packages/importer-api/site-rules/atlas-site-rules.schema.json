@@ -704,7 +704,7 @@
                     "properties": {
                       "from": {
                         "type": "string",
-                        "enum": ["both", "main", "side"]
+                        "enum": ["both", "main", "side", "top"]
                       },
                       "headings": {
                         "type": "string"
@@ -1457,7 +1457,7 @@
                     "properties": {
                       "from": {
                         "type": "string",
-                        "enum": ["both", "main", "side"]
+                        "enum": ["both", "main", "side", "top"]
                       },
                       "headings": {
                         "type": "string"
@@ -2219,7 +2219,7 @@
                     "properties": {
                       "from": {
                         "type": "string",
-                        "enum": ["both", "main", "side"]
+                        "enum": ["both", "main", "side", "top"]
                       },
                       "headings": {
                         "type": "string"
@@ -5029,7 +5029,7 @@
               "properties": {
                 "from": {
                   "type": "string",
-                  "enum": ["both", "main", "side"]
+                  "enum": ["both", "main", "side", "top"]
                 },
                 "headings": {
                   "type": "string"

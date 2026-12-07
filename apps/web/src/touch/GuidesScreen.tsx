@@ -18,6 +18,7 @@ import {
   pagesAToZ,
   revertPage,
   routeTypeName,
+  tilePictureOf,
 } from '@atlas/core';
 import {
   lazy,
@@ -66,6 +67,8 @@ import { BAR_KEY, setGuidesBarOpen, useGuidesBar } from './guidesBar';
 import { keyLabel, keysOf as bindingKeys } from '../input/bindings';
 import { GuidesFromGames, TitleMaps } from './GuidesFromGames';
 import { GameChip } from './GameSwitcher';
+import { GuideAside, GuideBar } from './GuideLayout';
+import { loadPageLayout, pageLayoutOf, usePageLayouts } from '../state/pageLayoutChoice';
 import { ContinueReading, PreviousNext, SourceSwitcher } from './GuideSources';
 import { typingOrDialog, withKey } from './keys';
 import { PageLookMenu } from './PageLookMenu';
@@ -182,15 +185,24 @@ function GuidesShown({ game, wide }: { game: LoadedGame; wide: boolean }) {
   useHomeKey(view);
   const menu = hasMenu(game, view);
   const root = useRef<HTMLDivElement>(null);
-  const bar = useBarFold(wide && menu, root);
+  // The Guide layout: the menu in a bar across the top, where the source's site has it so
+  // (or the person chose it); it needs a menu to show.
+  const layouts = usePageLayouts((s) => s.chosen);
+  const shownId = view.shown?.gameId;
+  useEffect(() => {
+    if (shownId) void loadPageLayout(shownId);
+  }, [shownId]);
+  const guideLayout = menu && pageLayoutOf(view.shown, layouts) === 'guide';
+  const bar = useBarFold(wide && menu && !guideLayout, root);
   // The chip leads the bar: the game, then the wiki or guide shown where there are several.
   const switcher = view.sources.length > 1 && view.shown !== undefined;
   return (
     <div
       ref={root}
-      className={`guides ${wide ? 'guides-wide' : 'guides-compact'}${menu ? '' : ' guides-no-menu'}`}
+      className={`guides ${wide ? 'guides-wide' : 'guides-compact'}${menu ? '' : ' guides-no-menu'}${guideLayout ? ' guides-layout-guide' : ''}`}
       data-testid="guides-screen"
       data-menu={menu ? 'true' : 'false'}
+      data-layout={guideLayout ? 'guide' : 'wiki'}
       data-bar={bar.offered ? (bar.beside ? 'open' : 'folded') : undefined}
     >
       {bar.offered ? (
@@ -222,7 +234,15 @@ function GuidesShown({ game, wide }: { game: LoadedGame; wide: boolean }) {
           <SourceSwitcher game={game} view={view} />
         </div>
       )}
-      <Reader game={game} wide={wide} view={view} menu={menu} bar={bar} />
+      {guideLayout ? (
+        <GuideBar game={game} view={view} wide={wide}>
+          {{
+            sources: switcher ? <SourceSwitcher game={game} view={view} /> : null,
+            search: <SearchField />,
+          }}
+        </GuideBar>
+      ) : null}
+      <Reader game={game} wide={wide} view={view} menu={menu} bar={bar} guideLayout={guideLayout} />
     </div>
   );
 }
@@ -498,6 +518,7 @@ function Reader({
   view,
   menu,
   bar,
+  guideLayout,
 }: {
   game: LoadedGame;
   wide: boolean;
@@ -506,6 +527,8 @@ function Reader({
   menu: boolean;
   /** The bar beside the page, which may be folded away. */
   bar: BarFold;
+  /** The Guide layout: the menu is a bar across the top, the page's headings beside the page. */
+  guideLayout: boolean;
 }) {
   const reader = useReader();
   // Pages of other games, and the links, change what is shown.
@@ -565,7 +588,7 @@ function Reader({
   return (
     <section className="guides-reader" aria-label={title}>
       <header className="guides-head">
-        {wide && !bar.beside ? <GameChip className="guides-head-game" /> : null}
+        {wide && !bar.beside && !guideLayout ? <GameChip className="guides-head-game" /> : null}
         <button
           type="button"
           className="touch-icon-button"
@@ -597,7 +620,7 @@ function Reader({
           way={wayCame(reader)}
           menuWay={currentMenuWay(reader)}
         />
-        {wide && !bar.beside ? (
+        {wide && !bar.beside && !guideLayout ? (
           // No bar, or the bar folded away: what it would hold, in the head.
           <div className="guides-head-tools" data-testid="guides-head-tools">
             <SearchField />
@@ -616,7 +639,7 @@ function Reader({
             </button>
           </div>
         ) : null}
-        <PageLookMenu game={game} />
+        <PageLookMenu game={game} source={menu ? view.shown : undefined} />
         {wide ? <PageWidthMenu game={game} /> : null}
         {wide ? null : menu ? (
           <button
@@ -662,6 +685,7 @@ function Reader({
         <div
           className="guides-column"
           data-width={wide ? width : undefined}
+          data-layout={guideLayout ? 'guide' : undefined}
           // The site's own width is the pack's number (see `pageWidth.ts`), set as a property.
           style={
             wide && width === 'site' && siteWidth !== undefined
@@ -688,6 +712,7 @@ function Reader({
               view={view}
               beside={bar.beside}
               look={shownLook}
+              guideLayout={guideLayout}
             />
           ) : place.kind === 'links' ? (
             <GuideLinksReview game={game} />
@@ -698,6 +723,7 @@ function Reader({
               game={game}
               sectionId={place.kind === 'contents' ? place.sectionId : null}
               view={view}
+              guideLayout={guideLayout}
             />
           )}
         </div>
@@ -966,21 +992,48 @@ function ContentsPlace({
   game,
   sectionId,
   view,
+  guideLayout,
 }: {
   game: LoadedGame;
   sectionId: string | null;
   view: SourceView;
+  /** The Guide layout: a section's pages are tiles at first, where the wiki layout lists them. */
+  guideLayout: boolean;
 }) {
   const { contents } = guidesOf(game);
   const { name, shown } = view;
   const section = sectionId ? contents.section(sectionId) : undefined;
   const entries = section ? contents.items(section.id) : (shown?.top ?? contents.top());
+  const layout = guideLayout ? 'guide' : 'wiki';
+  const chosen = useSectionView((s) => s[layout]);
+  const as: SectionView = chosen ?? (guideLayout ? 'tiles' : 'list');
   const home = section ? null : (shown?.home ?? contents.homePage());
   // The pages of another game read with this one are changed in that game.
   const editable = !shown || shown.own;
   return (
     <div className="guides-contents" data-testid="guides-contents">
-      <h1 className="guides-title">{section ? section.title : name}</h1>
+      <div className={section ? 'guides-contents-head' : undefined}>
+        <h1 className="guides-title">{section ? section.title : name}</h1>
+        {section && entries.length > 0 ? (
+          <div className="games-segmented guides-section-view" role="group" aria-label="View">
+            {(['tiles', 'list'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className="games-segment"
+                aria-pressed={as === value}
+                data-testid={`guides-section-view-${value}`}
+                onClick={() => {
+                  useSectionView.setState({ [layout]: value });
+                }}
+              >
+                <UiIcon name={value === 'tiles' ? 'grid' : 'bullets'} size={15} />
+                {value === 'tiles' ? 'Tiles' : 'List'}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
       {!section && editable ? <EditPagesButton label="Edit the pages" guideId={null} /> : null}
       {home ? (
         <ul className="touch-plain-list guides-entries guides-entries-home">
@@ -1014,11 +1067,72 @@ function ContentsPlace({
         </button>
       ) : null}
       {entries.length === 0 ? <p className="touch-empty">Nothing here yet.</p> : null}
-      <EntryList entries={entries} />
+      {section && as === 'tiles' ? (
+        <SectionTiles key={section.id} game={game} entries={entries} />
+      ) : (
+        <EntryList entries={entries} />
+      )}
       {section ? null : <AllPagesRow game={game} view={view} />}
       {!section && hasMap(game) ? <GuidesFromGames game={game} /> : null}
       {!section && !hasMap(game) ? <TitleMaps game={game} /> : null}
     </div>
+  );
+}
+
+/** How a section's pages are shown: as tiles with their pictures, or as a list. */
+type SectionView = 'tiles' | 'list';
+
+/**
+ * How the pages of a section are shown, as the person last chose for the
+ * layout while the app is open: at first tiles in the Guide layout, and a
+ * list in the wiki layout.
+ */
+const useSectionView = create<{ guide: SectionView | null; wiki: SectionView | null }>()(() => ({
+  guide: null,
+  wiki: null,
+}));
+
+/** Tiles of a section shown at first, and how many more each press shows. */
+const TILES_AT_ONCE = 60;
+
+/** The sections and pages of a section as tiles, each with its first picture where one has any. */
+function SectionTiles({ game, entries }: { game: LoadedGame; entries: readonly ContentsEntry[] }) {
+  const [count, setCount] = useState(TILES_AT_ONCE);
+  const { contents } = guidesOf(game);
+  const tiles = useMemo(
+    () =>
+      entries.slice(0, count).map((entry) => ({ entry, picture: tilePictureOf(contents, entry) })),
+    [contents, entries, count],
+  );
+  const withPictures = tiles.some((tile) => tile.picture !== null);
+  const left = entries.length - count;
+  return (
+    <>
+      <ul
+        className={`touch-plain-list guides-tiles guides-section-tiles${withPictures ? ' guides-tiles-pictures' : ''}`}
+        data-testid="guides-section-tiles"
+      >
+        {tiles.map((tile) => (
+          <li key={entryIdOf(tile.entry)}>
+            <Tile game={game} tile={tile} withPicture={withPictures} />
+          </li>
+        ))}
+      </ul>
+      {left > 0 ? (
+        <button
+          type="button"
+          className="guides-inline-button guides-landing-more"
+          data-testid="guides-more-rows"
+          onClick={() => {
+            setCount(count + TILES_AT_ONCE);
+          }}
+        >
+          {left > TILES_AT_ONCE
+            ? `Show ${TILES_AT_ONCE} more of ${left.toLocaleString('en')}`
+            : `Show the other ${left === 1 ? 'one' : left.toLocaleString('en')}`}
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -1870,11 +1984,14 @@ function Page({
   beside,
   home,
   look = null,
+  guideLayout = false,
 }: {
   game: LoadedGame;
   guide: GuideEntry | undefined;
   wide: boolean;
   view: SourceView;
+  /** The Guide layout: in a wide window the page's headings stand beside it (see `GuideLayout.tsx`). */
+  guideLayout?: boolean;
   /** Whether the bar is beside the page: a source with a menu, wide, the bar not folded away. */
   beside: boolean;
   /** The wiki's own look the page is shown in; null for the app's. */
@@ -1907,13 +2024,16 @@ function Page({
   const sequence = sequenceOf(game, view, guide.id);
   // A page of a video guide: its video, with its chapters.
   const video = guide.video ? shownVideo(game, guide.video) : null;
+  // The Guide layout, in a wide window: the headings stand beside the page, not at its top.
+  const aside = guideLayout && wide && home === undefined;
   return (
     <article
-      className="guides-page"
+      className={aside ? 'guides-page guides-page-guide' : 'guides-page'}
       data-testid="guides-page"
       data-guide={guide.id}
       data-home={home !== undefined ? 'true' : undefined}
     >
+      {aside ? <GuideAside game={game} guide={guide} body={shown.body} /> : null}
       <div className="guides-page-head">
         <h1 ref={titleRef} className="guides-title">
           {home ?? shown.title}
@@ -1942,7 +2062,7 @@ function Page({
       ) : null}
       {guide.source && hasMap(game) ? <PutEntries /> : null}
       {video ? <VideoPlayer key={video.video.id} shown={video} /> : null}
-      <OnThisPage guideId={guide.id} body={shown.body} wide={wide} />
+      {aside ? null : <OnThisPage guideId={guide.id} body={shown.body} wide={wide} />}
       <FoldedDescription folds={video !== null && shown.body.length > DESCRIPTION_FOLD_CHARS}>
         <MarkdownBody
           source={shown.body}

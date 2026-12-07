@@ -13,6 +13,7 @@ export * from './ownNotes';
 export * from './gameGroups';
 export * from './layoutForms';
 export * from './pageWidth';
+export * from './pageLayout';
 export * from './wikiLook';
 export * from './mapLinks';
 export * from './routes';
