@@ -297,7 +297,7 @@ export function answerCodeOf(message: string): string | null {
 export function answerWords(code: string | null): string {
   switch (code) {
     case null:
-      return 'No answer';
+      return 'Could not be read';
     case '401':
       return 'Wants a sign-in';
     case '403':

@@ -129,6 +129,8 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
   const [pagesFilter, setPagesFilter] = useState<'failed' | null>(null);
   const activity = useActivity(row);
   const failures = useMemo(() => failuresOf(row), [row]);
+  // The site as its rules file names it, where it has one that is on.
+  const siteFacts = useSiteFacts(row.url);
 
   useEffect(() => {
     let current = true;
@@ -212,7 +214,7 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
                 showImportTab('site');
               }}
             >
-              <strong>{pack.imported?.importerTitle ?? 'A site'}</strong>
+              <strong>{siteFacts?.title ?? pack.imported?.importerTitle ?? 'A site'}</strong>
               {row.host ? <span>{row.host}</span> : null}
               {sites ? (
                 <span className="import-site-chip-mark">
@@ -512,7 +514,7 @@ function Overview({
             <ul className="overview-failures">
               {groups.map((group) => (
                 <li key={group.code ?? 'none'} data-code={group.code ?? 'none'}>
-                  <Code>{group.code ?? 'None'}</Code>
+                  {group.code ? <Code>{group.code}</Code> : null}
                   <span>{group.line}</span>
                 </li>
               ))}
