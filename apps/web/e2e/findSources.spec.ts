@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, EXAMPLE_WIKI, SITE, mock, realErrors, setUp } from './fakeShell';
-import { collectErrors, putSetting } from './helpers';
+import { collectErrors, openAdd, putSetting } from './helpers';
 
 /**
  * Finding a game's maps, wikis and guides by its name where the person adds
@@ -24,11 +24,10 @@ const sources = (page: Page) => page.getByTestId('find-source');
 const source = (page: Page, way: string, holds: string) =>
   page.locator(`[data-testid="find-source"][data-way="${way}"][data-holds="${holds}"]`);
 
-/** Types in the box where the person adds, opening the Library on it first if it is not shown. */
+/** Types in the box where the person adds, opening the Add screen first if it is not shown. */
 async function type(page: Page, text: string) {
-  const box = page.getByTestId('add-map-url');
-  if (!(await box.isVisible())) await page.getByTestId('section-library').click();
-  await box.fill(text);
+  await openAdd(page);
+  await page.getByTestId('add-map-url').fill(text);
 }
 
 /** Types a name where the person adds and presses Find. */
