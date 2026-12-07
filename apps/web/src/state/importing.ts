@@ -379,12 +379,7 @@ export type ImportPhase =
  * updating games, the site's list of games, or the games picked from it.
  */
 export type ListingPurpose =
-  | 'game'
-  | 'update'
-  | 'catalogue'
-  | 'catalogue-games'
-  | 'finder-list'
-  | 'finder-search';
+  'game' | 'update' | 'catalogue' | 'catalogue-games' | 'finder-list' | 'finder-search';
 
 /** A game added from web pages, which "Update" reads again. */
 export interface UpdateGame {
@@ -1506,8 +1501,7 @@ const fetchesSheets = () => __ATLAS_DOWNLOADS__ && downloadsOffered(useAtlas.get
 
 /** How a page's style sheets came, for keeping them once the page is saved. */
 type PageSheets =
-  | { way: 'fetch'; pageData: string }
-  | { way: 'window' | 'browse'; styles: PageStyles | null };
+  { way: 'fetch'; pageData: string } | { way: 'window' | 'browse'; styles: PageStyles | null };
 
 /**
  * For a page that an importer that keeps style sheets (`styleReader`) has
@@ -2163,8 +2157,12 @@ export function canSetUp(importers: readonly AtlasImporter[]): boolean {
 // ---------------------------------------------------------------------------
 // "Set up this site": the page, in a window of its own
 
-/** The window "Set up this site" opens the page in: a slot of its own, apart from any session. */
-const SETUP_SLOT = 900;
+/**
+ * The slot of the window "Set up this site" opens the page in, while it is
+ * open: taken from the slots of the whole app ({@link takeSlot}), so no
+ * session's window uses it meanwhile.
+ */
+let setupSlot: number | null = null;
 let setupWindowsMade: PageWindows | null = null;
 /** Made on first use: `sleep`, which it needs, is defined further down this module. */
 const setupWindows = (): PageWindows => (setupWindowsMade ??= newPageWindows());
@@ -2193,8 +2191,9 @@ export async function readSetupPage(
   const shell = desktop;
   if (!shell) return { state: 'failed', message: 'Only the desktop app opens pages in a window.' };
   const id = ++setupRead;
+  const slot = (setupSlot ??= takeSlot());
   const read = await setupWindows().read(
-    windowFor(shell, SETUP_SLOT),
+    windowFor(shell, slot),
     {
       url,
       importer: { id: importer.id },
@@ -2208,6 +2207,11 @@ export async function readSetupPage(
     },
     () => id === setupRead,
   );
+  // Read or not, its window is closed now; a cancel lets go of the slot itself.
+  if (read.state !== 'cancelled' && setupSlot === slot) {
+    setupSlot = null;
+    slotsInUse.delete(slot);
+  }
   if (read.state === 'cancelled') return read;
   if (read.state !== 'ready') return { state: 'failed', message: read.message };
   let value: unknown;
@@ -2225,7 +2229,14 @@ export async function readSetupPage(
 /** Stops waiting for the page of "Set up this site" and closes its window. */
 export async function cancelSetupPage(): Promise<void> {
   setupRead++;
-  if (desktop && setupWindowsMade) await setupWindowsMade.close(windowFor(desktop, SETUP_SLOT));
+  const slot = setupSlot;
+  if (slot === null) return;
+  setupSlot = null;
+  try {
+    if (desktop && setupWindowsMade) await setupWindowsMade.close(windowFor(desktop, slot));
+  } finally {
+    slotsInUse.delete(slot);
+  }
 }
 
 /**
