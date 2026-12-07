@@ -103,7 +103,7 @@ export function Listing({
       </p>
       <p className="muted small">
         {finding
-          ? 'One page at a time, with a pause. If a page opens in a window and asks you to confirm you are a person, do that there: this app does not answer it. Nothing is added until you tick what to add.'
+          ? 'At the pace the site’s rules file sets. If a page opens in a window and asks you to confirm you are a person, do that there: this app does not answer it. Nothing is added until you tick what to add.'
           : 'Each page opens in a window of its own. If it asks you to sign in or to confirm you are a person, do that there. Nothing is added until you have chosen what to add.'}
       </p>
       {run.stopReason && run.stopReason !== 'cancelled' ? (
@@ -462,7 +462,7 @@ export function ChoosePages({ choice }: { choice: Choice }) {
               : 'Choose what to add.'}
         </strong>{' '}
         {queues
-          ? 'Tick the pages to read; this app reads them one at a time, with a pause.'
+          ? 'Tick the pages to read; this app reads them at the pace the site’s rules file sets.'
           : 'Everything this app can add is ticked to start with, maps first.'}
       </p>
       <UsedDefaults part="add" testId="choose-defaults-line" />

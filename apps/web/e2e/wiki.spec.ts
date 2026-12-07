@@ -135,7 +135,9 @@ test('lists a wiki’s pages by heading, previews them, and reads the pages tick
   await expect(screen.getByTestId('wiki-filter-left-out')).toContainText('1');
   await row(page, 'Missing').getByTestId('wiki-row-tick').check();
   await expect(page.getByTestId('wiki-read')).toHaveText('Read 4 pages');
-  await expect(page.getByTestId('wiki-foot')).toContainText('one page at a time with a pause');
+  await expect(page.getByTestId('wiki-foot')).toContainText(
+    'at the pace the site’s rules file sets',
+  );
 
   // Opening the screen and choosing pages fetched nothing.
   expect(await fetched(page)).toEqual(before);

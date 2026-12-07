@@ -429,7 +429,7 @@ function QueuedPages() {
     <div className="add-map-browse" data-testid="add-map-queued">
       <p className="muted small">
         Pages you chose earlier that were not read: the session was stopped, or the site asked this
-        app to wait. Read them reads them all now, in one session, one at a time with a pause.
+        app to wait. Read them reads them all now, in one session, at the pace its rules file sets.
         Forget them drops the list; nothing that was read is deleted. Forget this wiki, for a wiki
         with no page in the Library, also forgets everything this app remembers of its site.
       </p>

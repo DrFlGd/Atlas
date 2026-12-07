@@ -393,7 +393,7 @@ export function WikiScreen({
                   } Stop ends it after the pages open now.`
                 : tickedRows.length > 0
                   ? `${estimate(tickedRows.length, follow, inWindow)}${source.pictures ? ' Pictures come with each page.' : ''}`
-                  : 'Tick the pages to read, then read them: one page at a time with a pause, only when you start.'}
+                  : 'Tick the pages to read, then read them: at the pace the site’s rules file sets, only when you start.'}
           </span>
         </div>
         <button
@@ -468,11 +468,11 @@ export function WikiScreen({
 function estimate(ticked: number, follow: FollowLinks, inWindow: boolean): string {
   switch (follow) {
     case 'ticked':
-      return `${readingTime(ticked, inWindow)}, one page at a time with a pause. Nothing else is read.`;
+      return `${readingTime(ticked, inWindow)}, at the pace the site’s rules file sets. Nothing else is read.`;
     case 'linked':
-      return 'Plus the pages they link to: how many is known only as they are read, so this session may take a while. One page at a time with a pause.';
+      return 'Plus the pages they link to: how many is known only as they are read, so this session may take a while. At the pace the site’s rules file sets.';
     case 'all':
-      return 'Plus every page their links lead to, until no new page is found or you stop the session: how many is known only as they are read, so this session may take long, and the bar shows the count as it grows. One page at a time with a pause.';
+      return 'Plus every page their links lead to, until no new page is found or you stop the session: how many is known only as they are read, so this session may take long, and the bar shows the count as it grows. At the pace the site’s rules file sets.';
   }
 }
 
