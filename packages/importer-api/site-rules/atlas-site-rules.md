@@ -141,7 +141,7 @@ A part with a built-in reader may leave out `reading`, `pictures`, `licence` and
 | ------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ways`        | list of 1 to 3 of `fetch`, `window`, `browse`, each once        | The ways offered to the owner, the first being the one used unless they choose another                                                                                  |
 | `pauseMs`     | whole number of milliseconds, 0 or more                         | The pause each worker waits after a page. The reader's defaults supply the value when the site does not.                                                                |
-| `concurrency` | whole number, 1 or more                                         | The number of pages that may be read at once. The default is 1.                                                                                                         |
+| `concurrency` | whole number, 1 or more                                         | The number of pages that may be read at once; in a window, each one has a window of its own. The default is 1.                                                          |
 | `pause`       | legacy seconds field, 1 to 60                                   | Old files are still read: the value is converted to milliseconds. Use `pauseMs` in new files.                                                                           |
 | `keepOff`     | list of at most 50 beginnings of addresses, such as `/private/` | Addresses the app never opens on its own for this site (see "Addresses the app keeps off, and a permission from the site")                                              |
 | `permission`  | object with `from`, `on` and `allows`                           | In a file of the owner's only: the site's own permission for the app to read some addresses by itself where its `robots.txt` does not allow them (see the same section) |
@@ -149,7 +149,7 @@ A part with a built-in reader may leave out `reading`, `pictures`, `licence` and
 The three ways, as the owner sees them:
 
 - `fetch` is "By itself": the Importer asks for each page itself. It does so only for pages `robots.txt` leaves open to it.
-- `window` is "In a window": the pages open one after another in a window of the app, after their scripts have run. If the site asks whether the reader is a person, the app waits and the owner answers. The app never answers.
+- `window` is "In a window": the pages open one after another in a window of the app, after their scripts have run. With `concurrency` above 1, that many windows open at once, each reading its own pages, a step apart on the screen. If the site asks whether the reader is a person, the app waits and the owner answers. The app never answers.
 - `browse` is "As I browse": the owner goes from page to page, and the app keeps each page they open. The app asks for nothing.
 
 Choose the ways from what you found:

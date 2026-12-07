@@ -2752,7 +2752,7 @@ pub async fn import_open<R: Runtime>(
     desktop_only()?;
     #[cfg(feature = "downloads")]
     crate::keep::reading();
-    *lock_poll() = None;
+    lock_poll().remove(&slot);
     let keep = keep.unwrap_or(false);
     let browse = browse.unwrap_or(false);
     // Only for the log: what is read from the page. Nothing about the window changes.
@@ -2823,7 +2823,7 @@ pub async fn import_navigate<R: Runtime>(
     desktop_only()?;
     #[cfg(feature = "downloads")]
     crate::keep::reading();
-    *lock_poll() = None;
+    lock_poll().remove(&slot);
     let importer = importer_id
         .as_deref()
         .map(short)
@@ -2889,9 +2889,13 @@ pub(crate) fn short(text: &str) -> String {
     }
 }
 
-/// The state of the last poll that was logged, so each change is logged once.
-fn lock_poll() -> std::sync::MutexGuard<'static, Option<&'static str>> {
-    static LAST_POLL: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+/// The state of the last poll that was logged for each import window (its
+/// slot: none for the import window, a number for each window of a session
+/// that reads several pages at once), so each change is logged once.
+fn lock_poll(
+) -> std::sync::MutexGuard<'static, std::collections::BTreeMap<Option<u32>, &'static str>> {
+    static LAST_POLL: std::sync::Mutex<std::collections::BTreeMap<Option<u32>, &'static str>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
     LAST_POLL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2964,8 +2968,8 @@ pub async fn import_poll<R: Runtime>(
         PollResult::Failed { message } => ("failed", Some((true, short(message)))),
     };
     let mut last = lock_poll();
-    if *last != Some(state) {
-        *last = Some(state);
+    if last.get(&slot) != Some(&state) {
+        last.insert(slot, state);
         match line {
             Some((true, line)) => activity::warn(Area::Import, line),
             Some((false, line)) => activity::info(Area::Import, line),

@@ -568,10 +568,17 @@ struct Measure {
 }
 
 /// The current import, if any. Lives in Tauri's managed state.
+///
+/// The import window itself is slot 0. A session that reads several pages
+/// of a site at once (its rules file's `reading.concurrency`), and each
+/// job that runs beside others, reads in windows of their own, one a slot
+/// (`for_slot`), each with its own page and reader: `import-<slot>`.
 #[derive(Clone)]
 pub struct Imports {
     session: Arc<Mutex<Option<Session>>>,
     label: String,
+    /// 0 for the import window, else the window's slot.
+    slot: u32,
     workers: Arc<Mutex<HashMap<u32, Imports>>>,
 }
 
@@ -580,8 +587,29 @@ impl Default for Imports {
         Self {
             session: Arc::new(Mutex::new(None)),
             label: IMPORT_WINDOW.to_owned(),
+            slot: 0,
             workers: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+}
+
+/// How far (in logical pixels, right and down) the window of `slot` opens
+/// from the centre of the screen, so that windows open at once do not
+/// hide one another exactly: steps of 36, eight of them, then again.
+#[cfg_attr(mobile, allow(dead_code))]
+pub fn cascade_offset(slot: u32) -> f64 {
+    f64::from(slot % 8) * 36.0
+}
+
+/// The title of an import window: what it is for and its site, with its
+/// number when it is one of several windows.
+#[cfg_attr(mobile, allow(dead_code))]
+pub fn window_title(browse: bool, host: &str, slot: u32) -> String {
+    let what = if browse { "Browse and keep" } else { "Add a map" };
+    if slot == 0 {
+        format!("{what} \u{2013} {host}")
+    } else {
+        format!("{what} \u{2013} {host} (window {slot})")
     }
 }
 
@@ -777,6 +805,7 @@ impl Imports {
                 .entry(slot)
                 .or_insert_with(|| Self {
                     label: format!("{IMPORT_WINDOW}-{slot}"),
+                    slot,
                     ..Self::default()
                 })
                 .clone(),
@@ -881,21 +910,16 @@ impl Imports {
 
         let navigation_start = start.clone();
         let session = Arc::clone(&self.session);
-        let title = format!(
-            "{} \u{2013} {}",
-            if browse {
-                "Browse and keep"
-            } else {
-                "Add a map"
-            },
-            start.host_str().unwrap_or_default()
-        );
+        let title = window_title(browse, start.host_str().unwrap_or_default(), self.slot);
         let builder =
             WebviewWindowBuilder::new(app, self.label.clone(), WebviewUrl::External(start))
                 .title(title)
                 .inner_size(1100.0, 760.0)
                 .center()
-                .focused(true)
+                // A window of several open at once does not take the focus
+                // from what the person is doing; it asks for attention when
+                // a page waits for them.
+                .focused(self.slot == 0)
                 .incognito(true)
                 .on_navigation(move |next| {
                     let allowed = same_site(&navigation_start, next);
@@ -932,9 +956,25 @@ impl Imports {
                 .initialization_script(script),
             None => builder,
         };
-        if let Err(error) = builder.build() {
-            lock(&self.session).take();
-            return Err(format!("Could not open the page window: {error}"));
+        match builder.build() {
+            Ok(window) => {
+                // Windows open at once each sit a step from the one before.
+                let offset = cascade_offset(self.slot);
+                if offset > 0.0 {
+                    if let (Ok(at), Ok(scale)) = (window.outer_position(), window.scale_factor()) {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let step = (offset * scale).round() as i32;
+                        let _ = window.set_position(tauri::PhysicalPosition::new(
+                            at.x + step,
+                            at.y + step,
+                        ));
+                    }
+                }
+            }
+            Err(error) => {
+                lock(&self.session).take();
+                return Err(format!("Could not open the page window: {error}"));
+            }
         }
         Ok(())
     }
@@ -1329,12 +1369,9 @@ impl Imports {
         lock(&self.session).is_some() || lock(&self.workers).values().any(Self::is_open)
     }
 
-    /// Closes the import window, if it is open.
+    /// Closes this window, if it is open. The windows of other slots stay:
+    /// each belongs to a session or job of its own, which closes it.
     pub fn close<R: Runtime>(&self, app: &AppHandle<R>) {
-        let workers = std::mem::take(&mut *lock(&self.workers));
-        for worker in workers.into_values() {
-            worker.close(app);
-        }
         lock(&self.session).take();
         if let Some(window) = app.get_webview_window(&self.label) {
             let _ = window.destroy();
@@ -1397,6 +1434,41 @@ mod tests {
 
     fn url(text: &str) -> Url {
         Url::parse(text).unwrap()
+    }
+
+    #[test]
+    fn windows_open_at_once_do_not_hide_one_another() {
+        // The import window itself sits in the centre; each slot a step further.
+        assert!(cascade_offset(0).abs() < f64::EPSILON);
+        let offsets: Vec<f64> = (1..=7).map(cascade_offset).collect();
+        assert!(offsets.windows(2).all(|pair| pair[1] > pair[0]));
+        assert!(offsets.iter().all(|offset| *offset > 0.0));
+        assert_eq!(
+            window_title(false, "wiki.example.org", 0),
+            "Add a map \u{2013} wiki.example.org"
+        );
+        assert_eq!(
+            window_title(false, "wiki.example.org", 3),
+            "Add a map \u{2013} wiki.example.org (window 3)"
+        );
+    }
+
+    #[test]
+    fn each_slot_has_a_window_of_its_own_and_closing_one_leaves_the_others() {
+        let imports = Imports::default();
+        let one = imports.for_slot(Some(1));
+        let two = imports.for_slot(Some(2));
+        assert_eq!(imports.label, IMPORT_WINDOW);
+        assert_eq!(one.label, "import-1");
+        assert_eq!(two.label, "import-2");
+        assert_eq!((one.slot, two.slot), (1, 2));
+        // The same slot is the same window and session.
+        assert!(Arc::ptr_eq(
+            &imports.for_slot(Some(1)).session,
+            &one.session
+        ));
+        assert!(!Arc::ptr_eq(&one.session, &two.session));
+        assert!(!Arc::ptr_eq(&imports.session, &one.session));
     }
 
     #[test]

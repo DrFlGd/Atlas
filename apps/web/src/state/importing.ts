@@ -546,6 +546,22 @@ function windowFor(shell: NonNullable<typeof desktop>, slot: number): ImportWind
   };
 }
 
+/**
+ * The windows of sessions that read several pages at once, and of jobs
+ * running beside one another, each a slot of its own (`import-<slot>` in
+ * the shell): a slot is used by one session at a time, until its window
+ * is closed.
+ */
+const slotsInUse = new Set<number>();
+
+/** The lowest slot no session uses, now taken. */
+export function takeSlot(used: Set<number> = slotsInUse): number {
+  let slot = 1;
+  while (used.has(slot)) slot++;
+  used.add(slot);
+  return slot;
+}
+
 /** What is left of the pause after the page window last let go of a page (closed it, or read a kept window's page). */
 const pauseLeft = (pauseMs: number) => Math.max(0, pageWindows.releasedAt + pauseMs - Date.now());
 
@@ -555,6 +571,44 @@ const closeWindow = (shell: NonNullable<typeof desktop>) => pageWindows.close(sh
 // Waiting for the page
 
 let session = 0;
+
+/**
+ * What a job running beside the session shown hears of its session (see
+ * `importJobs.ts`). A job's session has an id of its own (below zero, so
+ * never the session shown): it is current until it ends or the job is
+ * removed, whatever the person adds meanwhile, and it shows nothing in the
+ * dialog of adding.
+ */
+export interface JobSessionHooks {
+  /** Every new state of the session. */
+  onChange?(run: RunState): void;
+  /** The session's run, once it starts, to stop it after its pages being read. */
+  onRun?(run: ImportRun): void;
+  /** A site answered a request of the session with this status. */
+  onAnswer?(status: number): void;
+  /** How many windows the session has open now. */
+  onWindows?(count: number): void;
+}
+
+const jobSessions = new Map<number, JobSessionHooks>();
+let lastJobSession = 0;
+
+/** Whether session `id` still goes on: the session shown, or a job's. */
+const live = (id: number) => id === session || jobSessions.has(id);
+
+/** The runs of jobs' sessions going on now. */
+const jobRuns = new Map<number, ImportRun>();
+
+/** Ends a job's session at once: its pages being read are let go, its windows closed. */
+export function cancelJobSession(run: ImportRun): void {
+  for (const [id, one] of jobRuns) {
+    if (one === run) {
+      jobSessions.delete(id);
+      jobRuns.delete(id);
+    }
+  }
+  run.cancel();
+}
 
 /**
  * The reader and wait for a page: a map page (with the importer's reader
@@ -628,7 +682,7 @@ async function readPage(
       keepOff: limitsOf(importer, url).keepOff ?? [],
       ...(afterRead ? { afterRead } : {}),
     },
-    () => id === session,
+    () => live(id),
   );
 }
 
@@ -689,8 +743,17 @@ function withWindowHint(message: string, site: SiteReading | undefined): string 
 interface FetchPace {
   lastFetchAt: number;
 }
-let lastFetchAt = 0;
-let rateStopped: { session: number; message: string } | null = null;
+/** When the app last asked each site (origin) for something. */
+const lastFetchAt = new Map<string, number>();
+const originOf = (address: string): string => {
+  try {
+    return new URL(address).origin;
+  } catch {
+    return '';
+  }
+};
+/** The sessions a site asked to slow down, with what it said. */
+const rateStopped = new Map<number, string>();
 const crawlTurns = new Map<string, Promise<void>>();
 
 /** The robots.txt rules of each site, read once in a go (`session`), or in a session held. */
@@ -754,13 +817,25 @@ async function fetchAsApp<T = ShellFetchedPage>(
   pauseMs = 0,
   pace?: FetchPace,
 ): Promise<T | null> {
-  const wait = Math.max(0, (pace?.lastFetchAt ?? lastFetchAt) + pauseMs - Date.now());
+  const origin = originOf(address);
+  const wait = Math.max(
+    0,
+    (pace?.lastFetchAt ?? lastFetchAt.get(origin) ?? 0) + pauseMs - Date.now(),
+  );
   if (wait > 0) await sleep(wait);
-  if (id !== session || rateStopped?.session === id) return null;
+  if (!live(id) || rateStopped.has(id)) return null;
   try {
     const answer = await ask(address);
     if (
-      id === session &&
+      typeof answer === 'object' &&
+      answer !== null &&
+      'status' in answer &&
+      typeof answer.status === 'number'
+    ) {
+      jobSessions.get(id)?.onAnswer?.(answer.status);
+    }
+    if (
+      live(id) &&
       typeof answer === 'object' &&
       answer !== null &&
       'status' in answer &&
@@ -770,14 +845,15 @@ async function fetchAsApp<T = ShellFetchedPage>(
         'retryAfter' in answer && typeof answer.retryAfter === 'string' ? answer.retryAfter : null;
       const message = refusalOf(answer.status, retryAfter);
       if (message) {
-        rateStopped = { session: id, message };
-        currentRun?.stop();
+        rateStopped.set(id, message);
+        (jobRuns.get(id) ?? (id === session ? currentRun : null))?.stop();
       }
     }
     return answer;
   } finally {
-    lastFetchAt = Date.now();
-    if (pace) pace.lastFetchAt = lastFetchAt;
+    const now = Date.now();
+    lastFetchAt.set(origin, now);
+    if (pace) pace.lastFetchAt = now;
   }
 }
 
@@ -838,8 +914,8 @@ async function askAsApp<T = ShellFetchedPage>(
   if (keptOff(limits, address)) return { kind: 'kept-off' };
   const robots = await robotsFor(shell, new URL(address).origin, id);
   if (!robots)
-    return rateStopped?.session === id
-      ? { kind: 'refused', refusal: rateStopped.message }
+    return rateStopped.has(id)
+      ? { kind: 'refused', refusal: rateStopped.get(id)! }
       : { kind: 'cancelled' };
   if ('refusal' in robots) return { kind: 'refused', refusal: robots.refusal };
   const verdict = fetchVerdict(robots, limits, address).verdict;
@@ -872,8 +948,8 @@ async function askAsApp<T = ShellFetchedPage>(
     answer = await ask();
   }
   if (answer) return { kind: 'answer', answer };
-  return rateStopped?.session === id
-    ? { kind: 'refused', refusal: rateStopped.message }
+  return rateStopped.has(id)
+    ? { kind: 'refused', refusal: rateStopped.get(id)! }
     : { kind: 'cancelled' };
 }
 
@@ -928,7 +1004,7 @@ function wholePictures(
           : failed('missing', 'The site has no picture at its address.');
       }
       cuts.push(answer.picture);
-      if (id !== session) return failed('cancelled', 'The session was stopped.');
+      if (!live(id)) return failed('cancelled', 'The session was stopped.');
       const cut = await shell.tiles.cutPicture(answer.picture);
       if (!cut.ok) {
         const problem = (['format', 'size', 'missing'] as const).find((p) => p === cut.problem);
@@ -947,7 +1023,7 @@ function wholePictures(
         extension: cut.extension === 'png' ? 'png' : 'jpg',
       };
     } catch (error) {
-      if (id !== session) return failed('cancelled', 'The session was stopped.');
+      if (!live(id)) return failed('cancelled', 'The session was stopped.');
       return failed('failed', `It could not be read: ${errorText(error)}`);
     }
   };
@@ -1017,13 +1093,13 @@ function sceneModels(
         }
         if (build === null) builds.push(answer.build);
         build = answer.build;
-        if (id !== session) return failed('cancelled', 'The session was stopped.');
+        if (!live(id)) return failed('cancelled', 'The session was stopped.');
       }
       if (build === null) return failed('missing', 'The site has no model at its address.');
       // The original model is kept with the game once saved, to build it again without a download.
       return await builtScene(shell.tiles, build, request);
     } catch (error) {
-      if (id !== session) return failed('cancelled', 'The session was stopped.');
+      if (!live(id)) return failed('cancelled', 'The session was stopped.');
       return failed('failed', `It could not be read: ${errorText(error)}`);
     }
   };
@@ -1183,14 +1259,14 @@ async function fetchPage(
       }
       const { retryAfter: _, ...page } = answer;
       fetched.push(page);
-      if (id === session) anchoredPages.keep(id, url, address, page);
+      if (live(id)) anchoredPages.keep(id, url, address, page);
     }
   } catch (error) {
-    if (id !== session) return { state: 'cancelled' };
+    if (!live(id)) return { state: 'cancelled' };
     const message = `The ${reading === 'map' ? 'page' : 'list of pages'} could not be read: ${errorText(error)}`;
     return { state: 'failed', message };
   }
-  if (id !== session) return { state: 'cancelled' };
+  if (!live(id)) return { state: 'cancelled' };
   const data = JSON.stringify({ fetched });
   if (data.length > MAX_PAGE_DATA_CHARS) {
     return { state: 'failed', message: 'The page provided more data than this app accepts.' };
@@ -1316,7 +1392,7 @@ function queueLookFiles(
   queueStyles(async () => {
     const next = lookWaiting.get(packId);
     lookWaiting.delete(packId);
-    if (!next || !fetchesSheets() || id !== session) return;
+    if (!next || !fetchesSheets() || !live(id)) return;
     const here = await shell.library.look(packId).catch(() => null);
     if (!here) return;
     if (lookTried.session !== id) lookTried = { session: id, byGame: new Map() };
@@ -1944,19 +2020,17 @@ function startRun(...args: Parameters<typeof runPages>): ReturnType<typeof runPa
 async function runPages(
   checked: readonly CheckedAddress<AtlasImporter>[],
   leftOut: number,
-  {
-    update = false,
-    firstPauseMs = 0,
-    follow,
-    show = true,
-  }: {
+  options: {
     update?: boolean;
     firstPauseMs?: number;
     follow?: ReadonlyMap<string, FollowLinks>;
     /** Show the game of the last map added at the end (not between games added one after another). */
     show?: boolean;
+    /** A job's session, beside the session shown (see {@link JobSessionHooks}). */
+    job?: JobSessionHooks;
   } = {},
 ): Promise<RunState | null> {
+  const { update = false, firstPauseMs = 0, follow, show = true, job } = options;
   const shell = desktop;
   if (!shell) return null;
   const pages: {
@@ -1972,7 +2046,9 @@ async function runPages(
   const depths = pages.map(() => 0);
   const inGo = new Set(pages.map((page) => pageKey(page.url)));
   const following = follow !== undefined && pages.every((page) => page.importer.fetch);
-  const id = ++session;
+  // A job's session goes on beside the session shown; any other takes over from it.
+  const id = job ? -++lastJobSession : ++session;
+  if (job) jobSessions.set(id, job);
   const concurrency = (index: number) => {
     const page = pages[index]!;
     const site = sites[index];
@@ -1983,8 +2059,22 @@ async function runPages(
       count: way === 'browse' ? 1 : (info.concurrency ?? 1),
     };
   };
-  const workerWindows = new Map<number, { pages: PageWindows; bridge: ImportWindowBridge }>();
+  // Each worker's window has a slot no other session uses while it is open.
+  const workerWindows = new Map<
+    number,
+    { pages: PageWindows; bridge: ImportWindowBridge; slot: number }
+  >();
   const workerPaces = new Map<number, FetchPace>();
+  const closeWorkerWindows = async () => {
+    const open = [...workerWindows.values()];
+    workerWindows.clear();
+    job?.onWindows?.(0);
+    await Promise.all(open.map(({ pages, bridge }) => pages.close(bridge)));
+    for (const { pages, slot } of open) {
+      pageWindows.releasedAt = Math.max(pageWindows.releasedAt, pages.releasedAt);
+      slotsInUse.delete(slot);
+    }
+  };
   // Only the page reads overlap; licence prompts, conversion and saving remain ordered.
   let saveTail = Promise.resolve();
   const run = new ImportRun(
@@ -1994,14 +2084,10 @@ async function runPages(
       sleep,
       onChange: (state) => {
         if (id === session) setPhase({ kind: 'run', run: state, shownPackId: null, update });
+        job?.onChange?.(state);
       },
       async groupEnded() {
-        await Promise.all(
-          [...workerWindows.values()].map(({ pages, bridge }) => pages.close(bridge)),
-        );
-        for (const { pages } of workerWindows.values())
-          pageWindows.releasedAt = Math.max(pageWindows.releasedAt, pages.releasedAt);
-        workerWindows.clear();
+        await closeWorkerWindows();
         workerPaces.clear();
       },
       async importPage(index, url, update, worker) {
@@ -2016,8 +2102,10 @@ async function runPages(
           site?.way !== 'browse' &&
           !fetcherFor(importer, 'map', url, site?.way)
         ) {
-          window = { pages: newPageWindows(), bridge: windowFor(shell, worker) };
+          const slot = takeSlot();
+          window = { pages: newPageWindows(), bridge: windowFor(shell, slot), slot };
           workerWindows.set(worker, window);
+          job?.onWindows?.(workerWindows.size);
         }
         let pace = worker === undefined ? undefined : workerPaces.get(worker);
         if (worker !== undefined && !pace) {
@@ -2059,7 +2147,7 @@ async function runPages(
         });
         await previousSave;
         try {
-          if (id !== session) return { kind: 'cancelled', message: 'The session was stopped.' };
+          if (!live(id)) return { kind: 'cancelled', message: 'The session was stopped.' };
           // A page of a wiki is written into a game of pages: no map is built.
           const of = importer.fetch ? ({ of: 'pages' } as const) : {};
           update({ kind: 'converting', ...of });
@@ -2088,6 +2176,7 @@ async function runPages(
               },
               layouts,
             },
+            id,
           );
           layouts?.close();
           if (outcome.kind === 'done') noteUnlaid(id, outcome.packId, layouts?.tally() ?? null);
@@ -2176,7 +2265,7 @@ async function runPages(
       leftOut: new Set(notes?.leftOut ?? []),
       ...(notes ? { otherNames: notes.otherNames } : {}),
     });
-    if (add.length === 0 || id !== session || run.state.stopRequested) return;
+    if (add.length === 0 || !live(id) || run.state.stopRequested) return;
     // A page the wiki's contents list is filed under its heading there.
     const listedPages = new Map(
       Object.values(notes?.contents ?? {}).flatMap((contents) =>
@@ -2198,7 +2287,10 @@ async function runPages(
     }
     run.add(add.map((found) => ({ url: found, foundOn: url })));
   }
-  currentRun = run;
+  if (job) {
+    jobRuns.set(id, run);
+    job.onRun?.(run);
+  } else currentRun = run;
   // The pages of an importer that names addresses to fetch become guides.
   if (pages.length > 0 && pages.every((page) => page.importer.fetch)) {
     run.state = { ...run.state, guidePages: true };
@@ -2210,11 +2302,15 @@ async function runPages(
     run: { leftOut },
     ...(update ? { update } : {}),
   });
-  const final = await run.run();
+  // A job's session stays current after its run, as the session shown does,
+  // for what follows its pages (style sheets); removing the job ends it.
+  const final = await run.run().finally(() => {
+    jobRuns.delete(id);
+  });
   if (currentRun === run) currentRun = null;
   // The window kept for the go's pages closes with it, however it ended.
   await pageWindows.release(shell.importWindow, id);
-  await Promise.all([...workerWindows.values()].map(({ pages, bridge }) => pages.close(bridge)));
+  await closeWorkerWindows();
   // The style sheets its pages named, once its pages are all read.
   afterSessionStyles(shell, id, final.stopReason !== null);
   // The links of the pages read, written every few seconds during the go, are all written now.
@@ -2268,6 +2364,7 @@ async function runPages(
     run: { ...counts, leftOut },
     ...(update ? { update } : {}),
   });
+  rateStopped.delete(id);
   if (id !== session) return final;
 
   // Show the game of the last map added, as after a single import.
@@ -2580,6 +2677,8 @@ async function convertAndSave(
   show = true,
   onMeasuring?: () => void,
   turn: Parameters<typeof convertPage>[5] = {},
+  /** The session the page is read in: the session shown, unless a job's. */
+  go: number = session,
 ): Promise<ImportPhase> {
   const shell = desktop;
   if (!shell) return { kind: 'idle' };
@@ -2587,16 +2686,13 @@ async function convertAndSave(
   const builds: string[] = [];
   const saved = new Set<string>();
   const fetching = __ATLAS_DOWNLOADS__ && downloadsOffered(useAtlas.getState()) && !rebuilt;
-  const wholePicture = fetching
-    ? wholePictures(shell, importer, page.url, session, cuts)
-    : undefined;
+  const wholePicture = fetching ? wholePictures(shell, importer, page.url, go, cuts) : undefined;
   // A game built again builds its 3D maps from the models it keeps; nothing is fetched.
-  const go = session;
   const keptIn = rebuilt && __ATLAS_DOWNLOADS__ && downloadsOffered(useAtlas.getState());
   const sceneModel = fetching
-    ? sceneModels(shell, importer, page.url, session, builds)
+    ? sceneModels(shell, importer, page.url, go, builds)
     : keptIn && turn.held
-      ? keptSceneModels(shell.tiles, turn.held, () => go === session, builds)
+      ? keptSceneModels(shell.tiles, turn.held, () => live(go), builds)
       : undefined;
   try {
     return await convertPage(importer, page, rebuilt, show, onMeasuring, turn, {

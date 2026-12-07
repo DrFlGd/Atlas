@@ -402,7 +402,7 @@ function readingSettings(
     {
       ...at('reading', 'concurrency'),
       label: 'Pages read at once',
-      hint: 'A whole number, one or more. Leave empty to use the reader’s defaults.',
+      hint: 'A whole number, one or more. Read in a window, each page at once has a window of its own. Leave empty to use the reader’s defaults.',
       control: {
         type: 'number',
         min: 1,
