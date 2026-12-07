@@ -1120,7 +1120,8 @@ function DoneJob({
         <span className="visually-hidden" data-testid="saved-job-status">
           {JOB_STATUS_WORDS[entry.status]}
         </span>
-        {entry.message ? (
+        {/* What its last session did is said once, by the line below, when both say the same. */}
+        {entry.message && entry.message !== job.last?.text ? (
           <span className="downloads-done-line muted" data-testid="saved-job-message">
             {entry.message}
           </span>
