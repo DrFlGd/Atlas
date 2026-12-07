@@ -13,10 +13,10 @@ import { desktop, type PackDetails } from '../desktop';
 import {
   copiesPickedFiles,
   foldersOffered,
-  layoutChoiceOffered,
+  controlsChoiceOffered,
   readsPackFilesOnly,
 } from '../features';
-import { setControls, setLayout, setTheme, switchGame } from '../state/actions';
+import { setControls, setTheme, switchGame } from '../state/actions';
 import { nowSentence, type Controls } from './controls';
 import { openActivityLog } from '../state/activityLog';
 import type { TagGroup, TaggedRow } from '../state/gameTags';
@@ -629,7 +629,7 @@ function GameDetails({ id }: { id: string }) {
 }
 
 /**
- * The app's settings: theme, layout, keeping the screen on, the list of
+ * The app's settings: theme, controls, keeping the screen on, the list of
  * keys, and (with `withLog`) the activity log and the app's version. The
  * desktop app shows them on its Settings page, with the maps folder.
  */
@@ -638,7 +638,7 @@ export function Settings({ withLog = true }: { withLog?: boolean }) {
   const app = useAtlas((s) => s.app);
   const keepOn = useTouch((s) => s.keepScreenOn);
   const offered = useTouch((s) => s.screenOnOffered);
-  const layoutOffered = useAtlas(layoutChoiceOffered);
+  const controlsOffered = useAtlas(controlsChoiceOffered);
   const hints = useKeyHints();
   // The guide lists the controller's buttons too: offered wherever one is connected.
   const pad = usePad((s) => s.padId !== null);
@@ -673,38 +673,7 @@ export function Settings({ withLog = true }: { withLog?: boolean }) {
           Dark or light colours for the whole app, the map included.
         </span>
       </div>
-      {layoutOffered ? (
-        <div className="touch-setting-row touch-setting-row-noted" data-testid="layout-setting">
-          <span className="touch-setting-label" id="layout-label">
-            Layout
-          </span>
-          <div
-            className="touch-segmented"
-            role="group"
-            aria-labelledby="layout-label"
-            aria-describedby="layout-note"
-          >
-            {(['standard', 'classic'] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                className="touch-segment"
-                aria-pressed={value === 'standard'}
-                data-testid={`layout-${value}`}
-                onClick={() => {
-                  setLayout(value);
-                }}
-              >
-                {value === 'standard' ? 'Standard' : 'Classic'}
-              </button>
-            ))}
-          </div>
-          <span className="touch-switch-note touch-setting-note" id="layout-note">
-            Classic is the earlier layout: a bar at the top and panes on both sides of the map.
-          </span>
-        </div>
-      ) : null}
-      {layoutOffered ? <ControlsSetting /> : null}
+      {controlsOffered ? <ControlsSetting /> : null}
       {offered ? (
         <button
           type="button"
@@ -783,7 +752,7 @@ const CONTROLS: { value: Controls; label: string }[] = [
 ];
 
 /**
- * The setting "Controls", under the layout: what the standard layout is
+ * The setting "Controls", under the theme: what the layout is
  * made for (see `controls.ts`), with what Automatic shows now and why.
  */
 function ControlsSetting() {

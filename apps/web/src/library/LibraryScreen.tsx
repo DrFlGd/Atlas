@@ -17,9 +17,7 @@ import { followDownloads, useDownloadsView } from '../state/downloadsView';
 import { runWhyItWaits, stopRun, updateAll, useImport } from '../state/importing';
 import { foundText, waitingForPerson } from '../state/importRun';
 import {
-  closeLibraryWindow,
   openLibraryGame,
-  openSettings,
   setDownloadsOpen,
   setMoreOpen,
   showLibraryAdd,
@@ -40,20 +38,17 @@ import { useHasMagazines } from '../state/magazines';
 import { GamePane } from './GamePane';
 import { DownloadsPanel, DownloadsStrip } from './DownloadsPanel';
 import { KeptPacksLine } from './KeptPacks';
-import { SettingsScreen } from './SettingsScreen';
 import { useUpdatable } from './updatable';
 import '../styles/library.css';
 
 /**
  * The Library, in the desktop app: the games on this computer on the
  * left, each with what it is and one line on its state, and the box to
- * add a map or a wiki; on the right the game open (see `GamePane.tsx`),
- * the steps of adding, or (in the classic layout) the settings. A strip
- * at the bottom follows pages being read. In the standard layout it is a
- * section of its own (`section`); in the classic layout it fills the
- * window (`window`), with Settings and Close.
+ * add a map or a wiki; on the right the game open (see `GamePane.tsx`)
+ * or the steps of adding. A strip at the bottom follows pages being read.
+ * It is a section of the layout.
  */
-export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
+export function LibraryScreen() {
   const pane = useLibrary((s) => s.pane);
   const openId = useOpenGameId();
   const updatable = useUpdatable();
@@ -75,7 +70,7 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
     return followDownloads();
   }, [downloads]);
 
-  // Esc closes the More menu or the Downloads panel first, then (over the whole window) the Library.
+  // Esc closes the More menu or the Downloads panel.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -86,54 +81,20 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
         event.stopImmediatePropagation();
         if (more) setMoreOpen(false);
         else setDownloadsOpen(false);
-      } else if (mode === 'window') {
-        closeLibraryWindow();
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [mode]);
+  }, []);
 
   return (
-    <div
-      className={mode === 'window' ? 'library library-window' : 'library'}
-      data-testid="library"
-      data-pane={pane}
-      role={mode === 'window' ? 'dialog' : undefined}
-      aria-modal={mode === 'window' ? true : undefined}
-      aria-label="Library"
-    >
+    <div className="library" data-testid="library" data-pane={pane} aria-label="Library">
       <div className="library-columns">
         <aside className="library-side" aria-label="Games">
           <header className="library-side-head">
             <h1 className="library-heading">Library</h1>
-            {mode === 'window' ? (
-              <span className="library-side-tools">
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="Settings"
-                  title="Settings: where maps are saved, other folders, download speed and the activity log"
-                  aria-pressed={pane === 'settings'}
-                  data-testid="library-settings"
-                  onClick={openSettings}
-                >
-                  <UiIcon name="settings" />
-                </button>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="Close the Library"
-                  title="Close the Library and go back to the map"
-                  data-testid="library-close"
-                  onClick={closeLibraryWindow}
-                >
-                  <UiIcon name="close" />
-                </button>
-              </span>
-            ) : null}
           </header>
           <div className="library-side-body touch-scroll" data-scroll-root>
             <AddArea />
@@ -149,8 +110,6 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
         <main className="library-main">
           {pane === 'add' ? (
             <AddFlow />
-          ) : pane === 'settings' ? (
-            <SettingsScreen general={false} />
           ) : openId ? (
             <GamePane key={openId} id={openId} updatable={updatable.has(openId)} />
           ) : (

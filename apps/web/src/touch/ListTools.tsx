@@ -7,11 +7,11 @@ import {
   type ItemState,
 } from '@atlas/core';
 import { useDeferredValue, useId, useMemo, useState } from 'react';
-import { FacetGroup } from '../components/ChecklistsPane';
+import { FacetGroup } from '../components/ChecklistParts';
 import { useFacetNames } from '../components/facetNames';
 import type { LoadedGame } from '../state/store';
 
-/** From this many entries a list gets a search field, as in the classic layout. */
+/** From this many entries a list gets a search field. */
 const SEARCH_FROM = 15;
 const NO_KEYS: ReadonlySet<string> = new Set();
 

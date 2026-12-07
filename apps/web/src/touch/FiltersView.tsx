@@ -212,7 +212,7 @@ function ShowAll({ groups }: { groups: KindGroups }) {
   );
 }
 
-/** "Hide all", beside "Show all" in the wide panel, as the classic filters have it. */
+/** "Hide all", beside "Show all" in the wide panel. */
 function HideAll({ groups }: { groups: KindGroups }) {
   const ids = groups.flatMap((g) => g.categories.map((c) => c.id));
   return (

@@ -10,7 +10,6 @@ import { PackArrivalNote } from '../components/PackArrivalNote';
 import { UpdateNotice } from '../components/UpdateNotice';
 import { type TouchMapOptions } from '../components/MapPane';
 import { MapStage } from '../components/MapStage';
-import { MapsDialog } from '../components/MapsDialog';
 import { ProfileDialog } from '../components/ProfileDialog';
 import { downloadsOffered, keyboardHintsOffered } from '../features';
 import { leaveMap, setPadHost } from '../controller';
@@ -105,7 +104,7 @@ const PackFileDialog = lazy(() =>
   import('../components/PackFileDialog').then((module) => ({ default: module.PackFileDialog })),
 );
 
-// Opened rarely, so loaded when first opened, as in the classic layout.
+// Opened rarely, so loaded when first opened.
 const SaveDialog = lazy(() =>
   import('../components/SaveDialog').then((module) => ({ default: module.SaveDialog })),
 );
@@ -128,8 +127,7 @@ declare global {
  * a narrow window): the map fills the screen, sections are in a bar at the
  * bottom, and sheets rise over the map. Wide (a tablet or phone on its
  * side, a computer's window): a rail of sections, a panel and the map.
- * Everything it does goes through the app's store and actions, as the
- * classic layout does, and the desktop app's dialogs are the same ones.
+ * Everything it does goes through the app's store and actions.
  */
 export function TouchShell({
   input = 'touch',
@@ -323,7 +321,6 @@ export function TouchShell({
           <SaveDialog />
         </Suspense>
       ) : null}
-      <MapsDialog />
       <ActivityLogDialog />
       {packFileOpen ? (
         <Suspense fallback={null}>
@@ -360,9 +357,9 @@ function SectionContent({ section }: { section: Section }) {
     case 'guides':
       return <GuidesScreen wide={false} />;
     case 'library':
-      return <LibraryScreen mode="section" />;
+      return <LibraryScreen />;
     case 'settings':
-      return <SettingsScreen general />;
+      return <SettingsScreen />;
     case 'map':
       return null;
   }
@@ -445,7 +442,7 @@ function useTouchEffects(wide: boolean, room: boolean) {
     void loadKeepScreenOn();
     // Read before Guides is shown, so a bar folded away stays so from the start.
     void loadGuidesBar();
-    // Switching to the classic layout lets the screen turn off as usual.
+    // Without the layout the screen turns off as usual.
     return () => {
       keepScreenOn(false);
     };
@@ -514,7 +511,7 @@ function useTouchEffects(wide: boolean, room: boolean) {
       stopOwn();
       stopEditor();
       stopAtlas();
-      // The classic layout shows every place again, and only the pages it knows.
+      // Without the layout every place shows again, and only the pages the pack knows.
       const { game, checklistPages } = useAtlas.getState();
       const pages = checklistPages.filter(
         (page) =>

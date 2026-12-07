@@ -17,7 +17,7 @@ import type { LogArea } from '../activityLog';
 import type { RuntimeConfig } from '../config';
 import type { GameTableState, SaveState } from './saves';
 import type { AutoInput, Controls } from '../touch/controls';
-import type { Layout, UiRequest } from '../touch/uiMode';
+import type { UiRequest } from '../touch/uiMode';
 import type {
   DesktopInfo,
   DownloadPlan,
@@ -29,9 +29,6 @@ import type {
 } from '../desktop';
 
 export type Theme = 'dark' | 'light';
-export type PaneName = 'filters' | 'details';
-/** What the left pane shows: the filters, or the checklists and guides. */
-export type LeftTab = 'filters' | 'checklists';
 
 /** A page of the checklists and guides screen. */
 export type ChecklistPage =
@@ -157,12 +154,7 @@ export interface AtlasState {
   undo: UndoEntry[];
 
   theme: Theme;
-  /**
-   * The layout chosen in the settings (see `touch/uiMode.ts`): the standard
-   * one unless the person switched back to the classic one.
-   */
-  layout: Layout;
-  /** The layout the address asked for in this session, which wins over the setting; null when none. */
+  /** What the address asked for in this session (see `touch/uiMode.ts`); null when nothing. */
   uiRequest: UiRequest | null;
   /**
    * The setting "Controls" (see `touch/controls.ts`): what the standard
@@ -171,13 +163,8 @@ export interface AtlasState {
   controls: Controls;
   /** What Automatic shows now, and why (see `touch/followControls.ts`). */
   autoInput: AutoInput;
-  /** Whether each side pane is open. */
-  panes: Record<PaneName, boolean>;
-  leftTab: LeftTab;
   /** The checklists screen's pages, the one shown last; the index when empty. */
   checklistPages: ChecklistPage[];
-  /** Hide done items on the checklists screen. */
-  hideDone: boolean;
   /**
    * A checklist item to bring into view, with a sequence number so it can
    * be asked for again. `open` when the item was asked for from outside its
@@ -185,8 +172,6 @@ export interface AtlasState {
    */
   itemFocus: { itemId: string; seq: number; open?: boolean } | null;
   profileDialogOpen: boolean;
-  /** Increments when the search box should take focus. */
-  searchFocus: number;
   notice: Notice | null;
   /** Whether progress can be saved on this device. */
   persistent: boolean;
@@ -198,8 +183,6 @@ export interface AtlasState {
   app: DesktopInfo | null;
   /** Where the desktop app finds packs; null in a browser. */
   library: Listing | null;
-  /** The Maps dialog of the Android app (the desktop app has the Library instead). */
-  mapsDialogOpen: boolean;
   /** The activity log dialog, with the area it opened on; null when closed. */
   logViewer: { area: LogArea | 'all' } | null;
   saveDialogOpen: boolean;
@@ -269,17 +252,12 @@ export const useAtlas = create<AtlasState>()(() => ({
   undo: [],
 
   theme: 'dark',
-  layout: 'standard',
   uiRequest: null,
   controls: 'auto',
   autoInput: { input: 'mouse', reason: 'mouse' },
-  panes: { filters: true, details: true },
-  leftTab: 'filters',
   checklistPages: [],
-  hideDone: false,
   itemFocus: null,
   profileDialogOpen: false,
-  searchFocus: 0,
   notice: null,
   persistent: true,
   downloads: NO_DOWNLOADS,
@@ -287,7 +265,6 @@ export const useAtlas = create<AtlasState>()(() => ({
 
   app: null,
   library: null,
-  mapsDialogOpen: false,
   logViewer: null,
   saveDialogOpen: false,
   save: NO_SAVE,

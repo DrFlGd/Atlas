@@ -20,12 +20,11 @@ import { ActivityLogSetting, DownloadSpeed, Locations, MapsFolder } from './Stor
  * in other folders, Atlas in the background (on Windows), Atlas in Steam
  * (on Windows and Linux), starting Atlas with a game in Steam (on Linux),
  * how fast
- * downloads go, updates of Atlas and the activity log. In the
- * standard layout it is a section of its own; in the classic layout, the
- * Library's Settings. Its head has "Exit Atlas" where the window may give
+ * downloads go, updates of Atlas and the activity log. It is a section
+ * of its own. Its head has "Exit Atlas" where the window may give
  * no other way to end it (see `ExitAtlas.tsx`).
  */
-export function SettingsScreen({ general }: { general: boolean }) {
+export function SettingsScreen() {
   const app = useAtlas((s) => s.app);
   return (
     <section className="library-settings" aria-label="Settings" data-testid="settings-screen">
@@ -41,12 +40,10 @@ export function SettingsScreen({ general }: { general: boolean }) {
         </div>
       </header>
       <div className="library-settings-body touch-scroll" data-scroll-root>
-        {general ? (
-          <div className="settings-group settings-group-general">
-            <Settings withLog={false} />
-            <ProgressTools />
-          </div>
-        ) : null}
+        <div className="settings-group settings-group-general">
+          <Settings withLog={false} />
+          <ProgressTools />
+        </div>
         <MapsFolder />
         <Locations />
         <OldFolders />

@@ -14,14 +14,6 @@
   color: var(--atlas-text);
 }
 
-/* The classic layout: the Library fills the window. */
-.library-window {
-  position: fixed;
-  inset: 0;
-  /* Over the top bar (1200) and the search (1300), under the toasts (1500). */
-  z-index: 1400;
-}
-
 /* The standard layout: beside the rail, over the panel and the map. */
 /* The Library and Settings cover the map: with a background of their own, above its buttons. */
 .touch .library-section {
@@ -64,11 +56,6 @@
   flex: 1;
   margin: 0;
   font-size: 1.25rem;
-}
-
-.library-side-tools {
-  display: flex;
-  gap: 4px;
 }
 
 .library-side-body {

@@ -139,16 +139,6 @@ export function applyListing(listing: Listing): 'taken' | 'older' | 'gone' {
   return 'taken';
 }
 
-/** The Android app's Maps dialog. */
-export function setMapsDialogOpen(open: boolean): void {
-  set({ mapsDialogOpen: open });
-  if (open) {
-    refreshLibrary().catch((error: unknown) => {
-      notify(errorText(error), 'error');
-    });
-  }
-}
-
 async function run<T>(task: () => Promise<T>): Promise<T | undefined> {
   try {
     return await task();

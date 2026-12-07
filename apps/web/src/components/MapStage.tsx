@@ -1,6 +1,4 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { layoutChoiceOffered } from '../features';
-import { setLayout } from '../state/actions';
 import { sceneOf, useScene3d, useSceneShown, webglSupport } from '../state/scene3d';
 import { useAtlas } from '../state/store';
 import { MapPane, type TouchMapOptions } from './MapPane';
@@ -10,7 +8,7 @@ import { SceneSwitch, SceneTools } from './SceneTools';
 const SceneView = lazy(() => import('../scene/SceneView'));
 
 /**
- * The map of the standard layout: the 2D map, or the 3D view where the map
+ * The map: the 2D map, or the 3D view where the map
  * shown has a model and 3D is chosen (see `state/scene3d.ts`), with the
  * switch between them and the 3D view's tools.
  */
@@ -55,29 +53,6 @@ function SceneLoading() {
       <p className="scene-loading" role="status">
         Opening the 3D view…
       </p>
-    </div>
-  );
-}
-
-/** The classic layout's note on a map with a model: it is shown in 2D there. */
-export function ClassicSceneNote() {
-  const hasScene = useAtlas((s) => sceneOf(s, s.mapId) !== null);
-  const layoutChoice = useAtlas(layoutChoiceOffered);
-  if (!hasScene) return null;
-  return (
-    <div className="scene-note scene-note-classic" role="note" data-testid="scene-classic-note">
-      <span>This map has a 3D view, shown in the standard layout. Here it is shown in 2D.</span>
-      {layoutChoice ? (
-        <button
-          type="button"
-          className="button button-small"
-          onClick={() => {
-            setLayout('standard');
-          }}
-        >
-          Use the standard layout
-        </button>
-      ) : null}
     </div>
   );
 }

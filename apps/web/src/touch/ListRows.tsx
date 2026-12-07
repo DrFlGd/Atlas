@@ -1,6 +1,6 @@
 import { placesIn, type ChecklistItemEntry, type ItemState } from '@atlas/core';
 import { memo, useId, useState } from 'react';
-import { NoteText } from '../components/ChecklistsPane';
+import { NoteText } from '../components/ChecklistParts';
 import { UiIcon } from '../components/icons';
 import { PhotoStrip } from '../components/Photos';
 import { checklistBack, openGuide, setEntryDone, showItemPlace } from '../state/checklists';
