@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './layout';
 import { SITE, mock, openedPages, paste, realErrors, rows, setMock, setUp, url } from './fakeShell';
-import { collectErrors, openAdd, showAddWay } from './helpers';
+import { collectErrors, openAdd, openLibrary, showAddWay } from './helpers';
 
 /**
  * "Add a map" with a game's address, a site's list of games, and "Update
@@ -103,13 +103,13 @@ test('adds the maps and checklist of a game from its game page, and updates it l
 
   // Later the site has a new map. "Update from the site…" reads the game page again.
   await setMock(page, { extra: { 'test-valley': { 'north-lake': 'North Lake' } } });
-  // Open Test Valley: the game, in the Library.
+  // Done shows the import just added, Test Valley, in Imports.
   await page.getByTestId('add-map-done').click();
-  await expect(page.getByTestId('library-game-pane')).toHaveAttribute('data-pack', 'test-valley');
+  await expect(page.getByTestId('import-view')).toHaveAttribute('data-pack', 'test-valley');
   // Settings says which app and version this is.
   await page.getByTestId('section-settings').click();
   await expect(page.getByTestId('app-version')).toHaveText('Atlas 0.0.0');
-  await page.getByTestId('section-library').click();
+  await openLibrary(page);
   const row = page.locator('[data-testid="library-game"][data-pack="test-valley"]');
   await expect(page.getByTestId('update-all')).toBeVisible();
   await row.click();
