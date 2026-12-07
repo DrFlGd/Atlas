@@ -206,3 +206,32 @@ test('an address on a site with no rules file offers the set-up, which asks with
   await expect(setup).toBeHidden();
   expect(realErrors(errors)).toEqual([]);
 });
+
+test('a site’s whole list is read from its own tab, which stays shown, and lists its games to tick', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await setUp(page, true, { wiki: EXAMPLE_WIKI });
+  await openAdd(page);
+  const flow = page.getByTestId('library-flow');
+  await page.getByTestId('add-way-list').click();
+  await expect(flow).toHaveAttribute('data-way', 'list');
+  const list = page.getByTestId('bulk-jobs-sites');
+  await expect(list.getByTestId('bulk-jobs-sites-empty')).toBeVisible();
+
+  // Reading the list is no import yet: the tab stays, and says what is being read.
+  await list.getByTestId('bulk-jobs-site-read').click();
+  await expect(list.getByTestId('bulk-jobs-reading')).toBeVisible();
+  await expect(flow).toHaveAttribute('data-way', 'list');
+  const tiles = list.getByTestId('bulk-jobs-candidates').locator('.sitelist-tile');
+  await expect(tiles.first()).toBeVisible({ timeout: 60_000 });
+  await expect(flow).toHaveAttribute('data-way', 'list');
+  await expect(list.getByTestId('bulk-jobs-reading')).toHaveCount(0);
+
+  // Nothing is ticked at first; a game ticked is one job.
+  await expect(list.getByTestId('bulk-jobs-ticked')).toContainText('0 jobs ticked');
+  await tiles.first().click();
+  await expect(list.getByTestId('bulk-jobs-ticked')).toContainText('1 job ticked');
+  expect(realErrors(errors)).toEqual([]);
+});

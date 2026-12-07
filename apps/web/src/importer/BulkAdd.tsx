@@ -497,7 +497,17 @@ function readWhen(iso: string | null): string {
  * tiles to tick. The list kept from an earlier reading is used until the
  * person asks to read it again.
  */
-export function SiteList({ browse }: { browse: ReactNode }) {
+export function SiteList({
+  browse,
+  reading = null,
+  onReading,
+}: {
+  browse: ReactNode;
+  /** What shows while the site's list is being read: its pages, and how to stop. */
+  reading?: ReactNode;
+  /** Told when the reading of a list starts and ends, so that this screen stays shown meanwhile. */
+  onReading?: (on: boolean) => void;
+}) {
   const [sites, setSites] = useState<Site[]>([]);
   const [site, setSite] = useState('');
   const [candidates, setCandidates] = useState<BulkCandidate[] | null>(null);
@@ -529,6 +539,7 @@ export function SiteList({ browse }: { browse: ReactNode }) {
   const fromList = async (again: boolean) => {
     setBusy(true);
     setProblem(null);
+    onReading?.(true);
     try {
       const found = await bulkFromList(site, again);
       if ('problem' in found) setProblem(found.problem);
@@ -540,6 +551,7 @@ export function SiteList({ browse }: { browse: ReactNode }) {
       setSites(await listSites());
     } finally {
       setBusy(false);
+      onReading?.(false);
     }
   };
   const usable = candidates?.filter((one) => one.kind !== null) ?? [];
@@ -651,6 +663,11 @@ export function SiteList({ browse }: { browse: ReactNode }) {
               {problem}
             </p>
           ) : null}
+          {reading ? (
+            <div className="sitelist-reading imp-card" data-testid="bulk-jobs-reading">
+              {reading}
+            </div>
+          ) : null}
           {candidates ? (
             <>
               <div className="sitelist-tools">
@@ -751,7 +768,7 @@ export function SiteList({ browse }: { browse: ReactNode }) {
                 <p className="imp-empty">Nothing in the list matches.</p>
               ) : null}
             </>
-          ) : (
+          ) : reading ? null : (
             <p className="imp-empty" data-testid="bulk-jobs-sites-empty">
               {sites.length > 0
                 ? 'Choose a site and show its list. Reading a list asks the site once, at the pace its rules file sets; nothing else is read until you start.'

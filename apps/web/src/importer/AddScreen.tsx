@@ -44,7 +44,10 @@ import { Card, Chip, Heading, InfoTip, StageLine, Switch, Tabs, type Stage } fro
 /** The four ways to add, as the tabs of the Add screen. */
 export type AddWay = 'one' | 'several' | 'list' | 'file';
 
-const useAddWay = create<{ way: AddWay }>(() => ({ way: 'one' }));
+const useAddWay = create<{ way: AddWay; listReading: boolean }>(() => ({
+  way: 'one',
+  listReading: false,
+}));
 
 /** Shows a way to add (the steps of one address take over when an import starts). */
 function showAddWay(way: AddWay): void {
@@ -63,14 +66,16 @@ export function AddScreen() {
   const chosen = useAddWay((s) => s.way);
   const downloads = useAtlas((s) => __ATLAS_DOWNLOADS__ && downloadsOffered(s));
   const gameFiles = useGameFiles((s) => s.step.kind !== 'off');
+  // A site's list read from its own tab stays there: its reading is no import yet.
+  const listReading = useAddWay((s) => s.listReading);
+  const under = phase.kind !== 'idle' && !(listReading && chosen === 'list');
   // An import under way shows its steps, whichever tab was open.
-  const way = phase.kind !== 'idle' || gameFiles ? 'one' : chosen;
+  const way = under || gameFiles ? 'one' : chosen;
   const loaded = useAdding((s) => s.loaded);
   useEffect(() => {
     if (!loaded) void loadAddingDefaults();
   }, [loaded]);
   // Its steps are those of one address: once they end, what was kept for later is offered there.
-  const under = phase.kind !== 'idle';
   useEffect(() => {
     if (under) showAddWay('one');
   }, [under]);
@@ -143,7 +148,13 @@ export function AddScreen() {
       {way === 'several' && __ATLAS_DOWNLOADS__ ? <BulkAddresses /> : null}
       {way === 'list' ? (
         __ATLAS_DOWNLOADS__ && downloads ? (
-          <SiteList browse={<BrowseGames />} />
+          <SiteList
+            browse={<BrowseGames />}
+            reading={phase.kind !== 'idle' ? <AddPhaseBody /> : null}
+            onReading={(on) => {
+              useAddWay.setState({ listReading: on });
+            }}
+          />
         ) : (
           <div className="page-body touch-scroll" data-scroll-root>
             <div className="sitelist-browse" data-testid="add-site-list">

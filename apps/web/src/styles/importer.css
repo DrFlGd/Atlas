@@ -1797,6 +1797,11 @@
   flex: 1 1 280px;
 }
 
+/* A site's list being read: its pages and how to stop, in the place of the list */
+.sitelist-reading {
+  margin: 12px 0;
+}
+
 .sitelist-sites {
   display: flex;
   flex-wrap: wrap;
