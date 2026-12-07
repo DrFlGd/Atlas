@@ -468,11 +468,13 @@
 
 /*
  * The desktop app's Library with covers: the games take the room, and
- * the game open keeps a column at the right. A narrow window keeps its
- * one column (see library.css).
+ * the game open keeps a column at the right. A wiki's or guide's pages
+ * and the steps of adding are work that needs the room: while one of
+ * them is open the games keep their usual column, the covers one under
+ * the other. A narrow window keeps its one column (see library.css).
  */
 @media (min-width: 761px) {
-  .library-columns:has(.library-games[data-view='covers']) {
+  .library-columns:has(.library-games[data-view='covers']):not(:has(.wiki-screen, .library-flow)) {
     grid-template-columns: minmax(0, 1fr) minmax(380px, 38%);
   }
 
