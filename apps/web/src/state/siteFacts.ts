@@ -1,7 +1,9 @@
 import { findReader, siteInfoOf, type ReadingWay } from '@atlas/importer-api';
 import { useEffect, useState } from 'react';
+import { sitesOffered } from '../features';
 import { loadImporters, readsInAWindow, sitePauseMs } from './importing';
-import type { SiteEntry } from './siteRules';
+import { loadSites, useSites, type SiteEntry } from './siteRules';
+import { useAtlas } from './store';
 
 /**
  * A site's limits as its rules file sets them, for the screens that show
@@ -55,9 +57,14 @@ export function siteFactsOf(url: string): Promise<SiteFacts | null> {
         // An importer that describes no site: one page at a time.
       }
       const inWindow = await readsInAWindow(importer, url).catch(() => false);
+      // The site's own name, where a rules file names it; its importer's name otherwise.
+      if (sitesOffered(useAtlas.getState()) && useSites.getState().phase === 'idle') {
+        await loadSites(importers).catch(() => undefined);
+      }
+      const file = rulesFileFor(host, useSites.getState().entries);
       return {
         host,
-        title: importer.title,
+        title: file && file.on ? file.title : importer.title,
         way: inWindow ? 'window' : 'fetch',
         atOnce: Math.max(1, atOnce),
         pauseMs: sitePauseMs(importer, url),
