@@ -123,7 +123,7 @@ export type FailureCause =
   | 'cancelled'
   /** The data could not be used or saved: the importer refused it, a bundled game, … */
   | 'other'
-  /** The site refused, asked to slow down or to confirm the reader is a person. */
+  /** An answer's rule stopped the session (see `answers.ts`), or the site asked to confirm the reader is a person. */
   | 'refused';
 
 export type RunPageState =
@@ -143,6 +143,8 @@ export type RunPageState =
       loading: boolean;
       measuring?: boolean;
       attention?: boolean;
+      /** Read by itself, it waits to ask the site again; `note` says why (see `answers.ts`). */
+      asking?: boolean;
       /**
        * Why the page gives no data yet, as the shell or the importer's
        * reader said it at the last poll (the page's own text: plain text
@@ -212,7 +214,7 @@ export type StopReason =
   | 'no-data'
   /** The dialog was closed, or another import took over. */
   | 'cancelled'
-  /** A site refused, asked to slow down or to confirm the reader is a person. */
+  /** An answer's rule stopped the session (see `answers.ts`), or the site asked to confirm the reader is a person. */
   | 'refused';
 
 export interface RunState {
@@ -266,7 +268,7 @@ export type PageOutcome =
   | { kind: 'no-data'; message: string }
   /** The person closed the page window; the run stops. */
   | { kind: 'closed'; message: string }
-  /** The site refused or asked to slow down, or to confirm the reader is a person; the run stops at once. */
+  /** An answer's rule stopped the session, or the site asked to confirm the reader is a person; the run stops at once. */
   | { kind: 'refused'; message: string }
   /** The run was cancelled; it stops. */
   | { kind: 'cancelled'; message: string };
@@ -424,7 +426,7 @@ export function stopReasonText(reason: StopReason): string {
     case 'cancelled':
       return 'Adding maps was cancelled.';
     case 'refused':
-      return 'The site refused a page, asked to slow down or asked to confirm you are a person, so this app stopped at once and read no more pages. Nothing is tried again or around it; you can try the rest another day.';
+      return 'This app stopped at once and read no more pages: the page it stopped at says what the site answered, and the activity log keeps every answer. You can read the rest later.';
   }
 }
 

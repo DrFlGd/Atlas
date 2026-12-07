@@ -200,6 +200,12 @@ export const SETTINGS = {
   /** Which "Advanced" parts of adding are open, by part (see `addingDefaults.ts`). */
   addingAdvanced: 'addingAdvanced',
   /**
+   * What this app does when a site answers with an error code or not at
+   * all, by code: only the rules changed from the shipped ones (see
+   * `answerRules.ts`).
+   */
+  answerRules: 'answerRules',
+  /**
    * What a site's list of everything it holds listed when this app last
    * read it, by the importer's id and the finder's (see `findSources.ts`).
    */

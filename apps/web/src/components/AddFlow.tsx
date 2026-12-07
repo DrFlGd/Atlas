@@ -635,6 +635,29 @@ export function Progress({
   }
   const elapsed = Math.max(0, Math.round((phase.now - phase.startedAt) / 1000));
   const left = Math.max(0, phase.waitSeconds - elapsed);
+  if (phase.asking) {
+    return (
+      <section className="dialog-section" aria-busy="true" data-testid="add-map-progress">
+        <p role="status">
+          <strong>Waiting to ask the site again…</strong>
+        </p>
+        <p className="muted small add-map-url">{phase.url}</p>
+        <p className="download-note" data-testid="add-map-asking-again">
+          {phase.note}
+        </p>
+        <div className="row-actions">
+          <button
+            type="button"
+            className="button"
+            data-testid="add-map-cancel"
+            onClick={() => void cancelImport()}
+          >
+            Cancel
+          </button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="dialog-section" aria-busy="true" data-testid="add-map-progress">
       <p role="status">
@@ -985,6 +1008,18 @@ function WhyItWaits({ waiting }: { waiting: Parameters<typeof whyItWaits>[0] }) 
 function OpenPage({ state }: { state: Extract<RunPageState, { kind: 'open' }> }) {
   const elapsed = Math.max(0, Math.round((state.now - state.startedAt) / 1000));
   const left = Math.max(0, state.waitSeconds - elapsed);
+  if (state.asking) {
+    return (
+      <>
+        <span className="small">
+          <strong>Waiting to ask the site again</strong>
+        </span>
+        <span className="download-note small" data-testid="add-map-asking-again">
+          {state.note}
+        </span>
+      </>
+    );
+  }
   return (
     <>
       <span className="small">

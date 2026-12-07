@@ -70,6 +70,7 @@ import {
   piecesOf,
   selectorProblem,
 } from './sitePatterns';
+import { answerRulesSchema } from './answers';
 import { READING_WAYS, type ReadingWay } from './fetching';
 import { CONFIRMABLE_LICENCES, MAX_NOTICE_CHARS, rulesLicenceOf, type RulesLicence } from './sites';
 import type { SiteRulesWidening } from './siteTrial';
@@ -252,6 +253,11 @@ export type SitePermission = z.infer<typeof permissionSchema>;
  * open. It adds to the site's live `robots.txt` and never loosens it, and
  * no permission lifts it. A part's list takes the place of its reader's
  * defaults' list; an empty one keeps the app off no address.
+ *
+ * `answers` sets what the app does when the site answers with an error
+ * code or not at all, by code (see `answers.ts`): it wins over Settings
+ * for this site. A part's rule for a code takes the place of its reader's
+ * defaults' rule for that code. 429 and 503 can only pause or stop.
  */
 const readingDefaultsSchema = z.strictObject({
   ways: once(z.enum(READING_WAYS as readonly [ReadingWay, ...ReadingWay[]]), 'way')
@@ -261,6 +267,7 @@ const readingDefaultsSchema = z.strictObject({
   pauseMs: z.number().int().min(0).optional(),
   concurrency: z.number().int().min(1).optional(),
   keepOff: addressBeginnings.optional(),
+  answers: answerRulesSchema.optional(),
 });
 
 /** The `reading` section of a part of a site file. */

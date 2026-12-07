@@ -17,6 +17,7 @@ import { NO_LICENCE_RECORDED, isPageWidth, type PageWidth } from '@atlas/schema'
 import { isReadingWay, readsInWindow, type ReadingWay } from './fetching';
 import type { AtlasImporter } from './index';
 import type { LayoutRead } from './siteRules';
+import { answerRulesOf, type AnswerRules } from './answers';
 import { MAX_ADDRESS_BEGINNINGS, addressBeginningProblem } from './sitePatterns';
 
 /** What an importer says about the site of an address (see {@link AtlasImporter.siteInfo}). */
@@ -57,6 +58,13 @@ export interface SiteInfo {
   pauseMs?: number;
   /** How many pages of the site may be read at once. */
   concurrency?: number;
+  /**
+   * Optional: what the app does when the site answers with an error code
+   * or not at all, by code, as the site's rules file sets it
+   * (`reading.answers`, see `answers.ts`). It wins over the person's
+   * Settings for this site; a rule the app cannot use is left out.
+   */
+  answers?: AnswerRules;
   /**
    * Optional: the name of the site rules file the importer reads the site
    * by (`<site id>.atlas-site.json`, or a reader's defaults), for the
@@ -370,6 +378,7 @@ export function siteInfoOf(
     pageWidth,
     keepOff,
     permission,
+    answers,
   } = given as Record<string, unknown>;
   if (typeof key !== 'string' || key.length > MAX_SITE_KEY_CHARS || !SITE_KEY.test(key)) {
     return fallback;
@@ -412,7 +421,14 @@ export function siteInfoOf(
     ...(isPageWidth(pageWidth) ? { pageWidth } : {}),
     ...keepOffOf(keepOff),
     ...permissionOf(permission),
+    ...answersOf(answers),
   };
+}
+
+/** The usable rules of an importer's `answers`, when it gives any. */
+function answersOf(value: unknown): { answers?: AnswerRules } {
+  const rules = answerRulesOf(value);
+  return Object.keys(rules).length > 0 ? { answers: rules } : {};
 }
 
 /** The beginnings of addresses of a list that are usable, each once, at most {@link MAX_ADDRESS_BEGINNINGS}. */

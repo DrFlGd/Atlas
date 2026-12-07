@@ -58,7 +58,10 @@ export interface WikiSite {
       html?: string;
     }
   >;
-  /** Slugs the site answers with 503 ("busy, try later"), which stops a go. */
+  /**
+   * Slugs the site answers with a page that asks to confirm the reader is a
+   * person (403), which stops a go read by itself.
+   */
   busy?: string[];
   /**
    * Its pages (not its contents) are shown only to a person: the importer
@@ -663,7 +666,10 @@ function installFakeShell({
         })),
       });
     }
-    if (site.busy?.includes(slug)) return answer(503, 'Busy');
+    if (site.busy?.includes(slug)) {
+      const check = '<html><head><title>Just a moment...</title></head><body></body></html>';
+      return { ...answer(403, check), contentType: 'text/html' };
+    }
     const page = site.pages[slug];
     // Forwarded: the page it leads to, answered from its own address.
     const forward = page?.forward;

@@ -15,11 +15,13 @@ export const keptOffMessage = (address: string): string =>
 /**
  * Why robots.txt stopped the reading of `address`, in a plain sentence:
  * with the permission the site's rules file records, when it does not
- * cover the address.
+ * cover the address. `stops` says whether the session stopped there, or
+ * only this page was not read.
  */
-export function robotsStopMessage(address: string, limits: SiteLimits): string {
+export function robotsStopMessage(address: string, limits: SiteLimits, stops = true): string {
   const permission = limits.permission;
+  const then = stops ? 'so it stopped and read no more pages' : 'so this page was not read';
   return permission
-    ? `The site's robots.txt does not allow this app to read ${address}, and the permission from ${permission.from} recorded in the site's rules file does not cover that address, so it stopped and read no more pages.`
-    : `The site's robots.txt does not allow this app to read ${address}, so it stopped and read no more pages.`;
+    ? `The site's robots.txt does not allow this app to read ${address}, and the permission from ${permission.from} recorded in the site's rules file does not cover that address, ${then}.`
+    : `The site's robots.txt does not allow this app to read ${address}, ${then}.`;
 }
