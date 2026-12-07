@@ -551,8 +551,8 @@ export function DownloadsPanel() {
       <footer className="library-downloads-foot">
         <span className="muted small" data-testid="downloads-pace">
           {settings
-            ? `${settings.parallel === 1 ? 'One request at a time' : `${settings.parallel} requests at a time`}, with a pause of ${(settings.pauseMs / 1000).toLocaleString('en')} s after each. Pages are always read one at a time.`
-            : 'Pages are always read one at a time.'}
+            ? `${settings.parallel === 1 ? 'One request at a time' : `${settings.parallel} requests at a time`}, with a pause of ${(settings.pauseMs / 1000).toLocaleString('en')} s after each. Each site’s rules file sets how many of its pages are read at once, and the pause between them.`
+            : 'Each site’s rules file sets how many of its pages are read at once, and the pause between them.'}
         </span>
         <span className="row-actions wrap">
           <button

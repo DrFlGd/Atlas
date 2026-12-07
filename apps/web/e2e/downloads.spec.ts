@@ -1137,7 +1137,7 @@ test.describe('the Library', () => {
       'Map images of Remote test pack',
     );
     await expect(panel.getByTestId('downloads-pace')).toContainText(
-      'Pages are always read one at a time.',
+      'Each site’s rules file sets how many of its pages are read at once',
     );
     await page.screenshot({ path: `${LIBRARY_SHOTS}/downloads-now.png` });
 

@@ -382,7 +382,7 @@ export function WikiScreen({
                 ? 'You are browsing in the window this app opened: each article page you open is kept, once. Close the window or stop browsing to end it.'
                 : 'This wiki is read as you browse it: Start browsing opens it in a window of this app, where each article page you open is kept, once. This app opens no page by itself.'
               : running
-                ? `A session is reading pages now, one at a time with a pause${
+                ? `A session is reading pages now, at the pace the site’s rules file sets${
                     progress
                       ? `: ${progress.done.toLocaleString('en')} of ${progress.total.toLocaleString('en')} done${progress.found ? `, ${progress.found}` : ''}`
                       : ''
@@ -390,7 +390,7 @@ export function WikiScreen({
                     progress?.waiting
                       ? ` The page window is waiting for you: if the page asks you to confirm you are a person, answer it there. This app does not answer it for you.${progress.why ? ` ${progress.why}` : ''}`
                       : ''
-                  } Stop ends it after the page open now.`
+                  } Stop ends it after the pages open now.`
                 : tickedRows.length > 0
                   ? `${estimate(tickedRows.length, follow, inWindow)}${source.pictures ? ' Pictures come with each page.' : ''}`
                   : 'Tick the pages to read, then read them: one page at a time with a pause, only when you start.'}
