@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { openGuide } from '../state/checklists';
+import { openSiteSetup } from '../state/siteSetup';
+import { SiteSetup } from './SiteSetup';
 import { numberFormat } from '../state/derived';
 import { filingText } from './filingText';
 import { downloadsOffered } from '../features';
@@ -233,6 +235,7 @@ export function AddFlow() {
       </header>
       <div className="library-pane-body touch-scroll" data-scroll-root>
         <LicenceQuestion />
+        <SiteSetup />
         <FoundAddingBar />
         <GameFilesFlow />
         {phase.kind === 'idle' && !gameFiles ? <AddHelp /> : null}
@@ -240,7 +243,9 @@ export function AddFlow() {
         {phase.kind === 'videos' ? <VideoFlow /> : null}
         {phase.kind === 'how' ? <HowStep phase={phase} /> : null}
         {phase.kind === 'browse' ? <BrowseKeep phase={phase} /> : null}
-        {phase.kind === 'failed' ? <Failure message={phase.message} how={phase.how} /> : null}
+        {phase.kind === 'failed' ? (
+          <Failure message={phase.message} how={phase.how} setUp={phase.setUp} />
+        ) : null}
         {phase.kind === 'check' ? <Check phase={phase} /> : null}
         {phase.kind === 'listing' || phase.kind === 'run' ? <GamesBar /> : null}
         {busy && !asking ? <Progress phase={phase} /> : null}
@@ -309,12 +314,35 @@ function AddHelp() {
 }
 
 /** Why nothing was added, with the way back to the address box. */
-function Failure({ message, how }: { message: string; how?: string | undefined }) {
+function Failure({
+  message,
+  how,
+  setUp,
+}: {
+  message: string;
+  how?: string | undefined;
+  setUp?: string | undefined;
+}) {
   return (
     <div className="dialog-section">
       <p className="download-error" role="alert" data-testid="add-map-error">
         {message}
       </p>
+      {setUp ? (
+        <div className="row-actions">
+          <p className="muted small">
+            No rules file covers this site yet. A few short questions make one for you.
+          </p>
+          <button
+            type="button"
+            className="button button-primary"
+            data-testid="add-map-set-up"
+            onClick={() => void openSiteSetup(setUp)}
+          >
+            Set up this site
+          </button>
+        </div>
+      ) : null}
       {how ? (
         <div className="row-actions">
           <button

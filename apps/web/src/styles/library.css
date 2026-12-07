@@ -2285,3 +2285,20 @@
 .library-add .adding-setting .select {
   max-width: 100%;
 }
+
+/* "Set up this site": the questions for a site no rules file covers. */
+.site-setup-dialog {
+  width: min(760px, calc(100% - 24px));
+}
+
+.site-setup-file {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  white-space: pre;
+}

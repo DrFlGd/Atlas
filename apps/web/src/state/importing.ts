@@ -26,6 +26,11 @@ import {
   readsInWindow,
   pageMeasureStep,
   pageTilesFit,
+  readsAsGeneral,
+  RULES_READER,
+  setupPageOf,
+  siteLookReader,
+  type SetupPageData,
   refusalFor,
   DISALLOW_ALL,
   statusReason,
@@ -95,7 +100,7 @@ import {
   type ShellFetchedPage,
   type StoredPage,
 } from '../desktop';
-import { downloadsOffered } from '../features';
+import { downloadsOffered, sitesOffered } from '../features';
 import { AnchoredPages } from './anchoredPages';
 import { askFollowingRules } from './answerLoop';
 import { loadAnswerRules, settingsLayers, useAnswerRules } from './answerRules';
@@ -293,7 +298,18 @@ export type ImportPhase =
    * for the person to choose it. `declined`: the person did not confirm the
    * site's licence; a run stops.
    */
-  | { kind: 'failed'; message: string; refused?: boolean; how?: string; declined?: boolean }
+  | {
+      kind: 'failed';
+      message: string;
+      refused?: boolean;
+      how?: string;
+      declined?: boolean;
+      /**
+       * The address added, when no site rules file covers its site and the
+       * person may set one up ("Set up this site", see `siteSetup.ts`).
+       */
+      setUp?: string;
+    }
   /**
    * Before reading a site whose importer offers more than one way to read
    * it, or says something about it: the ways, the importer's notice, and
@@ -1824,7 +1840,11 @@ async function importOne(text: string): Promise<void> {
       importers.map((i) => i.title),
     );
     report({ importerId: null, outcome: 'failed', message });
-    setPhase({ kind: 'failed', message });
+    setPhase({
+      kind: 'failed',
+      message,
+      ...(isAllowedPageUrl(url) && canSetUp(importers) ? { setUp: url } : {}),
+    });
     return;
   }
   currentImporter = importer.id;
@@ -2112,6 +2132,100 @@ async function addAddress(url: string, importers: readonly AtlasImporter[]): Pro
   ) {
     setPhase({ ...phase, how: url });
   }
+  // A site no rules file covers, tried only by a general reader: the person may set it up.
+  const after = useImport.getState().phase;
+  if (
+    reader &&
+    after.kind === 'failed' &&
+    !after.declined &&
+    !after.setUp &&
+    session - started <= 1 &&
+    readsAsGeneral(reader.importer, url) &&
+    canSetUp(importers)
+  ) {
+    setPhase({ ...after, setUp: url });
+  }
+}
+
+/**
+ * Whether the person may set up a site no rules file covers ("Set up this
+ * site", `siteSetup.ts`): where Sites is offered, and an importer reads
+ * files with the general reader.
+ */
+export function canSetUp(importers: readonly AtlasImporter[]): boolean {
+  return (
+    __ATLAS_DOWNLOADS__ &&
+    sitesOffered(useAtlas.getState()) &&
+    importers.some((importer) => importer.sites?.readers.includes(RULES_READER) === true)
+  );
+}
+
+// ---------------------------------------------------------------------------
+// "Set up this site": the page, in a window of its own
+
+/** The window "Set up this site" opens the page in: a slot of its own, apart from any session. */
+const SETUP_SLOT = 900;
+let setupWindowsMade: PageWindows | null = null;
+/** Made on first use: `sleep`, which it needs, is defined further down this module. */
+const setupWindows = (): PageWindows => (setupWindowsMade ??= newPageWindows());
+let setupRead = 0;
+
+/** How reading the page for "Set up this site" ended. */
+export type SetupRead =
+  | { state: 'ready'; page: SetupPageData }
+  | { state: 'failed'; message: string }
+  | { state: 'cancelled' };
+
+/**
+ * Opens `url` in a window of the app for "Set up this site", for the
+ * importer that would read the file, and waits until the page has loaded
+ * (and, with `pick`, until the person has pressed on the part that holds
+ * the text): a copy of the page, kept in memory only. Nothing is fetched by
+ * the app: the window loads the page as a browser does, and the person
+ * answers any check in it. The window is closed after.
+ */
+export async function readSetupPage(
+  url: string,
+  importer: AtlasImporter,
+  pick: boolean,
+  onWaiting: (waiting: PageWaiting) => void,
+): Promise<SetupRead> {
+  const shell = desktop;
+  if (!shell) return { state: 'failed', message: 'Only the desktop app opens pages in a window.' };
+  const id = ++setupRead;
+  const read = await setupWindows().read(
+    windowFor(shell, SETUP_SLOT),
+    {
+      url,
+      importer: { id: importer.id },
+      pageReader: siteLookReader(pick),
+      waitSeconds: importer.waitSeconds ?? DEFAULT_WAIT_SECONDS,
+      reading: 'map',
+      measure: null,
+      keepFor: null,
+      keepOff: limitsOf(importer, url).keepOff ?? [],
+      onWaiting,
+    },
+    () => id === setupRead,
+  );
+  if (read.state === 'cancelled') return read;
+  if (read.state !== 'ready') return { state: 'failed', message: read.message };
+  let value: unknown;
+  try {
+    value = JSON.parse(read.data);
+  } catch {
+    value = null;
+  }
+  const page = setupPageOf(value);
+  return page
+    ? { state: 'ready', page }
+    : { state: 'failed', message: 'The page’s copy was not in the expected shape.' };
+}
+
+/** Stops waiting for the page of "Set up this site" and closes its window. */
+export async function cancelSetupPage(): Promise<void> {
+  setupRead++;
+  if (desktop && setupWindowsMade) await setupWindowsMade.close(windowFor(desktop, SETUP_SLOT));
 }
 
 /**

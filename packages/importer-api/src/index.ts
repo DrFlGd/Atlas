@@ -66,6 +66,7 @@ import {
   type SiteTrial,
   type SiteTrialRequest,
 } from './siteTrial';
+import type { SetupPage, SiteSuggestions } from './siteSetup';
 import type { SiteInfo, SiteLicence } from './sites';
 import type { SiteFinder } from './finding';
 import { GAME_FILES_KIND_PATTERN, type GameFilesImport } from './gameFiles';
@@ -80,6 +81,7 @@ export * from './layoutNotes';
 export * from './pageValues';
 export * from './sitePatterns';
 export * from './siteRules';
+export * from './siteSetup';
 export * from './siteTrial';
 export * from './sites';
 export * from './styles';
@@ -2028,6 +2030,18 @@ export interface ImporterSites {
    * that reader. Must not throw.
    */
   cannotTry?(rules: SiteRules): string | null;
+  /**
+   * Optional: what a page of a site no file covers suggests for the
+   * questions of "Set up this site" (see `siteSetup.ts`): whether one of
+   * the importer's own readers reads such pages, where the text, the
+   * title and the menu are, the sitemap, the picture hosts, the licence
+   * the page states and the pace of the reader that would read it. The
+   * page is a copy of what the app's window showed, with the selectors of
+   * what the person pressed when they picked the text there. The app
+   * checks the answer (`checkSuggestions`). Pure: nothing is kept or
+   * fetched. Must not throw.
+   */
+  suggest?(page: SetupPage): SiteSuggestions | Promise<SiteSuggestions>;
 }
 
 /** Built-in site rules files one importer may come with. */
@@ -2149,6 +2163,7 @@ export const importerSchema = z
         widens: z.custom<NonNullable<ImporterSites['widens']>>(isFunction).optional(),
         tryPage: z.custom<NonNullable<ImporterSites['tryPage']>>(isFunction).optional(),
         cannotTry: z.custom<NonNullable<ImporterSites['cannotTry']>>(isFunction).optional(),
+        suggest: z.custom<NonNullable<ImporterSites['suggest']>>(isFunction).optional(),
       })
       .optional(),
   })
