@@ -303,7 +303,8 @@ describe('what is kept', () => {
       },
     });
     expect(parseGameTags('nonsense')).toEqual({ groups: [], choices: {} });
-    expect(parseGamesList(null)).toEqual({ view: 'cards', groupBy: 'none', folded: [] });
+    expect(parseGamesList(null)).toEqual({ view: 'covers', groupBy: 'none', folded: [] });
+    expect(parseGamesList({ view: 'cards' }).view).toBe('cards');
     expect(parseGamesList({ view: 'compact', groupBy: 'genre', folded: ['a', 3] })).toEqual({
       view: 'compact',
       groupBy: 'genre',

@@ -1,21 +1,20 @@
 import { create } from 'zustand';
 import { desktop } from '../desktop';
 import { notify, switchGame } from './actions';
-import { openGuide } from './checklists';
 import { refreshLibrary } from './library';
 import type { AtlasState } from './store';
 import { useAtlas } from './store';
 
 /**
  * The Library: where the desktop app lists its games, adds maps and wikis,
- * and downloads what a game needs (see `library/` for the screens). In the
- * standard layout it is a section of its own; in the classic layout the
- * folder button opens it over the whole window. Android and the browser
- * have no Library: they keep the Games screen.
+ * and downloads what a game needs (see `library/` for the screens). It is
+ * a section of the layout. The Android app and a browser list their games
+ * in their own Library section (`touch/GamesScreen.tsx`), without adding
+ * or downloading.
  */
 
 /** What the right side of the Library shows. */
-export type LibraryPane = 'game' | 'add' | 'settings';
+export type LibraryPane = 'game' | 'add';
 
 /**
  * The two workspaces of an app that adds from sites (see
@@ -32,8 +31,6 @@ export type ImportPane = 'add' | 'imports' | 'downloads' | 'siterules';
 export type ImportTab = 'overview' | 'pages' | 'pictures' | 'site' | 'activity';
 
 export interface LibraryViewState {
-  /** Classic layout: the Library fills the window. */
-  windowOpen: boolean;
   /** The game open on the right; null for the one shown. */
   gameId: string | null;
   pane: LibraryPane;
@@ -55,7 +52,6 @@ export interface LibraryViewState {
 }
 
 export const useLibrary = create<LibraryViewState>()(() => ({
-  windowOpen: false,
   gameId: null,
   pane: 'game',
   more: false,
@@ -72,8 +68,8 @@ const set = useLibrary.setState;
 const get = useLibrary.getState;
 
 /**
- * Whether this app has the Library: the desktop app, not the Android app
- * (which keeps its Games screen) and not a browser (no shell at all).
+ * Whether this app has the desktop app's Library: not the Android app
+ * (which lists its games without adding) and not a browser (no shell at all).
  */
 export function libraryOffered(state: Pick<AtlasState, 'app'>): boolean {
   const app = state.app;
@@ -101,7 +97,7 @@ export function workspacesOffered(state: Pick<AtlasState, 'app' | 'config'>): bo
 
 const workspaces = () => workspacesOffered(useAtlas.getState());
 
-/** How the layout shows the Library and leaves it: set by the standard layout while it is shown. */
+/** How the layout shows the Library and leaves it: set by the layout while it is shown. */
 export interface LibraryHost {
   /** Shows the Library section. */
   show(): void;
@@ -115,51 +111,43 @@ export interface LibraryHost {
 
 let host: LibraryHost | null = null;
 
-/** Whether the Library is a section of the standard layout (which has the page editor). */
+/**
+ * Whether the layout is shown, with its Library section and its page
+ * editor: always, once the app has loaded.
+ */
 export function hasLibraryHost(): boolean {
   return host !== null;
 }
 
-/** The standard layout registers how it shows the Library; null when it goes. */
+/** The layout registers how it shows the Library; null when it goes. */
 export function setLibraryHost(next: LibraryHost | null): void {
   host = next;
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Opens the Library: its section, or the whole window in the classic layout. */
-export function openLibrary(patch: Partial<Omit<LibraryViewState, 'windowOpen'>> = {}): void {
+/** Opens the Library section. */
+export function openLibrary(patch: Partial<LibraryViewState> = {}): void {
   set({ more: false, workspace: 'library', ...patch });
-  if (host) host.show();
-  else set({ windowOpen: true });
+  host?.show();
   refreshLibrary().catch((error: unknown) => {
     notify(errorText(error), 'error');
   });
 }
 
-/** Closes the Library window of the classic layout. */
-export function closeLibraryWindow(): void {
-  set({ windowOpen: false, more: false, downloads: false });
-}
-
 /** Leaves the Library for the game shown. */
 export function leaveLibrary(): void {
   set({ more: false, downloads: false });
-  if (host) host.leave();
-  else closeLibraryWindow();
+  host?.leave();
 }
 
-/**
- * Shows a screen of the Import workspace: its section in the standard
- * layout, or the window of the classic one.
- */
+/** Shows a screen of the Import workspace, in its section. */
 export function showImportPane(
   importPane: ImportPane,
-  patch: Partial<Omit<LibraryViewState, 'windowOpen'>> = {},
+  patch: Partial<LibraryViewState> = {},
 ): void {
   set({ more: false, workspace: 'import', importPane, ...patch });
-  if (host?.import) host.import();
-  else if (!host) set({ windowOpen: true });
+  host?.import?.();
 }
 
 /** The switch at the top: the Import workspace where it was left, or the Library. */
@@ -200,10 +188,9 @@ export function openLibraryGame(gameId: string): void {
   set({ gameId, pane: 'game', more: false });
 }
 
-/** The settings: their own section in the standard layout, the Library's right side in the classic one. */
+/** The settings: a section of their own. */
 export function openSettings(): void {
-  if (host) host.settings();
-  else openLibrary({ pane: 'settings' });
+  host?.settings();
 }
 
 /**
@@ -244,26 +231,20 @@ export async function showGame(gameId: string): Promise<void> {
 /**
  * "Edit" on a page of a wiki: shows its game (when `gameId` is another
  * game than the one shown), leaves the Library for Guides, opens the page
- * there and its editor. The page editor is in the standard layout; the
- * classic layout opens the page to read.
+ * there and its editor.
  */
 export async function openPageForEditing(guideId: string, gameId?: string): Promise<void> {
   if (gameId && useAtlas.getState().game?.entry.id !== gameId) await switchGame(gameId);
   set({ more: false, downloads: false });
-  if (host) {
-    const [{ openPlace }, { showSection }, { openPageEditor }] = await Promise.all([
-      import('../touch/reader'),
-      import('../touch/state'),
-      import('../touch/pages/pageEditorState'),
-    ]);
-    host.leave();
-    showSection('guides');
-    openPlace({ kind: 'page', guideId });
-    openPageEditor(guideId);
-  } else {
-    closeLibraryWindow();
-    openGuide(guideId);
-  }
+  const [{ openPlace }, { showSection }, { openPageEditor }] = await Promise.all([
+    import('../touch/reader'),
+    import('../touch/state'),
+    import('../touch/pages/pageEditorState'),
+  ]);
+  host?.leave();
+  showSection('guides');
+  openPlace({ kind: 'page', guideId });
+  openPageEditor(guideId);
 }
 
 /** The game open in the Library: the one chosen, else the one shown. */

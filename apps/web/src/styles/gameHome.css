@@ -1,0 +1,672 @@
+/*
+ * A game's home page (src/touch/GameHome.tsx) and the covers of the
+ * Library (src/library/LibraryCovers.tsx). Colours come from the theme
+ * tokens.
+ */
+
+.game-home {
+  background: var(--atlas-bg);
+}
+
+.game-home-path {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 16px 4px 8px;
+  color: var(--atlas-muted);
+  font-size: 15px;
+}
+
+.game-home-path .touch-text-button {
+  align-self: center;
+}
+
+.game-home-path-here {
+  min-width: 0;
+  padding-left: 8px;
+  overflow: hidden;
+  color: var(--atlas-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-home-body {
+  gap: 16px;
+  padding: 4px 16px 32px;
+}
+
+.game-home-hero,
+.game-home-card {
+  border: 1px solid var(--atlas-border);
+  border-radius: 14px;
+  background: var(--atlas-surface);
+}
+
+.game-home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+}
+
+.game-home-cover {
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  border-radius: 10px;
+  font-size: 56px;
+}
+
+.game-home-about {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.game-home-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.game-home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.game-home-chip {
+  padding: 2px 10px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 999px;
+  color: var(--atlas-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.game-home-from,
+.game-home-profile {
+  margin: 0;
+  color: var(--atlas-muted);
+  font-size: 14px;
+}
+
+.game-home-progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.game-home-ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
+.game-home-percent {
+  position: absolute;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.game-home-found {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.game-home-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.game-home-actions .touch-button {
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.game-home-action-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-home-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.game-home-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.game-home-card {
+  padding: 12px 16px 14px;
+}
+
+.game-home-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--atlas-muted);
+}
+
+.game-home-card-head .touch-group-title {
+  flex: 1;
+}
+
+.game-home-more {
+  align-self: center;
+  margin-right: -12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Maps: a card each, with a small picture of the map. */
+.game-home-maps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.game-home-map {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 0 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--atlas-border);
+  border-radius: 10px;
+  background: var(--atlas-surface-raised);
+  color: var(--atlas-text);
+  font: inherit;
+  text-align: left;
+}
+
+.game-home-map[aria-current='true'] {
+  border-color: var(--atlas-accent);
+}
+
+.game-home-map-picture {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 3 / 1;
+  margin-bottom: 10px;
+  background-color: var(--atlas-map-backdrop);
+  background-position: center;
+  background-size: cover;
+  color: var(--atlas-muted);
+}
+
+.game-home-map-name,
+.game-home-map-facts,
+.game-home-map .game-home-bar {
+  margin: 0 12px;
+}
+
+.game-home-map-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-home-map-facts {
+  min-height: 1.4em;
+  color: var(--atlas-muted);
+  font-size: 13px;
+}
+
+.game-home-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.game-home-map .game-home-bar {
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.game-home-bar .touch-meter {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Rows: wikis and guides, lists. */
+.game-home-rows > li + li {
+  border-top: 1px solid var(--atlas-border);
+}
+
+.game-home-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--atlas-text);
+  font: inherit;
+  text-align: left;
+}
+
+.game-home-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-accent);
+}
+
+.game-home-row-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.game-home-row-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.game-home-row-note {
+  color: var(--atlas-muted);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.game-home-row-go {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 8px;
+  background: var(--atlas-surface-raised);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Progress by type. */
+.game-home-type {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 11em) minmax(40px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+
+.game-home-type + .game-home-type {
+  border-top: 1px solid var(--atlas-border);
+}
+
+.game-home-type-name {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .game-home-row:hover,
+  .game-home-map:hover {
+    background: var(--atlas-surface-hover);
+  }
+}
+
+/* A wide window: the cover beside the words, what to do next at the right, two columns below. */
+.touch[data-arrangement='wide'] .game-home-path {
+  padding: 14px 24px 6px 16px;
+}
+
+.touch[data-arrangement='wide'] .game-home-body {
+  padding: 6px 28px 40px;
+}
+
+@container game-home (min-width: 760px) {
+  .game-home-hero {
+    grid-template-columns: minmax(200px, 30%) minmax(0, 1fr) minmax(220px, 300px);
+    align-items: center;
+    gap: 24px;
+  }
+
+  .game-home-title {
+    font-size: 32px;
+  }
+}
+
+@container game-home (min-width: 1000px) {
+  .game-home-columns {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
+  }
+}
+
+.game-home-body {
+  container: game-home / inline-size;
+}
+
+/* ------------------------------------------------------------------ */
+/* The Library with covers (src/library/LibraryCovers.tsx) */
+
+/* "Carry on": the games shown lately, each where the person was. */
+.carry-on {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.carry-on-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+}
+
+.carry-on-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 12px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 12px;
+  background: var(--atlas-surface);
+  color: var(--atlas-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.carry-on-cover {
+  width: 72px;
+  height: 50px;
+  border-radius: 8px;
+  font-size: 20px;
+}
+
+.carry-on-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.carry-on-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.carry-on-place {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--atlas-muted);
+  font-size: 13px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.carry-on-go {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--atlas-accent);
+  color: var(--atlas-accent-text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* How much of a game is found, under its cover. */
+.cover-found {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.cover-found .touch-meter {
+  flex: 1;
+  min-width: 0;
+}
+
+/*
+ * The desktop app's Library with covers: the games take the room, and
+ * the game open keeps a column at the right. A wiki's pages are work
+ * that needs the room: while they are open the games keep their usual
+ * column, the covers one under the other. (Adding has its own screen in
+ * the Import workspace.) A narrow window keeps its one column (see
+ * library.css).
+ */
+@media (min-width: 761px) {
+  .library-columns:has(.library-games[data-view='covers']):not(:has(.wiki-screen)) {
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 38%);
+  }
+
+  .library-columns:has(.library-games[data-view='covers']) .library-main {
+    border-left: 1px solid var(--atlas-border);
+  }
+}
+
+/* Both classes: this must win over the list's own column, whichever file comes last. */
+.library-list.library-covers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.library-list.library-covers > li {
+  position: relative;
+  min-width: 0;
+}
+
+.library-covers .library-row {
+  height: 100%;
+  padding: 0 0 10px;
+  overflow: hidden;
+  border-color: var(--atlas-border);
+  border-radius: 12px;
+  background: var(--atlas-surface);
+}
+
+.library-covers .library-row[aria-current='true'] {
+  border-color: var(--atlas-accent);
+  background: var(--atlas-accent-soft);
+}
+
+.library-covers .library-row > :not(.library-cover) {
+  margin-right: 12px;
+  margin-left: 12px;
+}
+
+.library-cover,
+.games-cover-picture {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 6px;
+  font-size: 40px;
+}
+
+.library-covers .cover-found {
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+/* "Open": the game's home page, over its cover. */
+.cover-open {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 8px;
+  background: var(--atlas-surface-translucent);
+  color: var(--atlas-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .carry-on-card:hover,
+  .library-covers .library-row:hover,
+  .games-cover-main:hover {
+    background: var(--atlas-surface-hover);
+  }
+
+  .cover-open:hover {
+    border-color: var(--atlas-accent);
+    color: var(--atlas-accent);
+  }
+}
+
+/* The Library of the browser and Android builds, with covers. */
+.games-covers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr));
+  gap: 12px;
+}
+
+.touch[data-arrangement='wide'] .games-covers {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+
+.games-cover {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--atlas-border);
+  border-radius: 12px;
+  background: var(--atlas-surface);
+}
+
+.games-cover[data-current='true'] {
+  border-color: var(--atlas-accent);
+}
+
+.games-cover-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 0 0 8px;
+  border: 0;
+  background: none;
+  color: var(--atlas-text);
+  font: inherit;
+  text-align: left;
+}
+
+.games-cover-main > :not(.games-cover-picture) {
+  margin-right: 12px;
+  margin-left: 12px;
+}
+
+.games-cover-name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.games-cover-line {
+  min-height: 1.4em;
+  color: var(--atlas-muted);
+  font-size: 13px;
+}
+
+.games-cover-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 0 0 12px;
+  border-top: 1px solid var(--atlas-border);
+}
+
+.games-cover-foot .touch-compact-tags {
+  flex: 1;
+  min-width: 0;
+}
+
+.games-cover-shown {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  color: var(--atlas-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.games-cover-foot .touch-compact-more {
+  margin-left: auto;
+}
+
+.games-cover-actions {
+  padding: 0 4px 8px;
+}
+
+/* The Library is a page of its own in a wide window: its text keeps a width that reads well. */
+.touch[data-arrangement='wide'] .library-section > .touch-page[data-testid='games-screen'] {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding-top: 12px;
+}
+
+/* Under a cover's More: where the game comes from, before what can be done with it. */
+.games-cover-origin {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 4px 8px;
+}
+
+/* Made for fingers: "Open" on a cover is as large as any other target. */
+.touch[data-input='touch'] .cover-open {
+  min-width: 44px;
+  min-height: 44px;
+}

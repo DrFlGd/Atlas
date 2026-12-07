@@ -270,8 +270,8 @@ test.describe('in the standard layout', () => {
   });
 });
 
-test.describe('in the classic layout, narrow', () => {
-  test.use({ layout: 'classic', viewport: { width: 760, height: 1000 } });
+test.describe('in a narrow window', () => {
+  test.use({ viewport: { width: 760, height: 1000 } });
 
   test('shows a reader’s defaults as settings in one column, with no page scroll sideways', async ({
     page,

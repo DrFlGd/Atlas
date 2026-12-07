@@ -2067,9 +2067,16 @@ describe('the menu section of a wiki or guide part', () => {
   });
 
   it('says in plain words what is wrong with it', () => {
-    expect(said(file({ ...wiki, menu: { from: 'top' } }))).toEqual([
-      'Part 1, menu.from: must be one of "both", "main" or "side".',
+    expect(said(file({ ...wiki, menu: { from: 'bottom' } }))).toEqual([
+      'Part 1, menu.from: must be one of "both", "main", "side" or "top".',
     ]);
+    // The bar across the top of a site's pages, alone or with the sections named.
+    expect(checkSiteRules(file({ ...wiki, menu: { from: 'top' } })).ok).toBe(true);
+    expect(
+      checkSiteRules(
+        file({ ...wiki, menu: { from: 'top', sections: [{ title: 'Builds', page: '/builds' }] } }),
+      ).ok,
+    ).toBe(true);
     // The titles of the home page's blocks are headings of its text whatever the menu comes from.
     expect(
       checkSiteRules(file({ ...wiki, menu: { from: 'side', headings: '.box-title' } })).ok,

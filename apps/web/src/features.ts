@@ -34,15 +34,6 @@ export function foldersOffered(state: Pick<AtlasState, 'app'>): boolean {
 }
 
 /**
- * Whether the app offers the Maps dialog: in the desktop app, and in the
- * Android app without its folder choices (see {@link foldersOffered}). A
- * browser has no Maps dialog either way.
- */
-export function mapsOffered(state: Pick<AtlasState, 'app'>): boolean {
-  return state.app?.maps !== false;
-}
-
-/**
  * Whether pack files are picked with the system's picker and copied
  * into the app before they are imported: the Android app.
  */
@@ -74,22 +65,21 @@ export function keyboardHintsOffered(state: Pick<AtlasState, 'app'>): boolean {
 }
 
 /**
- * Whether the app always shows its standard layout (`src/touch/`) made for
- * fingers, for a phone or tablet beside the game: in the Android app. Other
- * apps show it made for what the setting "Controls" gives (see
- * `touch/controls.ts`), or the classic layout where the person chose it
- * (see `touch/uiMode.ts`).
+ * Whether the app always shows its layout (`src/touch/`) made for fingers,
+ * for a phone or tablet beside the game: in the Android app. Other apps
+ * show it made for what the setting "Controls" gives (see
+ * `touch/controls.ts` and `touch/uiMode.ts`).
  */
 export function touchUiOffered(state: Pick<AtlasState, 'app'>): boolean {
   return state.app?.platform === 'android';
 }
 
 /**
- * Whether the settings offer the choice between the standard and the
- * classic layout: everywhere but the Android app, which has only the
- * standard one.
+ * Whether the settings offer "Controls", what the layout is made for
+ * (fingers, a mouse, or Automatic): everywhere but the Android app, which
+ * is always made for fingers.
  */
-export function layoutChoiceOffered(state: Pick<AtlasState, 'app'>): boolean {
+export function controlsChoiceOffered(state: Pick<AtlasState, 'app'>): boolean {
   return state.app?.platform !== 'android';
 }
 

@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { UiIcon } from '../components/icons';
 import { downloadsOffered } from '../features';
 import { followDownloads } from '../state/downloadsView';
 import { loadJobs } from '../state/importJobs';
@@ -13,19 +12,14 @@ import { Seg, StateDot } from './ui';
  * The bar at the top of an app that adds from sites: the switch between
  * the two workspaces, Import and Library, and the status chip, which says
  * how much is being read and how much waits for the person, and opens
- * Downloads. `onClose` and `onSettings` are the classic layout's, whose
- * Library fills the window.
+ * Downloads.
  */
 export function WorkspaceBar({
   workspace,
   fixed = false,
-  onSettings,
-  onClose,
 }: {
   workspace: Workspace;
   fixed?: boolean;
-  onSettings?: () => void;
-  onClose?: () => void;
 }) {
   return (
     <header
@@ -59,30 +53,6 @@ export function WorkspaceBar({
       />
       <span className="workspace-space" />
       <StatusChip />
-      {onSettings ? (
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Settings"
-          title="Settings"
-          data-testid="library-settings"
-          onClick={onSettings}
-        >
-          <UiIcon name="settings" />
-        </button>
-      ) : null}
-      {onClose ? (
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Close the Library"
-          title="Close and go back to the map"
-          data-testid="library-close"
-          onClick={onClose}
-        >
-          <UiIcon name="close" />
-        </button>
-      ) : null}
     </header>
   );
 }

@@ -2878,6 +2878,7 @@ export function importContext(
     keepsHomePage: true,
     // And the width the site's pages are shown at.
     keepsPageWidth: true,
+    keepsPageLayout: true,
     // And the width of the site’s own pages, and the page width that shows them at it.
     keepsSiteWidth: true,
     // A wiki's own look (`look.json`): kept, its files fetched after the pack is saved.

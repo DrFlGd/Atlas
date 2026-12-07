@@ -63,9 +63,8 @@ export function ImportRailButtons({
 
 /**
  * The Import workspace: where sites come in. One screen at a time, chosen
- * in its rail: Add, Imports, Downloads and Site rules. The standard layout
- * shows the rail itself; `rail` adds one here, for the classic layout's
- * window.
+ * in its rail: Add, Imports, Downloads and Site rules. A wide window's
+ * layout shows the rail itself; `rail` adds one here, for a narrow one.
  */
 export function ImportWorkspace({ rail = false }: { rail?: boolean }) {
   const pane = useLibrary((s) => s.importPane);

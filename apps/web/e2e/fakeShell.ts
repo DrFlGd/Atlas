@@ -1721,8 +1721,16 @@ export const setMock = (
 export const url = (world: string, map: string) => `${SITE}/${world}/${map}`;
 
 export async function paste(page: Page, text: string) {
-  await page.getByTestId('add-map-button').click();
-  await page.getByTestId('add-map-url').fill(text);
+  // The address box of the Add screen, in the Import workspace.
+  const box = page.getByTestId('add-map-url');
+  if (!(await box.isVisible())) {
+    if (!(await page.getByTestId('section-add').isVisible())) {
+      await page.getByTestId('workspace-import').click();
+    }
+    await page.getByTestId('section-add').click();
+    if (!(await box.isVisible())) await page.getByTestId('add-way-one').click();
+  }
+  await box.fill(text);
 }
 
 export const rows = (page: Page) => page.getByTestId('add-map-run-page');

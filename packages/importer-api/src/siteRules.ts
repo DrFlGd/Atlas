@@ -540,10 +540,10 @@ function lookProblems(look: SiteLook | undefined, at: Path): SiteRulesProblem[] 
 
 /**
  * Where a wiki's menu (its contents) comes from (`menu.from`): the main
- * part of its home page and its side menu after it (`both`), or only one
- * of them.
+ * part of its home page and its side menu after it (`both`), only one of
+ * them, or the bar across the top of the site's pages (`top`).
  */
-export const MENU_FROM = ['both', 'main', 'side'] as const;
+export const MENU_FROM = ['both', 'main', 'side', 'top'] as const;
 export type MenuFrom = (typeof MENU_FROM)[number];
 /** Headings one list of the menu section holds at most. */
 export const MAX_MENU_HEADINGS = 40;
@@ -570,7 +570,13 @@ const menuSectionSchema = z.strictObject({
  *
  * - `from`: `side` (the default), or with the headed blocks of the home
  *   page's main part before the side menu (`both`) or alone (`main`),
- *   without the blocks of news.
+ *   without the blocks of news; or `top`, for a site whose menu is a bar
+ *   across the top of its pages: the bar's entries are the sections of
+ *   the menu, each with the pages its drop-down lists (or, where
+ *   `sections` names them, the sections are the bar and the page's own
+ *   bar is not read), and Atlas shows the menu as a bar across the top of
+ *   Guides too, with each page's own headings beside the page (the
+ *   `guide` page layout, see `pageLayout.ts` in `@atlas/schema`).
  * - `headings`: the elements of the home page's main part that are the
  *   titles of its blocks, where the page marks them with no heading of
  *   its own (a box's title): each is a heading of the home page's text,

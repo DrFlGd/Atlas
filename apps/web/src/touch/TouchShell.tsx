@@ -10,7 +10,6 @@ import { PackArrivalNote } from '../components/PackArrivalNote';
 import { UpdateNotice } from '../components/UpdateNotice';
 import { type TouchMapOptions } from '../components/MapPane';
 import { MapStage } from '../components/MapStage';
-import { MapsDialog } from '../components/MapsDialog';
 import { ProfileDialog } from '../components/ProfileDialog';
 import { downloadsOffered, keyboardHintsOffered } from '../features';
 import { leaveMap, setPadHost } from '../controller';
@@ -49,6 +48,9 @@ import { useAtlas } from '../state/store';
 import { handleBack, mapMoved, revealSelection, revealWhenSettled } from './back';
 import type { Section } from './backStack';
 import { FiltersSheet, FiltersPanel, ChipRow } from './FiltersView';
+import { GameHome } from './GameHome';
+import { GameChip, GameSwitcher } from './GameSwitcher';
+import { useFollowRecentGames } from './gameSwitching';
 import { GamesScreen } from './GamesScreen';
 import { GuidesScreen } from './GuidesScreen';
 import { withKey } from './keys';
@@ -112,7 +114,7 @@ const PackFileDialog = lazy(() =>
   import('../components/PackFileDialog').then((module) => ({ default: module.PackFileDialog })),
 );
 
-// Opened rarely, so loaded when first opened, as in the classic layout.
+// Opened rarely, so loaded when first opened.
 const SaveDialog = lazy(() =>
   import('../components/SaveDialog').then((module) => ({ default: module.SaveDialog })),
 );
@@ -135,8 +137,7 @@ declare global {
  * a narrow window): the map fills the screen, sections are in a bar at the
  * bottom, and sheets rise over the map. Wide (a tablet or phone on its
  * side, a computer's window): a rail of sections, a panel and the map.
- * Everything it does goes through the app's store and actions, as the
- * classic layout does, and the desktop app's dialogs are the same ones.
+ * Everything it does goes through the app's store and actions.
  */
 export function TouchShell({
   input = 'touch',
@@ -208,8 +209,14 @@ export function TouchShell({
     section === 'import' ? 'import' : section === 'settings' ? lastWorkspace : 'library';
   useTouchEffects(wide, room);
   useLibraryHost(library, workspaces);
-  // The Library, Settings and the Import workspace cover the map and its panel.
-  const page = section === 'library' || section === 'settings' || section === 'import';
+  useFollowRecentGames();
+  // The Library, Settings, a game's home page and the Import workspace cover the map and its panel.
+  const page =
+    section === 'library' ||
+    section === 'settings' ||
+    section === 'game' ||
+    section === 'games' ||
+    section === 'import';
   useEffect(() => {
     if (workspaces && useLibrary.getState().workspace !== workspace) {
       useLibrary.setState({ workspace });
@@ -338,6 +345,7 @@ export function TouchShell({
       {placeShown ? <PlaceSheet wide={wide} thumbs={thumbs} /> : null}
       {wide && editorMode !== 'edit' && !locating && !page ? <NextUpCard /> : null}
       <MapsMenu wide={wide} />
+      <GameSwitcher wide={wide} />
       <PackArrivalNote />
       <UpdateNotice />
       <TouchToast wide={wide} />
@@ -347,7 +355,6 @@ export function TouchShell({
           <SaveDialog />
         </Suspense>
       ) : null}
-      <MapsDialog />
       <ActivityLogDialog />
       {packFileOpen ? (
         <Suspense fallback={null}>
@@ -367,7 +374,8 @@ const PANEL_LABEL: Record<Section | 'search', string> = {
   search: 'Search',
   lists: 'Lists',
   progress: 'Progress',
-  games: 'Games',
+  games: 'Library',
+  game: 'Game',
   guides: 'Guides',
   library: 'Library',
   settings: 'Settings',
@@ -382,12 +390,14 @@ function SectionContent({ section }: { section: Section }) {
       return <ProgressScreen />;
     case 'games':
       return <GamesScreen />;
+    case 'game':
+      return <GameHome />;
     case 'guides':
       return <GuidesScreen wide={false} />;
     case 'library':
-      return <LibraryScreen mode="section" />;
+      return <LibraryScreen />;
     case 'settings':
-      return <SettingsScreen general />;
+      return <SettingsScreen />;
     case 'import':
       // Made for a wide window: a narrow one gets its rail here and scrolls sideways.
       return <ImportWorkspace rail={useTouch.getState().arrangement !== 'wide'} />;
@@ -473,7 +483,7 @@ function useTouchEffects(wide: boolean, room: boolean) {
     void loadKeepScreenOn();
     // Read before Guides is shown, so a bar folded away stays so from the start.
     void loadGuidesBar();
-    // Switching to the classic layout lets the screen turn off as usual.
+    // Without the layout the screen turns off as usual.
     return () => {
       keepScreenOn(false);
     };
@@ -548,7 +558,7 @@ function useTouchEffects(wide: boolean, room: boolean) {
       stopOwn();
       stopEditor();
       stopAtlas();
-      // The classic layout shows every place again, and only the pages it knows.
+      // Without the layout every place shows again, and only the pages the pack knows.
       const { game, checklistPages } = useAtlas.getState();
       const pages = checklistPages.filter(
         (page) =>
@@ -672,10 +682,14 @@ const SECTIONS: { id: Section; label: string; icon: UiIconName }[] = [
   { id: 'guides', label: 'Guides', icon: 'book' },
   { id: 'lists', label: 'Lists', icon: 'checklist' },
   { id: 'progress', label: 'Progress', icon: 'bars' },
-  { id: 'games', label: 'Games', icon: 'folder' },
+  { id: 'games', label: 'Library', icon: 'library' },
 ];
 
-/** The desktop app's sections: the Library first and Settings last, and no Games. */
+/**
+ * The desktop app's sections: its Library first (where it also adds and
+ * downloads) and Settings last, in place of the Library section of the
+ * Android app and a browser (`games`), which holds their settings.
+ */
 const LIBRARY_SECTIONS: { id: Section; label: string; icon: UiIconName }[] = [
   { id: 'library', label: 'Library', icon: 'library' },
   ...SECTIONS.filter((s) => s.id !== 'games'),
@@ -751,6 +765,8 @@ function SectionButtons({
 }) {
   const section = useTouch((s) => s.section);
   const hints = useKeyHints();
+  // A game's home page is a step into the Library: the Library stays lit.
+  const lit = section === 'game' ? (library ? 'library' : 'games') : section;
   const all = library ? LIBRARY_SECTIONS : SECTIONS;
   const listed =
     only === 'library'
@@ -767,7 +783,7 @@ function SectionButtons({
         key={s.id}
         type="button"
         className={className}
-        aria-current={s.id === section ? 'page' : undefined}
+        aria-current={s.id === lit ? 'page' : undefined}
         title={hints ? (s.id === 'lists' ? withKey('Lists', 'C', true) : s.label) : undefined}
         aria-keyshortcuts={hints && s.id === 'lists' ? 'C' : undefined}
         data-testid={`section-${s.id}`}
@@ -896,7 +912,7 @@ function CompactMapControls() {
       </div>
       {placeShown ? null : (
         <div className="touch-map-bottom">
-          <MapChip />
+          <GameDuo />
           <span className="touch-map-bottom-space" />
           <NearestButton />
         </div>
@@ -942,7 +958,7 @@ function WideMapControls({
     <>
       <div className="touch-map-top">
         <ListOnlyChip />
-        <MapChip />
+        <GameDuo />
         {canLocate && onMap ? <EditLocationsButton /> : null}
         <span className="touch-map-bottom-space" />
         {onMap ? <ProgressPill /> : null}
@@ -1051,6 +1067,20 @@ function useOtherSources(gameId: string | null) {
       )
     : [];
   return { group, facts, names, others };
+}
+
+/**
+ * The chip over the map, in two parts: the game, which opens the switcher
+ * of games (see `GameSwitcher.tsx`), then the map shown where there is
+ * another map, level or source to choose.
+ */
+function GameDuo() {
+  return (
+    <div className="game-duo" data-testid="game-duo">
+      <GameChip />
+      <MapChip />
+    </div>
+  );
 }
 
 /**

@@ -212,7 +212,7 @@ test.describe('on a computer', () => {
       // The wiki's look, by default: its page, words, links and headings.
       const button = page.getByTestId('guides-look');
       await expect(button).toHaveAttribute('data-look', 'wiki');
-      await expect(button).toHaveAccessibleName('Look of the pages: Wiki’s look');
+      await expect(button).toHaveAccessibleName(/^Look of the pages: Wiki’s look/u);
       await expect(area(page)).toHaveClass(/guide-look/u);
       await expect(area(page)).toHaveCSS('background-color', 'rgb(246, 239, 220)');
       await expect(area(page)).toHaveCSS('background-image', /p-paper\.png/u);
@@ -231,8 +231,11 @@ test.describe('on a computer', () => {
 
       // The menu: the two looks, the one shown checked.
       await button.click();
-      const menu = page.getByRole('menu', { name: 'Look of the pages' });
-      await expect(menu.getByRole('menuitemradio')).toHaveText([/^Wiki’s look/u, /^Atlas look/u]);
+      const menu = page.getByRole('menu', { name: 'Look and layout of the pages' });
+      await expect(menu.locator('[data-testid^="guides-look-"]')).toHaveText([
+        /^Wiki’s look/u,
+        /^Atlas look/u,
+      ]);
       await expect(menu.getByRole('menuitemradio', { name: /^Wiki’s look/u })).toHaveAttribute(
         'aria-checked',
         'true',
@@ -284,7 +287,11 @@ test.describe('on a computer', () => {
     await page.route('**/packs/demo/look.json', (route) => route.fulfill({ json: { version: 9 } }));
     await page.reload();
     await openPage(page, 'Basics', 'Isle portal');
-    await expect(page.getByTestId('guides-look')).toHaveCount(0);
+    // The button stays for the layout of the pages, and offers no look.
+    await page.getByTestId('guides-look').click();
+    await expect(page.getByTestId('guides-layout-wiki')).toBeVisible();
+    await expect(page.getByTestId('guides-look-wiki')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expect(area(page)).not.toHaveClass(/guide-look/u);
   });
 });

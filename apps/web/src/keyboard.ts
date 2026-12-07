@@ -1,16 +1,7 @@
 import { useEffect } from 'react';
-import {
-  focusSearch,
-  jumpToNearestUnfound,
-  select,
-  setPane,
-  toggleFound,
-  undo,
-} from './state/actions';
+import { jumpToNearestUnfound, toggleFound, undo } from './state/actions';
 import { isKeyOf } from './input/bindings';
 import { reticleTarget } from './input/padState';
-import { toggleLeftTab } from './state/checklists';
-import { useAtlas } from './state/store';
 
 /** Whether a key event comes from somewhere the user types, where shortcuts must not fire. */
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -26,8 +17,8 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * What a layout does for some keys in its own way. The classic layout sets
- * none; the standard layout (`src/touch/`) sets them while it is shown.
+ * What the layout (`src/touch/`) does for some keys, set while it is shown:
+ * the keys that open or close something of it.
  */
 export interface ShortcutOverrides {
   /** `/`: go to search. */
@@ -46,7 +37,7 @@ export interface ShortcutOverrides {
 
 let overrides: ShortcutOverrides | null = null;
 
-/** Lets a layout handle some keys itself (see {@link ShortcutOverrides}); null gives them back. */
+/** Lets the layout handle its keys (see {@link ShortcutOverrides}); null while it is not shown. */
 export function setShortcutOverrides(next: ShortcutOverrides | null): void {
   overrides = next;
 }
@@ -54,9 +45,10 @@ export function setShortcutOverrides(next: ShortcutOverrides | null): void {
 /**
  * Global shortcuts: `F` marks the selection found (or not), `Z` undoes,
  * `/` focuses search, `N` jumps to the nearest unfound visible marker, `C`
- * opens or closes the checklists and guides, and `Escape` clears the
- * selection. None fire while typing or inside a dialog. A layout can do
- * some of them its own way (see {@link setShortcutOverrides}).
+ * opens or closes the lists, and `Escape` closes what is on top. None fire
+ * while typing or inside a dialog. The keys that open or close something
+ * are the layout's (see {@link setShortcutOverrides}), and do nothing
+ * while it is not shown.
  */
 export function useShortcuts(): void {
   useEffect(() => {
@@ -83,8 +75,7 @@ export function useShortcuts(): void {
         undo();
       } else if (isKeyOf('search', key)) {
         event.preventDefault();
-        if (overrides) overrides.search();
-        else focusSearch();
+        overrides?.search();
       } else if (isKeyOf('keys-guide', key)) {
         if (!overrides) return;
         event.preventDefault();
@@ -94,15 +85,9 @@ export function useShortcuts(): void {
         if (!overrides?.nearest?.()) jumpToNearestUnfound();
       } else if (isKeyOf('lists', key)) {
         event.preventDefault();
-        if (overrides) overrides.checklists();
-        else toggleLeftTab('checklists');
+        overrides?.checklists();
       } else if (isKeyOf('back', event.key)) {
-        if (overrides) {
-          overrides.escape();
-        } else if (useAtlas.getState().selectedId) {
-          select(null);
-          if (window.matchMedia('(max-width: 899px)').matches) setPane('details', false);
-        }
+        overrides?.escape();
       }
     };
     window.addEventListener('keydown', onKeyDown);

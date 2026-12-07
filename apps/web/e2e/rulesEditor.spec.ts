@@ -1085,8 +1085,8 @@ test.describe('what a page needs', () => {
   });
 });
 
-test.describe('in the classic layout, narrow', () => {
-  test.use({ layout: 'classic', viewport: { width: 760, height: 1000 } });
+test.describe('in a narrow window', () => {
+  test.use({ viewport: { width: 760, height: 1000 } });
 
   test('shows the two sides one above the other', async ({ page }) => {
     const errors = collectErrors(page);

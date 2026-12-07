@@ -16,9 +16,7 @@ import { followDownloads, useDownloadsView } from '../state/downloadsView';
 import { runWhyItWaits, stopRun, updateAll, useImport } from '../state/importing';
 import { foundText, waitingForPerson } from '../state/importRun';
 import {
-  closeLibraryWindow,
   openLibraryGame,
-  openSettings,
   setDownloadsOpen,
   setMoreOpen,
   showLibraryAdd,
@@ -37,27 +35,24 @@ import { listedPages, loadWikiNotes, useWikiNotes } from '../state/wikiNotes';
 import { NewGameButton } from '../touch/OwnGames';
 import { MagazinesButton } from '../guidebook/Magazines';
 import { useHasMagazines } from '../state/magazines';
-import { ImportWorkspace } from '../importer/ImportWorkspace';
-import { WorkspaceBar } from '../importer/WorkspaceBar';
 import { GamePane } from './GamePane';
+import { GameCover } from '../components/GameCover';
+import { CarryOn, FoundLine, OpenHomeButton } from './LibraryCovers';
+import { useLibraryCovers } from '../touch/gameSwitching';
 import { DownloadsPanel, DownloadsStrip } from './DownloadsPanel';
 import { KeptPacksLine } from './KeptPacks';
-import { SettingsScreen } from './SettingsScreen';
 import { useUpdatable } from './updatable';
 import '../styles/library.css';
 
 /**
  * The Library, in the desktop app: the games on this computer on the
- * left, each with what it is and one line on its state; on the right the
- * game open (see `GamePane.tsx`) or (in the classic layout) the settings.
- * In the standard layout it is a section of its own (`section`); in the
- * classic layout it fills the window (`window`), with Settings and Close.
- * In an app that adds from sites (`workspacesOffered`), adding and
- * Downloads are screens of the Import workspace: the classic layout's
- * window shows the switch between the two workspaces at its top, and the
- * Import workspace in place of the games.
+ * left, each with what it is and one line on its state (with covers, a
+ * grid of cards that takes the room); on the right the game open (see
+ * `GamePane.tsx`). It is a section of the layout. In an app that adds from
+ * sites (`workspacesOffered`), adding and Downloads are screens of the
+ * Import workspace, and the Library holds the games alone.
  */
-export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
+export function LibraryScreen() {
   const pane = useLibrary((s) => s.pane);
   const openId = useOpenGameId();
   const updatable = useUpdatable();
@@ -68,8 +63,7 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
   const downloadsOpen = useLibrary((s) => s.downloads);
   const reader = useAtlas(readsPackFilesOnly);
   const magazines = useHasMagazines();
-  // With the Import workspace, adding and Downloads are its screens, and the
-  // classic layout's window shows the switch between the two at its top.
+  // With the Import workspace, adding and Downloads are its screens.
   const workspaces = useAtlas(workspacesOffered);
   const importing = useLibrary((s) => s.workspace === 'import') && workspaces;
 
@@ -83,7 +77,7 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
     return followDownloads();
   }, [downloads]);
 
-  // Esc closes the More menu or the Downloads panel first, then (over the whole window) the Library.
+  // Esc closes the More menu or the Downloads panel.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -94,69 +88,26 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
         event.stopImmediatePropagation();
         if (more) setMoreOpen(false);
         else setDownloadsOpen(false);
-      } else if (mode === 'window') {
-        closeLibraryWindow();
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [mode]);
+  }, []);
 
   return (
     <div
-      className={
-        mode === 'window'
-          ? workspaces
-            ? 'library library-window library-workspaces'
-            : 'library library-window'
-          : 'library'
-      }
+      className="library"
       data-testid="library"
       data-pane={pane}
       data-workspace={workspaces ? (importing ? 'import' : 'library') : undefined}
-      role={mode === 'window' ? 'dialog' : undefined}
-      aria-modal={mode === 'window' ? true : undefined}
       aria-label="Library"
     >
-      {mode === 'window' && workspaces ? (
-        <WorkspaceBar
-          workspace={importing ? 'import' : 'library'}
-          onSettings={openSettings}
-          onClose={closeLibraryWindow}
-        />
-      ) : null}
-      {mode === 'window' && importing ? <ImportWorkspace rail /> : null}
-      <div className="library-columns" hidden={mode === 'window' && importing}>
+      <div className="library-columns">
         <aside className="library-side" aria-label="Games">
           <header className="library-side-head">
             <h1 className="library-heading">Library</h1>
-            {mode === 'window' && !workspaces ? (
-              <span className="library-side-tools">
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="Settings"
-                  title="Settings: where maps are saved, other folders, download speed and the activity log"
-                  aria-pressed={pane === 'settings'}
-                  data-testid="library-settings"
-                  onClick={openSettings}
-                >
-                  <UiIcon name="settings" />
-                </button>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="Close the Library"
-                  title="Close the Library and go back to the map"
-                  data-testid="library-close"
-                  onClick={closeLibraryWindow}
-                >
-                  <UiIcon name="close" />
-                </button>
-              </span>
-            ) : null}
           </header>
           <div className="library-side-body touch-scroll" data-scroll-root>
             <AddArea />
@@ -170,9 +121,7 @@ export function LibraryScreen({ mode }: { mode: 'section' | 'window' }) {
           </div>
         </aside>
         <main className="library-main">
-          {pane === 'settings' ? (
-            <SettingsScreen general={false} />
-          ) : openId ? (
+          {openId ? (
             <GamePane key={openId} id={openId} updatable={updatable.has(openId)} />
           ) : (
             <p className="muted library-empty" data-testid="library-empty">
@@ -256,6 +205,9 @@ function GameList({ openId }: { openId: string | null }) {
   const jobs = useDownloadsView((s) => s.jobs);
   const wikiNotes = useWikiNotes((s) => s.byImporter);
   const compact = games.view === 'compact';
+  // Covers: each card with its game's cover, in a grid that takes the room (see `library.css`).
+  const covers = games.view === 'covers';
+  useLibraryCovers();
   // The notes on wikis' pages, for "38 of 412 pages read": read from this computer only.
   const importerIds = [
     ...new Set((packs ?? []).flatMap((pack) => (pack.imported ? [pack.imported.importerId] : []))),
@@ -270,7 +222,10 @@ function GameList({ openId }: { openId: string | null }) {
     row.kind === 'title' ? row.entries.map((entry) => entry.id) : [row.entry.id];
   const skip = games.groupBy?.id ?? null;
   const cardList = (items: TaggedRow[]) => (
-    <ul className="library-list" data-testid="library-list">
+    <ul
+      className={covers ? 'library-list library-covers' : 'library-list'}
+      data-testid="library-list"
+    >
       {items.map(cardRow)}
     </ul>
   );
@@ -319,6 +274,13 @@ function GameList({ openId }: { openId: string | null }) {
               openLibraryGame(sourceToOpenNow(group) ?? ids[0]!);
             }}
           >
+            {covers ? (
+              <GameCover
+                id={sourceToOpenNow(group) ?? ids[0]!}
+                title={group.title}
+                className="library-cover"
+              />
+            ) : null}
             <span className="library-row-top">
               <span className="library-row-title">{group.title}</span>
               {shown !== null && ids.includes(shown) ? (
@@ -330,7 +292,11 @@ function GameList({ openId }: { openId: string | null }) {
               <SourcesLine group={group} className="library-status" />
             </span>
             {chips}
+            {covers ? <FoundLine ids={ids} /> : null}
           </button>
+          {covers ? (
+            <OpenHomeButton id={sourceToOpenNow(group) ?? ids[0]!} title={group.title} />
+          ) : null}
         </li>
       );
     }
@@ -375,6 +341,9 @@ function GameList({ openId }: { openId: string | null }) {
             openLibraryGame(entry.id);
           }}
         >
+          {covers ? (
+            <GameCover id={entry.id} title={entry.title} className="library-cover" />
+          ) : null}
           <span className="library-row-top">
             <span className="library-row-title">{entry.title}</span>
             {listed?.personalUse ? (
@@ -401,7 +370,9 @@ function GameList({ openId }: { openId: string | null }) {
               <span className="meter-fill" style={{ width: `${line.progress * 100}%` }} />
             </span>
           ) : null}
+          {covers ? <FoundLine ids={[entry.id]} /> : null}
         </button>
+        {covers ? <OpenHomeButton id={entry.id} title={entry.title} /> : null}
       </li>
     );
   }
@@ -421,6 +392,7 @@ function GameList({ openId }: { openId: string | null }) {
           shown={games.shown.length}
         />
       ) : null}
+      {covers ? <CarryOn /> : null}
       <div className="library-games" data-view={games.view} data-testid="library-games">
         <GamesSections
           sections={games.sections}

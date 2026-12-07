@@ -1,7 +1,7 @@
 /**
  * What the Android Back button closes next in the touch layout. Each press
  * closes one thing, the one on top: an open dialog, then a place sheet that
- * was pulled up, then the map chooser, search, the filters or the place
+ * was pulled up, then the map chooser, the switcher of games, search, the filters or the place
  * sheet, then the floor and cut the 3D view went to a location with
  * (back to every floor), then what is open in the list editor and the
  * editor itself,
@@ -12,11 +12,13 @@
  */
 
 /**
- * `library` and `settings` are the desktop app's (it has no `games`);
+ * `library` and `settings` are the desktop app's (it has no `games`, the
+ * Library of the Android app and a browser). `game` is the home page of
+ * the game shown, reached from the Library and the switcher of games.
  * `import` is the Import workspace of an app that adds from sites.
  */
 export type Section =
-  'map' | 'lists' | 'progress' | 'games' | 'guides' | 'library' | 'settings' | 'import';
+  'map' | 'lists' | 'progress' | 'games' | 'guides' | 'library' | 'settings' | 'game' | 'import';
 
 /** What can be open, as the person sees it now. */
 export interface BackState {
@@ -26,6 +28,8 @@ export interface BackState {
   placeExpanded: boolean;
   /** The list of maps and levels. */
   mapsMenu: boolean;
+  /** The switcher of games (see `GameSwitcher.tsx`). */
+  gamePanel?: boolean;
   search: boolean;
   /** The filters sheet. */
   filters: boolean;
@@ -53,12 +57,14 @@ export type BackStep =
   | 'dialog'
   | 'collapse-place'
   | 'maps-menu'
+  | 'game-panel'
   | 'search'
   | 'filters'
   | 'place'
   | 'scene-focus'
   | 'lists-page'
   | 'guides-back'
+  | 'to-library'
   | 'to-map'
   | 'editor-picking'
   | 'editor-panel'
@@ -71,6 +77,7 @@ export function backStep(state: BackState): BackStep | null {
   if (state.dialog) return 'dialog';
   if (state.place && state.placeExpanded) return 'collapse-place';
   if (state.mapsMenu) return 'maps-menu';
+  if (state.gamePanel) return 'game-panel';
   if (state.search) return 'search';
   if (state.filters) return 'filters';
   if (state.place) return 'place';
@@ -85,6 +92,8 @@ export function backStep(state: BackState): BackStep | null {
   if (state.section === 'guides' && state.pageEditor) return 'page-editor-leave';
   if (state.section === 'lists' && state.listsPage) return 'lists-page';
   if (state.section === 'guides' && state.guidesBack) return 'guides-back';
+  // A game's home page is a step in from the Library.
+  if (state.section === 'game') return 'to-library';
   if (state.section !== (state.home ?? 'map')) return 'to-map';
   return null;
 }

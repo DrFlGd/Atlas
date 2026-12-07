@@ -117,12 +117,11 @@ const GROUPS = ['The app', 'Importing', 'Help'] as const;
  * Settings, in the desktop app: a menu at the side in three groups (the
  * app, importing, help), a search over them, and one topic on screen at a
  * time. A topic with nothing to show in this app (Atlas in the background
- * outside Windows, say) is left out of the menu. In the standard layout it
- * is a section of its own; in the classic layout, the Library's Settings.
+ * outside Windows, say) is left out of the menu. It is a section of its own.
  * Its head has "Exit Atlas" where the window may give no other way to end
  * it (see `ExitAtlas.tsx`).
  */
-export function SettingsScreen({ general }: { general: boolean }) {
+export function SettingsScreen() {
   const app = useAtlas((s) => s.app);
   const sites = useAtlas((s) => __ATLAS_DOWNLOADS__ && sitesOffered(s));
   const workspaces = useAtlas(workspacesOffered);
@@ -250,12 +249,10 @@ export function SettingsScreen({ general }: { general: boolean }) {
       <div className="library-settings-body settings-body touch-scroll" data-scroll-root ref={body}>
         {panel(
           'look',
-          general ? (
-            <div className="settings-group settings-group-general">
-              <Settings withLog={false} />
-              <ProgressTools />
-            </div>
-          ) : null,
+          <div className="settings-group settings-group-general">
+            <Settings withLog={false} />
+            <ProgressTools />
+          </div>,
         )}
         {panel(
           'folders',

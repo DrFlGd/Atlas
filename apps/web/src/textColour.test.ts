@@ -4,6 +4,8 @@ import {
   contrast,
   parseColour,
   readableColour,
+  TERM_COLOURS,
+  termOf,
   TEXT_CONTRAST,
   THEME_COLOURS,
   type ThemeName,
@@ -103,5 +105,49 @@ describe('coloured words', () => {
   it('measures contrast as WCAG does', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
     expect(contrast('#777777', '#ffffff')).toBeCloseTo(4.48, 2);
+  });
+});
+
+describe('Atlas’s own term colours', () => {
+  it('are five, as the style sheet has them in each theme', () => {
+    expect(TERM_COLOURS).toHaveLength(5);
+    for (const name of ['dark', 'light'] as const) {
+      const t = tokens(name);
+      expect(TERM_COLOURS.map((term) => term[name])).toEqual(
+        [1, 2, 3, 4, 5].map((n) => t[`term-${n}`]),
+      );
+    }
+  });
+
+  it('read on every background of their theme, with room to spare', () => {
+    for (const term of TERM_COLOURS) {
+      for (const name of ['dark', 'light'] as const) {
+        for (const background of THEME_COLOURS[name].backgrounds) {
+          expect(
+            contrast(term[name], background),
+            `${term.name} ${name} ${background}`,
+          ).toBeGreaterThanOrEqual(4.9);
+        }
+      }
+    }
+  });
+
+  it('take a colour a site wrote by its hue', () => {
+    // Golds and yellows, greens, oranges and reds, blues, purples and pinks.
+    expect(['#f0d60d', '#ffff00', '#c7b377'].map(termOf)).toEqual([1, 1, 1]);
+    expect(['#82c936', '#1eff00', '#3d7d1f'].map(termOf)).toEqual([2, 2, 2]);
+    expect(['#ff8000', '#b8714a', '#ff0000'].map(termOf)).toEqual([3, 3, 3]);
+    expect(['#0070dd', '#90abe6', '#52f1f4'].map(termOf)).toEqual([4, 4, 4]);
+    expect(['#a335ee', '#d79bff', '#ff66cc'].map(termOf)).toEqual([5, 5, 5]);
+  });
+
+  it('leave a grey, a white or a black as written', () => {
+    expect(['#808080', '#ffffff', '#000000', '#9d9d9d', 'red'].map(termOf)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 });

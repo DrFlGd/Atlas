@@ -1,4 +1,4 @@
-import { GuideView } from '../components/ChecklistsPane';
+import { GuideView } from '../components/ChecklistParts';
 import { isOwnId } from '@atlas/schema';
 import { useOwnLists } from '../state/ownLists';
 import { useAtlas, type ChecklistPage, type LoadedGame } from '../state/store';
@@ -60,7 +60,7 @@ function GuideScreen({ game, id }: { game: LoadedGame; id: string }) {
         </div>
       </header>
       <div className="touch-scroll touch-page-body touch-guide" data-scroll-root>
-        <GuideView game={game} id={id} back={false} />
+        <GuideView game={game} id={id} />
       </div>
     </div>
   );

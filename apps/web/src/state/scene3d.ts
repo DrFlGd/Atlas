@@ -8,8 +8,6 @@
  * for, and 2D is always one press away, on the same switch. The choice is
  * kept on the device, for every 3D map. The 3D view needs WebGL 2; where
  * the device or the web view has none, it says so and the map stays in 2D.
- * It is shown in the standard layout; the classic layout shows such a map
- * in 2D, with a note.
  *
  * Pressing a location in 3D goes to it (`focusLocation`): its floor is
  * shown and the model is cut at head height above it. Closing its card

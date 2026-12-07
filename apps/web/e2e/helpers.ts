@@ -125,15 +125,6 @@ export async function demoRegions(request: APIRequestContext): Promise<PackRegio
   return (await response.json()) as PackRegion[];
 }
 
-/** Overall found and total, from the top bar. */
-export async function overall(page: Page): Promise<{ found: number; total: number }> {
-  const element = page.getByTestId('overall-progress');
-  return {
-    found: Number(await element.getAttribute('data-found')),
-    total: Number(await element.getAttribute('data-total')),
-  };
-}
-
 /**
  * Reloads the page once nothing is being saved. The app saves without
  * waiting and says so on its root element (`data-saving`); a reload while a
@@ -144,31 +135,28 @@ export async function reloadSaved(page: Page): Promise<void> {
   await page.reload();
 }
 
+/** How many locations of the game are found, as the progress ring over the map says. */
 export async function expectOverallFound(page: Page, found: number): Promise<void> {
-  await expect(page.getByTestId('overall-progress')).toHaveAttribute('data-found', String(found));
+  await expect(page.getByTestId('progress-ring').first()).toHaveAttribute(
+    'data-found',
+    String(found),
+  );
 }
 
-/** Searches for a name and chooses the first result. */
-export async function searchAndChoose(page: Page, query: string): Promise<void> {
-  await page.keyboard.press('/');
-  const input = page.getByRole('combobox', { name: 'Search locations' });
-  await expect(input).toBeFocused();
-  await input.fill(query);
-  await expect(
-    page.getByRole('listbox', { name: 'Search results' }).getByRole('option').first(),
-  ).toBeVisible();
-  await input.press('Enter');
-}
-
-/** Searches for an exact location name and waits until it is selected. */
+/** Searches for an exact location name with `/`, opens it and waits until it is selected. */
 export async function selectByName(page: Page, name: string): Promise<void> {
-  await searchAndChoose(page, name);
+  await page.keyboard.press('/');
+  const input = page.getByTestId('search-input');
+  await expect(input).toBeFocused();
+  await input.fill(name);
+  const exact = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  await page
+    .locator('[data-testid="search-result"][data-kind="location"]')
+    .filter({ has: page.locator('.touch-row-title', { hasText: exact }) })
+    .first()
+    .locator('.touch-row-main')
+    .click();
   await expect(page.getByTestId('selected-name')).toHaveText(name);
-}
-
-/** The count shown on a category row, such as "0/896". */
-export async function categoryCount(page: Page, categoryId: string): Promise<string> {
-  return (await page.getByTestId(`category-${categoryId}`).locator('.count').textContent()) ?? '';
 }
 
 /** One's own files of the demo game, as a pack file would give them back. */
@@ -242,26 +230,24 @@ export async function showLibraryWorkspace(page: Page): Promise<void> {
 }
 
 /**
- * Shows the Library's list of games: from the Import workspace by the switch
- * at the top; else by the Library section (standard layout) or the folder
- * button (classic layout), unless the list is shown.
+ * Opens the Library of the desktop app: from the Import workspace by the
+ * switch at the top, else from its section, unless it is open.
  */
-export async function openLibraryList(page: Page): Promise<void> {
+export async function openLibrary(page: Page): Promise<void> {
   await showLibraryWorkspace(page);
-  if (!(await page.getByTestId('library-game').first().isVisible())) {
-    const section = page.getByTestId('section-library');
-    if ((await section.count()) > 0) await section.click();
-    else await page.getByTestId('maps-button').click();
-  }
+  const library = page.getByTestId('library');
+  if (!(await library.isVisible())) await page.getByTestId('section-library').click();
+  await expect(library).toBeVisible();
 }
 
-/**
- * Opens a game in the Library: the folder button (classic layout) or the
- * Library section (standard layout) first, unless the Library is open; from
- * the Import workspace, by the switch at the top.
- */
+/** Shows the Library's list of games (see {@link openLibrary}). */
+export async function openLibraryList(page: Page): Promise<void> {
+  await openLibrary(page);
+}
+
+/** Opens a game in the Library, opening the Library first unless it is open. */
 export async function openLibraryGame(page: Page, packId: string) {
-  await openLibraryList(page);
+  await openLibrary(page);
   await page.locator(`[data-testid="library-game"][data-pack="${packId}"]`).click();
   await expect(page.getByTestId('library-game-pane')).toHaveAttribute('data-pack', packId);
 }
@@ -354,18 +340,10 @@ export async function showSettingsTopic(page: Page, topic: string): Promise<void
 /** The screens of the Import workspace, as its rail names them. */
 export type ImportPane = 'add' | 'imports' | 'downloads' | 'siterules';
 
-/**
- * Shows a screen of the Import workspace from its rail: after the switch at
- * the top where the Library is shown, or after the Library is opened from
- * the bar above the map (classic layout).
- */
+/** Shows a screen of the Import workspace from its rail, after the switch at the top where it is not shown. */
 export async function showImportPane(page: Page, pane: ImportPane): Promise<void> {
   const rail = page.getByTestId(`section-${pane}`);
-  if (!(await rail.isVisible())) {
-    const toImport = page.getByTestId('workspace-import');
-    if (!(await toImport.isVisible())) await page.getByTestId('maps-button').click();
-    await toImport.click();
-  }
+  if (!(await rail.isVisible())) await page.getByTestId('workspace-import').click();
   await rail.click();
   await expect(page.getByTestId('import-workspace')).toHaveAttribute('data-pane', pane);
 }

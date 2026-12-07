@@ -5,7 +5,7 @@ import { arrangementFor, editorFits, panelWidthFor } from './layout';
 import { nextOnList, orderHits, revealShift, type Placed } from './ordering';
 import { parseRecent, withRecent } from './recent';
 import { withKey } from './keys';
-import { forgetRequestedUi, parseLayout, requestedUi, shownUi, uiFromSearch } from './uiMode';
+import { requestedUi, shownUi, uiFromSearch } from './uiMode';
 
 describe('arrangement', () => {
   it('is wide from 840 px, or on its side from 600 px', () => {
@@ -82,12 +82,14 @@ describe('Back', () => {
           dialog: { dialog: false },
           'collapse-place': { placeExpanded: false },
           'maps-menu': { mapsMenu: false },
+          'game-panel': { gamePanel: false },
           search: { search: false },
           filters: { filters: false },
           place: { place: false },
           'scene-focus': { sceneFocus: false },
           'lists-page': { listsPage: false },
           'guides-back': { guidesBack: false },
+          'to-library': { section: 'library' as const },
           'to-map': { section: 'map' as const },
           'editor-picking': { editor: 'panel' as const },
           'editor-panel': { editor: 'open' as const },
@@ -157,6 +159,13 @@ describe('Back', () => {
     expect(backStep({ ...nothing, placeExpanded: true })).toBeNull();
     expect(backStep({ ...nothing, section: 'progress' })).toBe('to-map');
     expect(backStep({ ...nothing, section: 'games', listsPage: true })).toBe('to-map');
+  });
+
+  it('closes the switcher of games before search, and leaves a game’s home page for the Library', () => {
+    expect(backStep({ ...nothing, gamePanel: true, search: true, place: true })).toBe('game-panel');
+    expect(backStep({ ...nothing, mapsMenu: true, gamePanel: true })).toBe('maps-menu');
+    expect(backStep({ ...nothing, section: 'game' })).toBe('to-library');
+    expect(backStep({ ...nothing, section: 'library' })).toBe('to-map');
   });
 
   it('goes back through the pages read in Guides, then to the first section', () => {
@@ -302,9 +311,9 @@ describe('choosing the layout', () => {
   it('reads the address', () => {
     expect(uiFromSearch('?ui=touch')).toBe('touch');
     expect(uiFromSearch('?ui=standard')).toBe('standard');
-    expect(uiFromSearch('?ui=classic')).toBe('classic');
-    // The older name of the classic layout.
-    expect(uiFromSearch('?pack=demo&ui=desktop')).toBe('classic');
+    // The earlier layout is gone: an address that still names it shows the app as it is.
+    expect(uiFromSearch('?ui=classic')).toBe('standard');
+    expect(uiFromSearch('?pack=demo&ui=desktop')).toBe('standard');
     expect(uiFromSearch('?ui=other')).toBeNull();
     expect(uiFromSearch('?ui=constructor')).toBeNull();
     expect(uiFromSearch('')).toBeNull();
@@ -315,12 +324,8 @@ describe('choosing the layout', () => {
     expect(requestedUi('', session)).toBeNull();
     expect(requestedUi('?ui=touch', session)).toBe('touch');
     expect(requestedUi('', session)).toBe('touch');
-    expect(requestedUi('?ui=desktop', session)).toBe('classic');
-    expect(requestedUi('', session)).toBe('classic');
     expect(requestedUi('?ui=standard', session)).toBe('standard');
     expect(requestedUi('', session)).toBe('standard');
-    forgetRequestedUi(session);
-    expect(requestedUi('', session)).toBeNull();
     expect(requestedUi('?ui=touch', null)).toBe('touch');
     session.setItem('atlas-ui', 'something else');
     expect(requestedUi('', session)).toBeNull();
@@ -337,47 +342,20 @@ describe('choosing the layout', () => {
     };
     expect(requestedUi('?ui=touch', refusing)).toBe('touch');
     expect(requestedUi('', refusing)).toBeNull();
-    expect(() => {
-      forgetRequestedUi(refusing);
-    }).not.toThrow();
   });
 
-  it('shows the standard layout unless the classic one is chosen or asked for', () => {
-    const base = { android: false, requested: null, saved: 'standard', input: 'mouse' } as const;
-    expect(shownUi(base)).toEqual({ layout: 'standard', input: 'mouse' });
-    expect(shownUi({ ...base, input: 'touch' })).toEqual({ layout: 'standard', input: 'touch' });
-    // The classic layout is always made for a mouse.
-    expect(shownUi({ ...base, input: 'touch', saved: 'classic' })).toEqual({
-      layout: 'classic',
-      input: 'mouse',
-    });
-    expect(shownUi({ ...base, saved: 'classic' })).toEqual({ layout: 'classic', input: 'mouse' });
-    // The address wins over the setting, both ways.
-    expect(shownUi({ ...base, requested: 'classic' }).layout).toBe('classic');
-    expect(shownUi({ ...base, saved: 'classic', requested: 'standard' })).toEqual({
-      layout: 'standard',
-      input: 'mouse',
-    });
-    expect(shownUi({ ...base, saved: 'classic', requested: 'touch' })).toEqual({
-      layout: 'standard',
-      input: 'touch',
-    });
+  it('is made for what the setting Controls gives, or for fingers when the address asks', () => {
+    const base = { android: false, requested: null, input: 'mouse' } as const;
+    expect(shownUi(base)).toEqual({ input: 'mouse' });
+    expect(shownUi({ ...base, input: 'touch' })).toEqual({ input: 'touch' });
+    expect(shownUi({ ...base, requested: 'standard' })).toEqual({ input: 'mouse' });
+    expect(shownUi({ ...base, requested: 'touch' })).toEqual({ input: 'touch' });
   });
 
-  it('always shows the standard layout for fingers in the Android app', () => {
-    const android = { android: true, requested: null, saved: 'standard', input: 'mouse' } as const;
-    expect(shownUi(android)).toEqual({ layout: 'standard', input: 'touch' });
-    expect(shownUi({ ...android, saved: 'classic', requested: 'classic' })).toEqual({
-      layout: 'standard',
-      input: 'touch',
-    });
-  });
-
-  it('reads the saved setting', () => {
-    expect(parseLayout('classic')).toBe('classic');
-    expect(parseLayout('standard')).toBe('standard');
-    expect(parseLayout(undefined)).toBe('standard');
-    expect(parseLayout(42)).toBe('standard');
+  it('is always made for fingers in the Android app', () => {
+    const android = { android: true, requested: null, input: 'mouse' } as const;
+    expect(shownUi(android)).toEqual({ input: 'touch' });
+    expect(shownUi({ ...android, requested: 'standard' })).toEqual({ input: 'touch' });
   });
 });
 

@@ -31,19 +31,18 @@ import {
 import { applyQueryOverrides, loadCatalog, loadRuntimeConfig } from '../config';
 import { desktop } from '../desktop';
 import { parseControls, type Controls } from '../touch/controls';
-import { forgetRequestedUi, parseLayout, sessionStore, type Layout } from '../touch/uiMode';
 import type { HashView } from '../viewHash';
 import { catalogFrom, openedOutcome } from './library';
 import { loadMapImages } from './mapImages';
 import { SETTINGS, clock, openProgressStore, progressStore } from './services';
 import { packWithOwn, readOwnLocationsOf } from './ownLocations';
 import { takeShown } from './showRequests';
-import { useAtlas, type AtlasState, type PaneName, type Theme, type UndoEntry } from './store';
+import { useAtlas, type AtlasState, type Theme, type UndoEntry } from './store';
 
 const get = useAtlas.getState;
 const set = useAtlas.setState;
 
-/** Below this width the side panes become bottom sheets over the map. */
+/** Below this width a location's sheet rises over the lower part of the map. */
 export const NARROW_QUERY = '(max-width: 899px)';
 export const isNarrow = () => window.matchMedia(NARROW_QUERY).matches;
 
@@ -88,22 +87,13 @@ export async function boot(initialView: HashView | null): Promise<void> {
     const savedTheme = await store.getSetting(SETTINGS.theme);
     const theme: Theme =
       savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : config.theme;
-    const layout = parseLayout(await store.getSetting(SETTINGS.layout));
     const controls = parseControls(await store.getSetting(SETTINGS.controls));
-    const savedPanes = (await store.getSetting(SETTINGS.panes)) as
-      Partial<Record<PaneName, boolean>> | undefined;
-    const narrow = isNarrow();
     document.documentElement.dataset.theme = theme;
     set({
       config,
       theme,
-      layout,
       controls,
       persistent,
-      panes: {
-        filters: !narrow && (savedPanes?.filters ?? true),
-        details: !narrow && (savedPanes?.details ?? true),
-      },
     });
     let catalog = await loadCatalog(config);
     set({ bundledCatalog: catalog });
@@ -193,7 +183,7 @@ export async function loadGame(
     const rows = await store.listProgress(profile.id, { includeDeleted: true });
 
     const filters = (await store.getSetting(SETTINGS.filters(gameId))) as
-      { overrides?: VisibilityOverrides; hideFound?: boolean; hideDone?: boolean } | undefined;
+      { overrides?: VisibilityOverrides; hideFound?: boolean } | undefined;
     const userPresets = await store.listPresets(gameId);
 
     const place = (await store.getSetting(SETTINGS.place(gameId))) as
@@ -217,8 +207,6 @@ export async function loadGame(
       fly: initialView ? { ...initialView, animate: false, seq: 1 } : null,
       overrides: filters?.overrides ?? {},
       hideFound: filters?.hideFound ?? false,
-      hideDone: filters?.hideDone ?? false,
-      leftTab: checklists.isEmpty ? 'filters' : get().leftTab,
       checklistPages: [],
       itemFocus: null,
       userPresets: sortByName(userPresets),
@@ -321,10 +309,9 @@ export function showMap(mapId: string, layerId?: string): void {
   saveSetting(SETTINGS.place(game.pack.manifest.gameId), { mapId, layerId: layer.id });
 }
 
-/** Selects a location (or nothing). On narrow screens a selection opens the details sheet. */
+/** Selects a location (or nothing). */
 export function select(locationId: string | null): void {
   set({ selectedId: locationId });
-  if (locationId && isNarrow()) setPane('details', true);
 }
 
 let flySeq = 1;
@@ -400,7 +387,6 @@ export function goToRegion(regionId: string): void {
   const target = regionTarget(region, layer, viewport);
   if (!target) return;
   set({ fly: { ...target, animate: !changesMap, seq: ++flySeq, region: regionId } });
-  if (isNarrow()) setPane('filters', false);
 }
 
 /** Selects the nearest visible, trackable location not yet found, measured from the selection or the map centre. */
@@ -553,9 +539,9 @@ export function undo(): void {
 // Filters and presets
 
 function saveFilters(): void {
-  const { game, overrides, hideFound, hideDone } = get();
+  const { game, overrides, hideFound } = get();
   if (game) {
-    saveSetting(SETTINGS.filters(game.pack.manifest.gameId), { overrides, hideFound, hideDone });
+    saveSetting(SETTINGS.filters(game.pack.manifest.gameId), { overrides, hideFound });
   }
 }
 
@@ -568,12 +554,6 @@ export function setCategoriesVisible(categoryIds: readonly string[], visible: bo
 
 export function setHideFound(hideFound: boolean): void {
   set({ hideFound });
-  saveFilters();
-}
-
-/** Hides done items on the checklists screen. Kept per game with the filters. */
-export function setHideDone(hideDone: boolean): void {
-  set({ hideDone });
   saveFilters();
 }
 
@@ -712,54 +692,10 @@ export function setTheme(theme: Theme): void {
   saveSetting(SETTINGS.theme, theme);
 }
 
-/**
- * Switches between the standard and the classic layout and remembers the
- * choice, as the theme is. A layout the address asked for in this session
- * gives way to the choice.
- */
-export function setLayout(layout: Layout): void {
-  forgetRequestedUi(sessionStore());
-  const url = new URL(window.location.href);
-  if (url.searchParams.has('ui')) {
-    url.searchParams.delete('ui');
-    window.history.replaceState(window.history.state, '', url);
-  }
-  set({ layout, uiRequest: null });
-  saveSetting(SETTINGS.layout, layout);
-}
-
-/** Chooses what the standard layout is made for, and remembers it, as the theme is. */
+/** Chooses what the layout is made for, and remembers it, as the theme is. */
 export function setControls(controls: Controls): void {
   set({ controls });
   saveSetting(SETTINGS.controls, controls);
-}
-
-/** Opens or closes a side pane. On narrow screens only one sheet is open at a time. */
-export function setPane(name: PaneName, open: boolean): void {
-  const narrow = isNarrow();
-  const panes = { ...get().panes, [name]: open };
-  if (narrow && open) panes[name === 'filters' ? 'details' : 'filters'] = false;
-  set({ panes });
-  if (!narrow) saveSetting(SETTINGS.panes, panes);
-}
-
-export function togglePane(name: PaneName): void {
-  setPane(name, !get().panes[name]);
-}
-
-/** Closes both sheets when the window becomes narrow, and restores the saved panes when it widens. */
-export async function onWidthClassChange(narrow: boolean): Promise<void> {
-  if (narrow) {
-    set({ panes: { filters: false, details: false } });
-    return;
-  }
-  const saved = (await progressStore().getSetting(SETTINGS.panes)) as
-    Partial<Record<PaneName, boolean>> | undefined;
-  set({ panes: { filters: saved?.filters ?? true, details: saved?.details ?? true } });
-}
-
-export function focusSearch(): void {
-  set({ searchFocus: get().searchFocus + 1 });
 }
 
 export function setProfileDialogOpen(open: boolean): void {

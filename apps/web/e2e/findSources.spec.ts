@@ -27,7 +27,7 @@ const source = (page: Page, way: string, holds: string) =>
 /** Types in the box where the person adds, opening the Library on it first if it is not shown. */
 async function type(page: Page, text: string) {
   const box = page.getByTestId('add-map-url');
-  if (!(await box.isVisible())) await page.getByTestId('add-map-button').click();
+  if (!(await box.isVisible())) await page.getByTestId('section-library').click();
   await box.fill(text);
 }
 

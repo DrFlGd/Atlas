@@ -98,8 +98,8 @@ test('adds several maps one after another, with a state for each and a summary',
 
   // The game of the last map added is shown.
   await expect(
-    page.locator('.topbar select').filter({ has: page.locator('option[value="test-hills"]') }),
-  ).toHaveValue('test-hills');
+    page.locator('[data-testid="library-game"][data-pack="test-hills"]').locator('.badge-done'),
+  ).toHaveText('Shown');
   // The download is offered once, for the game shown.
   await expect(page.getByTestId('add-map-download')).toHaveCount(DOWNLOADS_BUILD ? 1 : 0);
   if (DOWNLOADS_BUILD) {
@@ -215,8 +215,8 @@ test('Stop ends the run after the open page, and closing the page window ends it
   );
   await expect(page.getByTestId('add-map-summary')).toHaveText('1 map added, 2 not started.');
   await expect(
-    page.locator('.topbar select').filter({ has: page.locator('option[value="test-valley"]') }),
-  ).toHaveValue('test-valley');
+    page.locator('[data-testid="library-game"][data-pack="test-valley"]').locator('.badge-done'),
+  ).toHaveText('Shown');
 
   // The person closes the window of the second page: the run stops there.
   await page.getByRole('button', { name: 'Add more', exact: true }).click();

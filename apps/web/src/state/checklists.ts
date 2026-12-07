@@ -1,6 +1,6 @@
 import { tickChanges, type ChecklistItemEntry } from '@atlas/core';
 import { parseId } from '@atlas/schema';
-import { applyProgress, goToLocation, goToRegion, notify, setPane, showMap } from './actions';
+import { applyProgress, goToLocation, goToRegion, notify, showMap } from './actions';
 import { guidesOf, pictureOf } from './guides';
 import { mapLinkOf } from './mapLinks';
 import { followVideoLink, shownVideo } from './videoPlayer';
@@ -21,7 +21,7 @@ function videoTileOf(game: LoadedGame, id: string): GuideVideo | null {
   };
 }
 import { ownItemById } from './ownLists';
-import { useAtlas, type ChecklistPage, type LeftTab, type LoadedGame } from './store';
+import { useAtlas, type ChecklistPage, type LoadedGame } from './store';
 
 const get = useAtlas.getState;
 const set = useAtlas.setState;
@@ -33,25 +33,6 @@ export function checklistScreenTitle(game: LoadedGame): string {
   const guideCount = checklists.length - lists + guides.length;
   if (lists > 0 && guideCount > 0) return 'Checklists and guides';
   return guideCount > 0 ? 'Guides' : 'Checklists';
-}
-
-/** Shows the left pane on a tab. */
-export function showLeftTab(tab: LeftTab): void {
-  const { game } = get();
-  const next = tab === 'checklists' && game?.checklists.isEmpty ? 'filters' : tab;
-  set({ leftTab: next });
-  setPane('filters', true);
-}
-
-/** Opens the left pane on a tab, or closes it when it already shows that tab. */
-export function toggleLeftTab(tab: LeftTab): void {
-  const { panes, leftTab, game } = get();
-  if (tab === 'checklists' && game?.checklists.isEmpty) {
-    notify('This game has no checklists or guides.');
-    return;
-  }
-  if (panes.filters && leftTab === tab) setPane('filters', false);
-  else showLeftTab(tab);
 }
 
 const samePage = (a: ChecklistPage | undefined, b: ChecklistPage) =>
@@ -67,7 +48,6 @@ export function openChecklistPage(page: ChecklistPage): void {
   const pages = get().checklistPages;
   if (page.kind === 'index') set({ checklistPages: [] });
   else if (!samePage(pages.at(-1), page)) set({ checklistPages: [...pages.slice(-19), page] });
-  showLeftTab('checklists');
 }
 
 export function openChecklist(id: string): void {

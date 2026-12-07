@@ -858,7 +858,7 @@
 }
 
 /* ------------------------------------------------------------------ */
-/* The Import workspace: its rail (in the classic layout's window) and its screens */
+/* The Import workspace: its rail (in a narrow window) and its screens */
 
 .import-workspace {
   display: flex;
@@ -1124,24 +1124,6 @@
   align-items: center;
   gap: 6px;
   margin-top: 8px;
-}
-
-/* ------------------------------------------------------------------ */
-/* The classic layout's window, with the two workspaces */
-
-.library-workspaces {
-  display: flex;
-  flex-direction: column;
-}
-
-.library-workspaces > .library-columns {
-  flex: 1;
-  min-height: 0;
-}
-
-.library-workspaces > .import-workspace {
-  flex: 1;
-  height: auto;
 }
 
 .workspace-status-wrap {

@@ -10,6 +10,7 @@ import { createLeafletMapView } from './leaflet/leafletMapView';
 import type { MapView, MapViewOptions } from './types';
 
 export type * from './types';
+export { readTile } from './readTile';
 
 /** Creates a map view filling `container`. Call `destroy()` before removing the container. */
 export function createMapView(container: HTMLElement, options: MapViewOptions = {}): MapView {

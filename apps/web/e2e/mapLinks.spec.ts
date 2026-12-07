@@ -107,6 +107,10 @@ const gameRow = (page: Page, id: string) =>
 /** Shows the demo world and the guide under one title, from Games. */
 async function oneTitle(page: Page): Promise<void> {
   await page.getByTestId('section-games').click();
+  // The cards: each game with what can be done with it in view (covers keep it under More).
+  const cards = page.getByTestId('games-view-cards');
+  await expect(page.getByTestId('games-screen')).toBeVisible();
+  if (await cards.isVisible()) await cards.click();
   await gameRow(page, 'demo').getByTestId('show-with-another').click();
   const form = page.getByTestId('title-form');
   await form.getByTestId('title-choice').filter({ hasText: 'Isle Guide' }).click();

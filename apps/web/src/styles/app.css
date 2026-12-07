@@ -154,79 +154,6 @@ kbd {
 }
 
 /* ------------------------------------------------------------------ */
-/* Layout: top bar over three panes */
-
-.shell {
-  --left: 0px;
-  --right: 0px;
-  position: relative;
-  display: grid;
-  height: 100%;
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: var(--left) minmax(0, 1fr) var(--right);
-  grid-template-areas:
-    'top top top'
-    'left map right';
-  overflow: hidden;
-}
-
-.shell[data-filters='open'] {
-  --left: 300px;
-}
-
-.shell[data-details='open'] {
-  --right: 340px;
-}
-
-/* Checklists and guides are read more than scanned: a little more room. */
-.shell[data-filters='open'][data-left='checklists'] {
-  --left: 360px;
-}
-
-.topbar {
-  grid-area: top;
-}
-
-.side-pane-filters {
-  grid-area: left;
-  border-right: 1px solid var(--atlas-border);
-}
-
-.side-pane-details {
-  grid-area: right;
-  border-left: 1px solid var(--atlas-border);
-}
-
-.map-main {
-  grid-area: map;
-  position: relative;
-  min-width: 0;
-}
-
-.side-pane {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--atlas-surface);
-  overflow: hidden;
-}
-
-.pane-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 8px 8px 16px;
-  border-bottom: 1px solid var(--atlas-border);
-}
-
-.pane-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--atlas-muted);
-}
 
 .pane-body {
   flex: 1;
@@ -236,68 +163,12 @@ kbd {
 }
 
 /* ------------------------------------------------------------------ */
-/* Top bar */
-
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  padding: 7px 10px;
-  background: var(--atlas-surface);
-  border-bottom: 1px solid var(--atlas-border);
-  position: relative;
-  z-index: 1200;
-}
-
-.brand {
-  flex: none;
-  font-weight: 700;
-  font-size: 15px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: var(--atlas-accent);
-  padding: 0 4px;
-}
-
-/* A long app, game or map name must not push the rest of the bar out of the
-   window or under its neighbours: the name stays on one line and the two
-   lists give way, cutting their text short. */
-.topbar-switchers {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.topbar-switchers .field-inline {
-  display: flex;
-  flex: 0 1 auto;
-  min-width: 84px;
-}
-
-.topbar-switchers .select {
-  flex: 0 1 auto;
-  min-width: 0;
-  text-overflow: ellipsis;
-}
 
 .map-title {
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.topbar-search {
-  /* Takes the room the names leave: it grows from its smallest width, so no
-     name is cut short while the search box could still give way. */
-  flex: 1 1 132px;
-  min-width: 132px;
-  max-width: 520px;
-  margin: 0 auto;
 }
 
 .icon-button {
@@ -333,57 +204,10 @@ kbd {
   cursor: pointer;
 }
 
-.profile-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  max-width: 180px;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--atlas-border);
-  border-radius: 999px;
-  background: var(--atlas-surface-raised);
-  cursor: pointer;
-}
-
-.profile-button svg {
-  flex: none;
-}
-
-.profile-button:hover {
-  border-color: var(--atlas-border-strong);
-}
-
 .profile-name {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.overall {
-  display: grid;
-  gap: 4px;
-  flex: none;
-  min-width: 128px;
-  padding: 0 6px;
-}
-
-.overall-text {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-}
-
-.overall-numbers {
-  font-weight: 600;
-}
-
-.overall-percent {
-  color: var(--atlas-accent);
-  font-weight: 600;
 }
 
 .meter {
@@ -413,16 +237,6 @@ kbd {
   position: relative;
 }
 
-.search-icon {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--atlas-muted);
-  display: grid;
-  pointer-events: none;
-}
-
 .search-input {
   width: 100%;
   height: 36px;
@@ -440,20 +254,6 @@ kbd {
   border-color: var(--atlas-accent);
   outline: none;
   box-shadow: 0 0 0 3px var(--atlas-accent-soft);
-}
-
-.search-popup {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  min-width: 280px;
-  background: var(--atlas-surface);
-  border: 1px solid var(--atlas-border-strong);
-  border-radius: var(--atlas-radius);
-  box-shadow: var(--atlas-shadow);
-  overflow: hidden;
-  z-index: 1300;
 }
 
 .search-results {
@@ -480,41 +280,6 @@ kbd {
 .search-result[aria-disabled='true'] {
   cursor: default;
   opacity: 0.6;
-}
-
-.search-result-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-}
-
-.kind-tag {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--atlas-muted);
-}
-
-.search-result-text {
-  display: grid;
-  min-width: 0;
-}
-
-.search-result-title {
-  font-weight: 500;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.search-result-detail {
-  font-size: 12px;
-  color: var(--atlas-muted);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .found-tag {
@@ -651,10 +416,6 @@ kbd {
   gap: 6px;
 }
 
-.chip-group {
-  display: inline-flex;
-}
-
 .chip {
   display: inline-flex;
   align-items: center;
@@ -677,20 +438,6 @@ kbd {
   background: var(--atlas-accent-soft);
   color: var(--atlas-accent-strong);
   font-weight: 600;
-}
-
-.chip-user {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-  border-style: dashed;
-}
-
-.chip-remove {
-  padding: 0 7px;
-  border-left: 0;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  border-style: dashed;
 }
 
 .chip-count {
@@ -785,16 +532,10 @@ kbd {
   color: var(--atlas-muted);
 }
 
-.tree,
-.tree-children,
-.region-list {
+.tree {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.tree-group + .tree-group {
-  margin-top: 6px;
 }
 
 .tree-row {
@@ -806,12 +547,7 @@ kbd {
   border-radius: var(--atlas-radius-small);
 }
 
-.tree-children .tree-row {
-  padding-left: 30px;
-}
-
-label.tree-row:hover,
-.tree-row-group:hover {
+label.tree-row:hover {
   background: var(--atlas-surface-hover);
 }
 
@@ -840,31 +576,6 @@ label.tree-row:hover,
   text-overflow: ellipsis;
 }
 
-.tree-name-group {
-  font-weight: 600;
-}
-
-.disclosure {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--atlas-muted);
-  cursor: pointer;
-}
-
-.disclosure[aria-expanded='true'] .ui-icon {
-  transform: rotate(90deg);
-}
-
-.disclosure .ui-icon {
-  transition: transform 120ms;
-}
-
 .count {
   flex: none;
   font-size: 12px;
@@ -882,65 +593,7 @@ label.tree-row:hover,
   display: block;
 }
 
-.progress-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 8px;
-  padding-top: 5px;
-  padding-bottom: 5px;
-}
-
-.progress-name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.progress-name-strong {
-  font-weight: 600;
-}
-
-.progress-figure {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.progress-row .meter {
-  grid-column: 1 / -1;
-}
-
-/* A region row that moves the map to the region: the same row, as a button. */
-.progress-row-button {
-  width: 100%;
-  margin: 0;
-  padding-right: 0;
-  border: 0;
-  border-radius: var(--atlas-radius-small);
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-
-.progress-row-button:hover {
-  background: var(--atlas-surface-hover);
-}
-
-.progress-row-button:hover .progress-name {
-  color: var(--atlas-accent);
-}
-
-/* Inside the scrolling pane an outside outline would be cut off. */
-.progress-row-button:focus-visible {
-  outline-offset: -2px;
-}
-
 /* ------------------------------------------------------------------ */
-/* Details pane */
-
-.empty-details p {
-  margin-top: 4px;
-  color: var(--atlas-muted);
-}
 
 .shortcuts {
   display: grid;
@@ -953,28 +606,6 @@ label.tree-row:hover,
 .shortcuts dt,
 .shortcuts dd {
   margin: 0;
-}
-
-.details-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.details-category {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--atlas-muted);
-}
-
-.details-title {
-  margin: 2px 0 0;
-  font-size: 19px;
-  line-height: 1.25;
 }
 
 .found-toggle {
@@ -1091,47 +722,6 @@ label.tree-row:hover,
 }
 
 /* ------------------------------------------------------------------ */
-/* Left pane tabs, checklists and guides */
-
-.pane-tabs {
-  display: flex;
-  gap: 2px;
-  min-width: 0;
-  margin-left: -8px;
-}
-
-.pane-tab {
-  padding: 6px 10px;
-  border: 0;
-  border-radius: var(--atlas-radius-small);
-  background: none;
-  color: var(--atlas-muted);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.pane-tab:hover {
-  color: var(--atlas-text);
-  background: var(--atlas-surface-hover);
-}
-
-.pane-tab[aria-selected='true'] {
-  color: var(--atlas-accent);
-  background: var(--atlas-accent-soft);
-}
-
-.pane-tab:focus-visible {
-  outline-offset: -2px;
-}
-
-.pane-panel {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
 
 .plain-list {
   margin: 0;
@@ -1158,23 +748,8 @@ label.tree-row:hover,
   background: var(--atlas-surface-hover);
 }
 
-.list-link:hover .list-link-name {
-  color: var(--atlas-accent);
-}
-
 .list-link:focus-visible {
   outline-offset: -2px;
-}
-
-.list-link-name {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.list-link-detail {
-  grid-column: 1 / -1;
-  font-size: 12.5px;
-  color: var(--atlas-muted);
 }
 
 .list-link .meter {
@@ -1184,35 +759,6 @@ label.tree-row:hover,
 
 .list-link .found-tag {
   margin-left: 0;
-}
-
-.checklists-total {
-  margin: 0 0 8px;
-  color: var(--atlas-muted);
-}
-
-.back-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 0 10px -4px;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: var(--atlas-radius-small);
-  background: none;
-  color: var(--atlas-accent);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.back-button:hover {
-  background: var(--atlas-surface-hover);
-}
-
-.back-arrow {
-  display: inline-grid;
-  transform: rotate(180deg);
 }
 
 .checklist-title {
@@ -1227,39 +773,6 @@ label.tree-row:hover,
 
 .checklist-title:focus-visible {
   outline: 2px solid var(--atlas-focus);
-}
-
-.checklist-description {
-  margin: 0 0 6px;
-  color: var(--atlas-muted);
-}
-
-.checklist-progress {
-  display: grid;
-  gap: 4px;
-  margin: 8px 0 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.checklist-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  margin-bottom: 10px;
-}
-
-.checklist-controls .switch {
-  margin: 0;
-}
-
-.checklist-filter {
-  flex: 1 1 160px;
-  min-width: 0;
-}
-
-.checklist-filter .text-input {
-  width: 100%;
 }
 
 .check-items {
@@ -1278,37 +791,12 @@ label.tree-row:hover,
   overflow-anchor: none;
 }
 
-.check-section {
-  margin: 0;
-  padding: 14px 0 4px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--atlas-muted);
-}
-
 .check-item {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 10px;
   padding: 7px 4px;
   border-bottom: 1px solid var(--atlas-border);
-}
-
-.check-item-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.check-item-head .check-item-name {
-  flex: 1;
-  min-width: 0;
-}
-
-.check-item-go {
-  flex: none;
 }
 
 .note-clamped {
@@ -1343,36 +831,6 @@ label.tree-row:hover,
 .facet-group ul {
   max-height: 220px;
   overflow-y: auto;
-}
-
-.check-box {
-  width: 17px;
-  height: 17px;
-  margin: 1px 0 0;
-  accent-color: var(--atlas-accent);
-  cursor: pointer;
-}
-
-.check-item-body {
-  min-width: 0;
-}
-
-.check-item-name {
-  display: block;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.check-item-done .check-item-name {
-  color: var(--atlas-muted);
-  text-decoration: line-through;
-  text-decoration-color: var(--atlas-border-strong);
-}
-
-.check-item-meta {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: var(--atlas-muted);
 }
 
 .check-item-note {
@@ -1484,6 +942,46 @@ label.tree-row:hover,
 
 :root[data-theme='light'] .text-colour {
   color: var(--text-colour-light, currentColor);
+}
+
+/*
+ * A coloured word near one of Atlas's own five term colours is shown in
+ * that colour (the page marks it, see textColour.ts), with a dotted line
+ * under it, so the colour is not all that tells it from the text. Under a
+ * site's own look the page leaves the mark off, and the colour written
+ * stays. (":root" lets these win over the light theme's rule above.)
+ */
+.text-colour[data-term] {
+  font-weight: 600;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+:root .text-colour[data-term='1'] {
+  color: var(--atlas-term-1);
+}
+
+:root .text-colour[data-term='2'] {
+  color: var(--atlas-term-2);
+}
+
+:root .text-colour[data-term='3'] {
+  color: var(--atlas-term-3);
+}
+
+:root .text-colour[data-term='4'] {
+  color: var(--atlas-term-4);
+}
+
+:root .text-colour[data-term='5'] {
+  color: var(--atlas-term-5);
+}
+
+/* A coloured word that is a link, or in one, keeps the link's own line. */
+a .text-colour[data-term],
+.text-colour[data-term] a {
+  text-decoration: inherit;
 }
 
 /*
@@ -1618,12 +1116,6 @@ th[aria-sort='descending'] .table-sort-arrow::after {
   content: '▼';
 }
 
-.also-in {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--atlas-border);
-}
-
 /* ------------------------------------------------------------------ */
 /* Map area */
 
@@ -1635,22 +1127,6 @@ th[aria-sort='descending'] .table-sort-arrow::after {
 .map-pane {
   position: absolute;
   inset: 0;
-}
-
-.layer-switcher {
-  position: absolute;
-  z-index: 1000;
-  top: 10px;
-  left: 54px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 6px 5px 10px;
-  background: var(--atlas-surface-translucent);
-  border: 1px solid var(--atlas-border);
-  border-radius: 999px;
-  box-shadow: var(--atlas-shadow);
-  color: var(--atlas-muted);
 }
 
 .marker-tooltip {
@@ -1927,30 +1403,6 @@ th[aria-sort='descending'] .table-sort-arrow::after {
 
 .removal-confirm .download-error {
   margin: 0 0 8px;
-}
-
-.toast-region {
-  position: absolute;
-  z-index: 1500;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  max-width: min(480px, calc(100% - 32px));
-  pointer-events: none;
-}
-
-.toast {
-  padding: 9px 14px;
-  border-radius: var(--atlas-radius);
-  background: var(--atlas-text);
-  color: var(--atlas-bg);
-  box-shadow: var(--atlas-shadow);
-  font-weight: 500;
-}
-
-.toast-error {
-  background: var(--atlas-danger);
-  color: #ffffff;
 }
 
 /* The note that another version of the pack file of the game shown
@@ -2245,115 +1697,15 @@ th[aria-sort='descending'] .table-sort-arrow::after {
 }
 
 /* ------------------------------------------------------------------ */
-/* Narrow windows: side panes become bottom sheets over the map */
-
-/* A narrow window has no room for the app's name beside everything else. */
-@media (max-width: 1199px) {
-  .brand {
-    display: none;
-  }
-}
-
-@media (max-width: 999px) {
-  .profile-button {
-    max-width: 124px;
-  }
-}
+/* Narrow windows */
 
 @media (max-width: 899px) {
-  .shell,
-  .shell[data-filters='open'],
-  .shell[data-details='open'] {
-    --left: 0px;
-    --right: 0px;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'top'
-      'map';
-  }
-
-  .topbar {
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 6px 8px;
-  }
-
-  .brand {
-    display: none;
-  }
-
-  .topbar-switchers {
-    flex: 1;
-  }
-
-  .topbar-switchers .field-inline {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .topbar-switchers .select {
-    width: 100%;
-    min-width: 0;
-    max-width: none;
-  }
-
-  .profile-button {
-    width: 34px;
-    padding: 0;
-    justify-content: center;
-  }
-
   .profile-name {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip: rect(0 0 0 0);
-  }
-
-  .topbar-search {
-    order: 10;
-    flex-basis: 100%;
-    max-width: none;
-  }
-
-  .overall {
-    min-width: 0;
-  }
-
-  .overall-numbers,
-  .overall .meter {
-    display: none;
-  }
-
-  .side-pane {
-    position: absolute;
-    z-index: 1250;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    max-height: 62%;
-    border: 1px solid var(--atlas-border-strong);
-    border-bottom: 0;
-    border-radius: 16px 16px 0 0;
-    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.35);
-  }
-
-  .side-pane .pane-head {
-    position: relative;
-    padding-top: 14px;
-  }
-
-  .side-pane .pane-head::before {
-    content: '';
-    position: absolute;
-    top: 5px;
-    left: 50%;
-    width: 36px;
-    height: 4px;
-    margin-left: -18px;
-    border-radius: 2px;
-    background: var(--atlas-border-strong);
   }
 
   .download-panel {
@@ -2367,30 +1719,12 @@ th[aria-sort='descending'] .table-sort-arrow::after {
   .map-images-button {
     bottom: 24px;
   }
-
-  .layer-switcher {
-    left: 52px;
-    right: 10px;
-    overflow-x: auto;
-    width: max-content;
-    max-width: calc(100% - 62px);
-  }
 }
 
-/*
- * Touch screens zoom the map with two fingers: no zoom buttons, and the
- * layer buttons move into their place on a narrow screen.
- */
+/* Touch screens zoom the map with two fingers: no zoom buttons. */
 @media (pointer: coarse) {
   .leaflet-control-zoom {
     display: none;
-  }
-}
-
-@media (pointer: coarse) and (max-width: 899px) {
-  .layer-switcher {
-    left: 10px;
-    max-width: calc(100% - 20px);
   }
 }
 
@@ -2429,11 +1763,6 @@ th[aria-sort='descending'] .table-sort-arrow::after {
   font-family: var(--atlas-font-mono, ui-monospace, monospace);
   font-size: 12px;
   overflow-wrap: anywhere;
-}
-
-.pack-list {
-  max-height: 260px;
-  overflow-y: auto;
 }
 
 .pack-row {
@@ -2854,11 +2183,8 @@ th[aria-sort='descending'] .table-sort-arrow::after {
 }
 
 /* ------------------------------------------------------------------ */
-/* Game save */
 
-.save-button-linked {
-  color: var(--atlas-accent);
-}
+/* Game save */
 
 .save-choice {
   margin: 8px 0 10px;
@@ -3041,24 +2367,6 @@ th[aria-sort='descending'] .table-sort-arrow::after {
 .pack-details time {
   text-decoration: underline dotted;
   text-underline-offset: 2px;
-}
-
-/* The classic layout: a game with no map shows its guides where the map would be. */
-.no-map {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  padding: 24px;
-  color: var(--atlas-muted);
-  text-align: center;
-}
-
-.no-map h2 {
-  margin: 0 0 8px;
-  color: var(--atlas-text);
-  font-size: 18px;
 }
 
 /* Photos of locations and list entries (see Photos.tsx). */
@@ -3342,14 +2650,6 @@ th[aria-sort='descending'] .table-sort-arrow::after {
 
 .photo-viewer-button[aria-pressed='true'] {
   background: rgba(60, 66, 78, 0.95);
-}
-
-.details-photos {
-  margin: 10px 0 12px;
-}
-
-.check-item-photos {
-  margin: 6px 0;
 }
 
 /* Games shown under one title (components/GameTitles.tsx), in Games and the Library. */
@@ -4038,17 +3338,6 @@ button.games-heading-button:hover {
 
 [data-ui='touch'] .type-look-dialog .button {
   min-height: 44px;
-}
-
-/* The palette button beside a type in the classic filters. */
-.tree-type {
-  display: flex;
-  align-items: center;
-}
-
-.tree-type > .tree-row {
-  flex: 1;
-  min-width: 0;
 }
 
 .type-look-button {

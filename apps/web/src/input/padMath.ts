@@ -193,7 +193,7 @@ export interface ContextFacts {
   reader: boolean;
   /** A dialog, a menu or a sheet is open over the screen. */
   overlay: boolean;
-  /** The section shown in the standard layout; null in the classic layout. */
+  /** The section shown; null while the layout is not shown. */
   section: string | null;
   /** The map is on the screen. */
   mapShown: boolean;

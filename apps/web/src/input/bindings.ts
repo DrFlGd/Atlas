@@ -68,6 +68,7 @@ export type ActionId =
   | 'keys-guide'
   | 'menu'
   | 'search'
+  | 'switcher'
   | 'undo'
   | 'lists';
 
@@ -294,6 +295,14 @@ export const BINDINGS: readonly Binding[] = [
     hint: 'Sections',
   },
   { id: 'search', context: 'everywhere', keys: ['/'], pad: [], what: 'Search' },
+  {
+    // Its own handler reads it (`touch/GameSwitcher.tsx`): the key with Ctrl, or Cmd.
+    id: 'switcher',
+    context: 'everywhere',
+    keys: ['Ctrl K'],
+    pad: [],
+    what: 'Go to a game, a map, a wiki or a guide',
+  },
   { id: 'undo', context: 'everywhere', keys: ['z'], pad: [], what: 'Undo' },
   {
     id: 'lists',
