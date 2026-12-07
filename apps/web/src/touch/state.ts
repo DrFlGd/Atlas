@@ -48,6 +48,10 @@ export interface TouchState {
   filters: boolean;
   /** The list of maps and levels. */
   mapsMenu: boolean;
+  /** The switcher of games (see `GameSwitcher.tsx`). */
+  gamePanel: boolean;
+  /** Where the switcher opens on a wide screen: under the chip pressed; null for the middle of the window. */
+  gamePanelAt: { left: number; top: number } | null;
   /** The place sheet is pulled up to show everything. */
   placeExpanded: boolean;
   solo: Solo | null;
@@ -72,6 +76,8 @@ export const useTouch = create<TouchState>()(() => ({
   scope: 'all',
   filters: false,
   mapsMenu: false,
+  gamePanel: false,
+  gamePanelAt: null,
   placeExpanded: false,
   solo: null,
   recent: [],
@@ -85,7 +91,7 @@ const get = useTouch.getState;
 const set = useTouch.setState;
 
 export function showSection(section: Section): void {
-  set({ section, search: false, filters: false, mapsMenu: false });
+  set({ section, search: false, filters: false, mapsMenu: false, gamePanel: false });
 }
 
 /** The first section, where Back ends: the map, or Guides in a game with no map. */
@@ -94,7 +100,7 @@ export function homeSection(): Section {
 }
 
 export function openSearch(): void {
-  set({ search: true, filters: false, mapsMenu: false });
+  set({ search: true, filters: false, mapsMenu: false, gamePanel: false });
 }
 
 /** Closes search and forgets what was typed. */
@@ -111,11 +117,24 @@ export function setScope(scope: SearchScope): void {
 }
 
 export function setFiltersOpen(open: boolean): void {
-  set({ filters: open, ...(open ? { mapsMenu: false, search: false } : {}) });
+  set({ filters: open, ...(open ? { mapsMenu: false, gamePanel: false, search: false } : {}) });
 }
 
 export function setMapsMenuOpen(open: boolean): void {
-  set({ mapsMenu: open });
+  set({ mapsMenu: open, ...(open ? { gamePanel: false } : {}) });
+}
+
+/**
+ * Opens or closes the switcher of games. On a wide screen it opens under
+ * the chip pressed (`anchor`, its corner in the window), or in the middle
+ * of the window when a key opened it.
+ */
+export function setGamePanelOpen(open: boolean, anchor?: { left: number; top: number }): void {
+  set({
+    gamePanel: open,
+    gamePanelAt: open ? (anchor ?? null) : null,
+    ...(open ? { mapsMenu: false, filters: false } : {}),
+  });
 }
 
 export function setPlaceExpanded(expanded: boolean): void {

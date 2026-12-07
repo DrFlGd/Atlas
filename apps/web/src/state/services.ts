@@ -80,6 +80,10 @@ export const SETTINGS = {
   listViews: (gameId: string) => `listViews:${gameId}`,
   /** The list last opened in the standard layout, for Lists to offer to continue. */
   lastList: (gameId: string) => `lastList:${gameId}`,
+  /** The games shown lately, and where the person was in each (see `recentGames.ts`). */
+  recentGames: 'recentGames',
+  /** The layout a source's pages are read in, by the game id of its pages (see `pageLayoutChoice.ts`). */
+  guidesLayout: (sourceId: string) => `guidesLayout:${sourceId}`,
   /** The source of pages Guides showed last for a game, by its game id (see `guideSources.ts`). */
   guidesSource: (gameId: string) => `guidesSource:${gameId}`,
   /** Whether a video's captions are shown, and in which language, for every video (see `captionChoice.ts`). */

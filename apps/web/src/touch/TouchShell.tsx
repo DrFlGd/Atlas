@@ -41,6 +41,9 @@ import { useAtlas } from '../state/store';
 import { handleBack, mapMoved, revealSelection, revealWhenSettled } from './back';
 import type { Section } from './backStack';
 import { FiltersSheet, FiltersPanel, ChipRow } from './FiltersView';
+import { GameHome } from './GameHome';
+import { GameChip, GameSwitcher } from './GameSwitcher';
+import { useFollowRecentGames } from './gameSwitching';
 import { GamesScreen } from './GamesScreen';
 import { GuidesScreen } from './GuidesScreen';
 import { withKey } from './keys';
@@ -194,8 +197,10 @@ export function TouchShell({
   const library = useAtlas(libraryOffered);
   useTouchEffects(wide, room);
   useLibraryHost(library);
-  // The Library and Settings cover the map and its panel.
-  const page = section === 'library' || section === 'settings';
+  useFollowRecentGames();
+  // The Library, Settings and a game's home page cover the map and its panel.
+  const page =
+    section === 'library' || section === 'settings' || section === 'game' || section === 'games';
 
   useEffect(() => {
     if (!hasLists && section === 'lists') showSection(mapShown ? 'map' : 'guides');
@@ -312,6 +317,7 @@ export function TouchShell({
       {placeShown ? <PlaceSheet wide={wide} thumbs={thumbs} /> : null}
       {wide && editorMode !== 'edit' && !locating && !page ? <NextUpCard /> : null}
       <MapsMenu wide={wide} />
+      <GameSwitcher wide={wide} />
       <PackArrivalNote />
       <UpdateNotice />
       <TouchToast wide={wide} />
@@ -340,7 +346,8 @@ const PANEL_LABEL: Record<Section | 'search', string> = {
   search: 'Search',
   lists: 'Lists',
   progress: 'Progress',
-  games: 'Games',
+  games: 'Library',
+  game: 'Game',
   guides: 'Guides',
   library: 'Library',
   settings: 'Settings',
@@ -354,6 +361,8 @@ function SectionContent({ section }: { section: Section }) {
       return <ProgressScreen />;
     case 'games':
       return <GamesScreen />;
+    case 'game':
+      return <GameHome />;
     case 'guides':
       return <GuidesScreen wide={false} />;
     case 'library':
@@ -635,10 +644,14 @@ const SECTIONS: { id: Section; label: string; icon: UiIconName }[] = [
   { id: 'guides', label: 'Guides', icon: 'book' },
   { id: 'lists', label: 'Lists', icon: 'checklist' },
   { id: 'progress', label: 'Progress', icon: 'bars' },
-  { id: 'games', label: 'Games', icon: 'folder' },
+  { id: 'games', label: 'Library', icon: 'library' },
 ];
 
-/** The desktop app's sections: the Library first and Settings last, and no Games. */
+/**
+ * The desktop app's sections: its Library first (where it also adds and
+ * downloads) and Settings last, in place of the Library section of the
+ * Android app and a browser (`games`), which holds their settings.
+ */
 const LIBRARY_SECTIONS: { id: Section; label: string; icon: UiIconName }[] = [
   { id: 'library', label: 'Library', icon: 'library' },
   ...SECTIONS.filter((s) => s.id !== 'games'),
@@ -696,6 +709,8 @@ function SectionButtons({
 }) {
   const section = useTouch((s) => s.section);
   const hints = useKeyHints();
+  // A game's home page is a step into the Library: the Library stays lit.
+  const lit = section === 'game' ? (library ? 'library' : 'games') : section;
   return (library ? LIBRARY_SECTIONS : SECTIONS)
     .filter((s) => !(s.id in shown) || shown[s.id as keyof Shown])
     .map((s) => (
@@ -703,7 +718,7 @@ function SectionButtons({
         key={s.id}
         type="button"
         className={className}
-        aria-current={s.id === section ? 'page' : undefined}
+        aria-current={s.id === lit ? 'page' : undefined}
         title={hints ? (s.id === 'lists' ? withKey('Lists', 'C', true) : s.label) : undefined}
         aria-keyshortcuts={hints && s.id === 'lists' ? 'C' : undefined}
         data-testid={`section-${s.id}`}
@@ -782,7 +797,7 @@ function CompactMapControls() {
       </div>
       {placeShown ? null : (
         <div className="touch-map-bottom">
-          <MapChip />
+          <GameDuo />
           <span className="touch-map-bottom-space" />
           <NearestButton />
         </div>
@@ -828,7 +843,7 @@ function WideMapControls({
     <>
       <div className="touch-map-top">
         <ListOnlyChip />
-        <MapChip />
+        <GameDuo />
         {canLocate && onMap ? <EditLocationsButton /> : null}
         <span className="touch-map-bottom-space" />
         {onMap ? <ProgressPill /> : null}
@@ -937,6 +952,20 @@ function useOtherSources(gameId: string | null) {
       )
     : [];
   return { group, facts, names, others };
+}
+
+/**
+ * The chip over the map, in two parts: the game, which opens the switcher
+ * of games (see `GameSwitcher.tsx`), then the map shown where there is
+ * another map, level or source to choose.
+ */
+function GameDuo() {
+  return (
+    <div className="game-duo" data-testid="game-duo">
+      <GameChip />
+      <MapChip />
+    </div>
+  );
 }
 
 /**

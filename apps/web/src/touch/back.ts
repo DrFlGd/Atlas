@@ -1,6 +1,7 @@
 import { moveMap, select } from '../state/actions';
 import { leaveFocus, useScene3d } from '../state/scene3d';
 import { checklistBack } from '../state/checklists';
+import { libraryOffered } from '../state/libraryView';
 import { useAtlas } from '../state/store';
 import { backStep } from './backStack';
 import { closePageEditor, usePageEditor } from './pages/pageEditorState';
@@ -11,6 +12,7 @@ import {
   closeSearch,
   homeSection,
   setFiltersOpen,
+  setGamePanelOpen,
   setMapsMenuOpen,
   setPlaceExpanded,
   showSection,
@@ -29,6 +31,7 @@ export function handleBack(): boolean {
     dialog: dialogs.length > 0,
     placeExpanded: touch.placeExpanded,
     mapsMenu: touch.mapsMenu,
+    gamePanel: touch.gamePanel,
     search: touch.search,
     filters: touch.filters,
     place:
@@ -66,6 +69,9 @@ export function handleBack(): boolean {
     case 'maps-menu':
       setMapsMenuOpen(false);
       return true;
+    case 'game-panel':
+      setGamePanelOpen(false);
+      return true;
     case 'search':
       closeSearch();
       return true;
@@ -83,6 +89,9 @@ export function handleBack(): boolean {
       return true;
     case 'guides-back':
       readerBack();
+      return true;
+    case 'to-library':
+      showSection(libraryOffered(useAtlas.getState()) ? 'library' : 'games');
       return true;
     case 'to-map':
       showSection(homeSection());

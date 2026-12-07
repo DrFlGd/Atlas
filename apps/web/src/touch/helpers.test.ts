@@ -82,12 +82,14 @@ describe('Back', () => {
           dialog: { dialog: false },
           'collapse-place': { placeExpanded: false },
           'maps-menu': { mapsMenu: false },
+          'game-panel': { gamePanel: false },
           search: { search: false },
           filters: { filters: false },
           place: { place: false },
           'scene-focus': { sceneFocus: false },
           'lists-page': { listsPage: false },
           'guides-back': { guidesBack: false },
+          'to-library': { section: 'library' as const },
           'to-map': { section: 'map' as const },
           'editor-picking': { editor: 'panel' as const },
           'editor-panel': { editor: 'open' as const },
@@ -157,6 +159,13 @@ describe('Back', () => {
     expect(backStep({ ...nothing, placeExpanded: true })).toBeNull();
     expect(backStep({ ...nothing, section: 'progress' })).toBe('to-map');
     expect(backStep({ ...nothing, section: 'games', listsPage: true })).toBe('to-map');
+  });
+
+  it('closes the switcher of games before search, and leaves a game’s home page for the Library', () => {
+    expect(backStep({ ...nothing, gamePanel: true, search: true, place: true })).toBe('game-panel');
+    expect(backStep({ ...nothing, mapsMenu: true, gamePanel: true })).toBe('maps-menu');
+    expect(backStep({ ...nothing, section: 'game' })).toBe('to-library');
+    expect(backStep({ ...nothing, section: 'library' })).toBe('to-map');
   });
 
   it('goes back through the pages read in Guides, then to the first section', () => {

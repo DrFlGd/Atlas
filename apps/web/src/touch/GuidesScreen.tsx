@@ -65,6 +65,7 @@ import { GuideLinksReview } from './GuideLinksReview';
 import { BAR_KEY, setGuidesBarOpen, useGuidesBar } from './guidesBar';
 import { keyLabel, keysOf as bindingKeys } from '../input/bindings';
 import { GuidesFromGames, TitleMaps } from './GuidesFromGames';
+import { GameChip } from './GameSwitcher';
 import { ContinueReading, PreviousNext, SourceSwitcher } from './GuideSources';
 import { typingOrDialog, withKey } from './keys';
 import { PageLookMenu } from './PageLookMenu';
@@ -182,7 +183,7 @@ function GuidesShown({ game, wide }: { game: LoadedGame; wide: boolean }) {
   const menu = hasMenu(game, view);
   const root = useRef<HTMLDivElement>(null);
   const bar = useBarFold(wide && menu, root);
-  // The switcher of sources leads the bar when there is one; else the search does.
+  // The chip leads the bar: the game, then the wiki or guide shown where there are several.
   const switcher = view.sources.length > 1 && view.shown !== undefined;
   return (
     <div
@@ -201,11 +202,14 @@ function GuidesShown({ game, wide }: { game: LoadedGame; wide: boolean }) {
           data-arrived={bar.arrived ? 'true' : undefined}
           hidden={!bar.beside}
         >
+          <div className="guides-chips guides-chips-side">
+            <GameChip />
+            {switcher ? <SourceSwitcher game={game} view={view} /> : null}
+          </div>
           <div className="guides-side-top">
-            {switcher ? <SourceSwitcher game={game} view={view} /> : <SearchField />}
+            <SearchField />
             <BarButton bar={bar} />
           </div>
-          {switcher ? <SearchField /> : null}
           <nav className="guides-tree touch-scroll" aria-label="Contents" data-scroll-root>
             <TreeHome game={game} view={view} />
             <ContentsTree game={game} view={view} shown={bar.beside} />
@@ -213,7 +217,10 @@ function GuidesShown({ game, wide }: { game: LoadedGame; wide: boolean }) {
           <AllPagesRow game={game} view={view} />
         </aside>
       ) : wide ? null : (
-        <SourceSwitcher game={game} view={view} />
+        <div className="guides-chips guides-chips-top">
+          <GameChip />
+          <SourceSwitcher game={game} view={view} />
+        </div>
       )}
       <Reader game={game} wide={wide} view={view} menu={menu} bar={bar} />
     </div>
@@ -558,6 +565,7 @@ function Reader({
   return (
     <section className="guides-reader" aria-label={title}>
       <header className="guides-head">
+        {wide && !bar.beside ? <GameChip className="guides-head-game" /> : null}
         <button
           type="button"
           className="touch-icon-button"

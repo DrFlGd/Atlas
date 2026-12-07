@@ -36,6 +36,9 @@ import { NewGameButton } from '../touch/OwnGames';
 import { MagazinesButton } from '../guidebook/Magazines';
 import { useHasMagazines } from '../state/magazines';
 import { GamePane } from './GamePane';
+import { GameCover } from '../components/GameCover';
+import { CarryOn, FoundLine, OpenHomeButton } from './LibraryCovers';
+import { useLibraryCovers } from '../touch/gameSwitching';
 import { DownloadsPanel, DownloadsStrip } from './DownloadsPanel';
 import { KeptPacksLine } from './KeptPacks';
 import { useUpdatable } from './updatable';
@@ -200,6 +203,9 @@ function GameList({ openId }: { openId: string | null }) {
   const jobs = useDownloadsView((s) => s.jobs);
   const wikiNotes = useWikiNotes((s) => s.byImporter);
   const compact = games.view === 'compact';
+  // Covers: each card with its game's cover, in a grid that takes the room (see `library.css`).
+  const covers = games.view === 'covers';
+  useLibraryCovers();
   // The notes on wikis' pages, for "38 of 412 pages read": read from this computer only.
   const importerIds = [
     ...new Set((packs ?? []).flatMap((pack) => (pack.imported ? [pack.imported.importerId] : []))),
@@ -214,7 +220,10 @@ function GameList({ openId }: { openId: string | null }) {
     row.kind === 'title' ? row.entries.map((entry) => entry.id) : [row.entry.id];
   const skip = games.groupBy?.id ?? null;
   const cardList = (items: TaggedRow[]) => (
-    <ul className="library-list" data-testid="library-list">
+    <ul
+      className={covers ? 'library-list library-covers' : 'library-list'}
+      data-testid="library-list"
+    >
       {items.map(cardRow)}
     </ul>
   );
@@ -263,6 +272,13 @@ function GameList({ openId }: { openId: string | null }) {
               openLibraryGame(sourceToOpenNow(group) ?? ids[0]!);
             }}
           >
+            {covers ? (
+              <GameCover
+                id={sourceToOpenNow(group) ?? ids[0]!}
+                title={group.title}
+                className="library-cover"
+              />
+            ) : null}
             <span className="library-row-top">
               <span className="library-row-title">{group.title}</span>
               {shown !== null && ids.includes(shown) ? (
@@ -274,7 +290,11 @@ function GameList({ openId }: { openId: string | null }) {
               <SourcesLine group={group} className="library-status" />
             </span>
             {chips}
+            {covers ? <FoundLine ids={ids} /> : null}
           </button>
+          {covers ? (
+            <OpenHomeButton id={sourceToOpenNow(group) ?? ids[0]!} title={group.title} />
+          ) : null}
         </li>
       );
     }
@@ -319,6 +339,9 @@ function GameList({ openId }: { openId: string | null }) {
             openLibraryGame(entry.id);
           }}
         >
+          {covers ? (
+            <GameCover id={entry.id} title={entry.title} className="library-cover" />
+          ) : null}
           <span className="library-row-top">
             <span className="library-row-title">{entry.title}</span>
             {listed?.personalUse ? (
@@ -345,7 +368,9 @@ function GameList({ openId }: { openId: string | null }) {
               <span className="meter-fill" style={{ width: `${line.progress * 100}%` }} />
             </span>
           ) : null}
+          {covers ? <FoundLine ids={[entry.id]} /> : null}
         </button>
+        {covers ? <OpenHomeButton id={entry.id} title={entry.title} /> : null}
       </li>
     );
   }
@@ -365,6 +390,7 @@ function GameList({ openId }: { openId: string | null }) {
           shown={games.shown.length}
         />
       ) : null}
+      {covers ? <CarryOn /> : null}
       <div className="library-games" data-view={games.view} data-testid="library-games">
         <GamesSections
           sections={games.sections}

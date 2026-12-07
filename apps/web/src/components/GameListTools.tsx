@@ -28,11 +28,19 @@ import { UiIcon } from './icons';
 
 /**
  * What Games and the Library show above and in the list of games: finding
- * a game by its name or a tag, the view (cards or compact rows), grouping
+ * a game by its name or a tag, the view (covers, cards or compact rows), grouping
  * under the tags of one group with headings that fold, a game's tags as
  * chips, and choosing a game's tags (see `state/gameTags.ts`, and
  * `state/gamesList.ts` for the rows).
  */
+
+const VIEW_NAME = { covers: 'Covers', cards: 'Cards', compact: 'Compact' } as const;
+const VIEW_ICON = { covers: 'picture', cards: 'grid', compact: 'bullets' } as const;
+const VIEW_TITLE = {
+  covers: 'Each game with its cover: a piece of its map, or a picture of its pages',
+  cards: 'Each game as a card with its state',
+  compact: 'One short row for each game, to see many at once',
+} as const;
 
 /** "Find a game", the view and the grouping, above the list. */
 export function GamesListBar({
@@ -73,24 +81,20 @@ export function GamesListBar({
       </div>
       <div className="games-choices">
         <div className="games-segmented" role="group" aria-label="View">
-          {(['cards', 'compact'] as const).map((value) => (
+          {(['covers', 'cards', 'compact'] as const).map((value) => (
             <button
               key={value}
               type="button"
               className="games-segment"
               aria-pressed={view === value}
               data-testid={`games-view-${value}`}
-              title={
-                value === 'cards'
-                  ? 'Each game as a card with its state'
-                  : 'One short row for each game, to see many at once'
-              }
+              title={VIEW_TITLE[value]}
               onClick={() => {
                 setGamesView(value);
               }}
             >
-              <UiIcon name={value === 'cards' ? 'grid' : 'bullets'} size={15} />
-              {value === 'cards' ? 'Cards' : 'Compact'}
+              <UiIcon name={VIEW_ICON[value]} size={15} />
+              {VIEW_NAME[value]}
             </button>
           ))}
         </div>
