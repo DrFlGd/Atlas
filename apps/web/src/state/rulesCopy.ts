@@ -130,6 +130,19 @@ function moved(value: unknown, hosts: ReadonlySet<string>, host: string): unknow
   return value;
 }
 
+/**
+ * A `reading` section as its file wrote it: checking a file reads a legacy
+ * `pause` (seconds) as `pauseMs` too, and a copy leaves out what the check
+ * added, so it does not hold the one pause twice.
+ */
+function asWritten<T extends { pause?: number; pauseMs?: number }>(reading: T): T {
+  if (reading.pause === undefined || reading.pauseMs !== Math.round(reading.pause * 1000)) {
+    return reading;
+  }
+  const { pauseMs: _pauseMs, ...rest } = reading;
+  return rest as T;
+}
+
 /** The notes of a copy: where it came from, and what to do next. */
 const copyNotes = (from: string) =>
   `Started from a copy of ${from}. Try it on pages saved from the site, and change what the site does differently.`;
@@ -180,7 +193,7 @@ export function copyForSite(
           type: partType(reader),
           reader,
           start: '/',
-          reading,
+          reading: asWritten(reading),
           ...(pictures ? { pictures } : {}),
           ...(licence ? { licence } : {}),
           ...(layout ? { layout } : {}),
@@ -198,7 +211,8 @@ export function copyForSite(
     ...kept
   } = rules.site;
   const parts = rules.parts.map((part) => {
-    const { pack, ...rest } = moved(part, oldHosts, site.host) as Record<string, unknown>;
+    const written = part.reading ? { ...part, reading: asWritten(part.reading) } : part;
+    const { pack, ...rest } = moved(written, oldHosts, site.host) as Record<string, unknown>;
     // A pack of the old site's id is the new site's; another pack is the old site's own game.
     return pack === rules.site.id ? { ...rest, pack: site.id } : rest;
   });

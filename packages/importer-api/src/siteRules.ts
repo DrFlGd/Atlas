@@ -3050,14 +3050,6 @@ function formatProblem(value: Record<string, unknown>): SiteRulesProblem | null 
   return null;
 }
 
-/**
- * Checks a value as a site rules file, strictly: its shape (either a site
- * file or a reader's defaults), every field's form, the licence block's
- * form, and what only the whole file shows (addresses on the site's hosts,
- * the fields one form of a part needs). The checked file, or every problem
- * found (at most {@link MAX_SITE_RULES_PROBLEMS}), each naming its field in
- * plain words. Never throws.
- */
 /** Read the legacy seconds field as milliseconds, retaining it so editors can flag it. */
 function checkedPace(rules: SiteRules): SiteRules {
   const readings = isReaderDefaults(rules)
@@ -3073,6 +3065,14 @@ function checkedPace(rules: SiteRules): SiteRules {
   return rules;
 }
 
+/**
+ * Checks a value as a site rules file, strictly: its shape (either a site
+ * file or a reader's defaults), every field's form, the licence block's
+ * form, and what only the whole file shows (addresses on the site's hosts,
+ * the fields one form of a part needs). The checked file, or every problem
+ * found (at most {@link MAX_SITE_RULES_PROBLEMS}), each naming its field in
+ * plain words. Never throws.
+ */
 export function checkSiteRules(value: unknown): SiteRulesCheck {
   const fail = (problems: SiteRulesProblem[]): SiteRulesCheck => ({
     ok: false,
@@ -3366,19 +3366,6 @@ function keptOffOf(part: SitePart, files: readonly SiteRules[]): readonly string
   )?.readerDefaults.reading.keepOff;
 }
 
-/**
- * What a file of the person's widens in its `reading` sections against the
- * files an importer comes with (`shipped`), whatever its readers: every
- * permission it records (with who gave it, when, and the addresses), and
- * each address a shipped file keeps this app off that it no longer does.
- * A reader's defaults are compared with the shipped defaults of the same
- * reader; a part of a site file with the part of the same reader of a
- * shipped site file of the same id or of one of its hosts, else (for a
- * built-in reader) with that reader's shipped defaults. A part that names
- * no list of its own keeps its reader's. The app shows these with what
- * the importer says (`ImporterSites.widens`); an importer may say more,
- * such as for a part read by `rules` on a host one of its readers reads.
- */
 /** The pace a part sets, with the reader's defaults underneath it. */
 function paceOf(part: SitePart, files: readonly SiteRules[]) {
   const defaults = files.find(
@@ -3414,6 +3401,21 @@ function paceWidenings(
   return out;
 }
 
+/**
+ * What a file of the person's widens in its `reading` sections against the
+ * files an importer comes with (`shipped`), whatever its readers: every
+ * permission it records (with who gave it, when, and the addresses), and
+ * each address a shipped file keeps this app off that it no longer does.
+ * A reader's defaults are compared with the shipped defaults of the same
+ * reader; a part of a site file with the part of the same reader of a
+ * shipped site file of the same id or of one of its hosts, else (for a
+ * built-in reader) with that reader's shipped defaults. A part that names
+ * no list of its own keeps its reader's. Each part's pace is compared too:
+ * a shorter pause or more pages at once, where a part that sets no pause
+ * reads at its reader's pace (see `paceOf`). The app shows these with what
+ * the importer says (`ImporterSites.widens`); an importer may say more,
+ * such as for a part read by `rules` on a host one of its readers reads.
+ */
 export function readingWidenings(
   rules: SiteRules,
   shipped: readonly { name: string; rules: SiteRules }[],

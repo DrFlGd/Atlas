@@ -368,13 +368,15 @@ test.describe('what a file widens, and trying a file on a saved page', () => {
     await expect(confirm.getByTestId('sites-confirm-widens').locator('li')).toHaveText([
       'Part 1, reading.ways: adds In a window for harbour.example.net.',
       'site.hosts, entry 2: reads north.quiet-archive.example, which the file “quiet-archive.refused.atlas-site.json” of the importer refuses: This app does not read the Quiet Archive’s wikis, so nothing was opened or added.',
+      // It sets no pause, so its part reads at the reader's pace, faster than the shipped file's.
+      'Part 1, reading.pauseMs: waits 1000 milliseconds between pages of harbour.example.net, north.quiet-archive.example, where harbour-wiki.atlas-site.json asks for 5000 milliseconds.',
     ]);
     await confirm.screenshot({ path: `${SHOTS}/reader-widens-confirm.png` });
 
     await confirm.getByTestId('sites-confirm-on').click();
     const own = row(page, 'own/harbour-wiki.atlas-site.json');
     await expect(own).toHaveAttribute('data-on', 'true');
-    await expect(own.getByTestId('site-widens').locator('li')).toHaveCount(2);
+    await expect(own.getByTestId('site-widens').locator('li')).toHaveCount(3);
     await own.screenshot({ path: `${SHOTS}/reader-widens-row.png` });
     expect(realErrors(errors)).toEqual([]);
   });
