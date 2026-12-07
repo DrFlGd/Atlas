@@ -108,6 +108,7 @@ import { clearThisTime, followFor, loadAddingDefaults, usedAdding } from './addi
 import { loadGame, notify } from './actions';
 import {
   ImportRun,
+  RUN_PAUSE_MS,
   checkAddresses,
   parseAddresses,
   runCounts,
@@ -837,7 +838,7 @@ const limitsByOrigin = new Map<string, SiteLimits>();
 function limitsOf(importer: AtlasImporter, address: string): SiteLimits {
   const info = siteInfoOf(importer, address);
   const limits: SiteLimits = {
-    pauseMs: info.pauseMs ?? (info.pause === undefined ? 1000 : info.pause * 1000),
+    pauseMs: info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000),
     ...(info.keepOff ? { keepOff: info.keepOff } : {}),
     ...(info.permission ? { permission: info.permission } : {}),
     ...(info.answers ? { answers: info.answers } : {}),
@@ -1612,7 +1613,7 @@ function queueLookFiles(
     lookTried.byGame.set(packId, tried);
     const info = siteInfoOf(next.importer, next.pageUrl);
     const limits = limitsOf(next.importer, next.pageUrl);
-    const pauseMs = info.pauseMs ?? (info.pause === undefined ? 1000 : info.pause * 1000);
+    const pauseMs = info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
     const kept = await fetchLookFiles(
       next.look,
       next.pageUrl,
@@ -2572,7 +2573,7 @@ async function runPages(
     },
     (index) => {
       const info = sites[index]?.info;
-      return info?.pauseMs ?? (info?.pause === undefined ? 1000 : info.pause * 1000);
+      return info?.pauseMs ?? (info?.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
     },
     Math.max(firstPauseMs, pages[0] ? pauseLeft(sitePauseMs(pages[0].importer, pages[0].url)) : 0),
     concurrency,
@@ -4519,7 +4520,7 @@ export function showGamesStep(step: 'plan' | 'going' | 'done'): void {
 export function sitePauseMs(importer: AtlasImporter, url: string): number {
   try {
     const info = siteInfoOf(importer, url);
-    return info.pauseMs ?? (info.pause === undefined ? 1000 : info.pause * 1000);
+    return info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
   } catch {
     return 0;
   }
