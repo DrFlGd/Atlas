@@ -14,6 +14,7 @@ import {
   tickAt,
   type MarksOf,
 } from '../originalView/atlasMarks';
+import { prepareSwitches, switchAt } from '../originalView/atlasSwitches';
 import { showOriginal, type OriginalShowing } from '../originalView/originalDom';
 import {
   ORIGINAL_FRAME_SHELL,
@@ -37,7 +38,10 @@ import { useAtlas, type LoadedGame } from '../state/store';
  * app puts the page into it from outside, made harmless again, sizes it to
  * the page, and catches each press on a link: a link the importer marked
  * opens that page or thing of the app, a web link opens outside the app,
- * and a link to a part of the page goes there. Shows `fallback` (the
+ * and a link to a part of the page goes there. Tabs and folding sections
+ * are switched by the app's own code (see `atlasSwitches.ts`), and the
+ * app writes its marks for locations into the page (`atlasMarks.ts`).
+ * Shows `fallback` (the
  * app's page) when the original cannot be shown.
  */
 
@@ -154,6 +158,11 @@ function catchLinks(doc: Document, onTick: (id: string, found: boolean) => void)
       if (event.type === 'auxclick') return;
       if (mark.kind === 'map') showLocationsOnMap(mark.ids);
       else goToLocation(mark.id);
+      return;
+    }
+    // A tab or a folding section's button: switched by the app.
+    if (event.type === 'click' && switchAt(doc, event.target)) {
+      event.preventDefault();
       return;
     }
     const link = linkAt(event.target);
@@ -292,6 +301,7 @@ export function OriginalPage({
         return;
       }
       el.dataset.filled = 'true';
+      prepareSwitches(doc);
       addMarksSheet(doc);
       stops.push(
         catchLinks(doc, (id, ticked) => {

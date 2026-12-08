@@ -469,3 +469,84 @@ test.describe('the original page', () => {
     expect(errors.filter((error) => !error.includes('Failed to load resource'))).toEqual([]);
   });
 });
+
+/** A made-up page with tabs and folding sections of the common types, as a saved page has them. */
+const TABS_PAGE = {
+  version: 1,
+  url: 'https://wiki.example.org/wiki/Portal:Isle',
+  html: `<!doctype html><html><head></head><body><div class="content">
+<div class="wds-tabber"><div class="wds-tabs__wrapper"><ul class="wds-tabs">
+<li class="wds-tabs__tab wds-is-current"><div class="wds-tabs__tab-label"><a href="#">Day</a></div></li>
+<li class="wds-tabs__tab"><div class="wds-tabs__tab-label"><a href="#">Night</a></div></li></ul></div>
+<div class="wds-tab__content wds-is-current"><p>Sunny shore</p></div><div class="wds-tab__content"><p>Dark shore</p></div></div>
+<div class="tabber"><div class="tabbertab" title="Spring"><p>Blossoms</p></div><div class="tabbertab" title="Winter"><p>Snow</p></div></div>
+<div class="tabber tabber--live"><header class="tabber__header"><nav class="tabber__tabs">
+<a class="tabber__tab" href="#tabber-a" aria-selected="true">Coast</a><a class="tabber__tab" href="#tabber-b" aria-selected="false">Hills</a></nav></header>
+<section class="tabber__section"><article class="tabber__panel" id="tabber-a"><p>Waves</p></article><article class="tabber__panel" id="tabber-b"><p>Sheep</p></article></section></div>
+<table class="wikitable mw-collapsible mw-collapsed"><tr><th>Drops</th></tr><tr><td>Silver key</td></tr></table>
+<div class="mw-collapsible"><div class="mw-collapsible-content"><p>Long story</p></div></div>
+</div></body></html>`,
+  sheets: [
+    {
+      text: '.wds-tab__content { display: none; } .wds-tab__content.wds-is-current { display: block; }',
+    },
+  ],
+};
+
+test.describe('tabs and folding sections of the original page', () => {
+  test('are switched by the app', async ({ page }) => {
+    const errors = collectErrors(page);
+    await serveLook(page, 'light');
+    await page.route('**/packs/demo/look/originals.json', (route) =>
+      route.fulfill({
+        json: {
+          version: 1,
+          pages: { 'demo:guide:wiki-portal': 'look/o-tabs.json' },
+          sheets: [],
+          files: [],
+        },
+      }),
+    );
+    await page.route('**/packs/demo/look/o-tabs.json', (route) =>
+      route.fulfill({ json: TABS_PAGE }),
+    );
+    await page.goto('./');
+    await openPage(page, 'Basics', 'Isle portal');
+    await expect(page.getByTestId('original-page')).toHaveAttribute('data-state', 'shown');
+    const inside = page.frameLocator('[data-testid="original-page"]');
+
+    // Fandom's tabs.
+    await expect(inside.getByText('Sunny shore')).toBeVisible();
+    await expect(inside.getByText('Dark shore')).toBeHidden();
+    await inside.getByText('Night').click();
+    await expect(inside.getByText('Dark shore')).toBeVisible();
+    await expect(inside.getByText('Sunny shore')).toBeHidden();
+
+    // The older Tabber: the app writes its row of tabs.
+    await expect(inside.locator('.tabbernav a')).toHaveText(['Spring', 'Winter']);
+    await expect(inside.getByText('Snow')).toBeHidden();
+    await inside.locator('.tabbernav a', { hasText: 'Winter' }).click();
+    await expect(inside.getByText('Snow')).toBeVisible();
+    await expect(inside.getByText('Blossoms')).toBeHidden();
+
+    // TabberNeue.
+    await expect(inside.getByText('Sheep')).toBeHidden();
+    await inside.getByText('Hills').click();
+    await expect(inside.getByText('Sheep')).toBeVisible();
+    await expect(inside.getByText('Waves')).toBeHidden();
+
+    // Folding sections: folded as the page says, with the app's button where the page has none.
+    await expect(inside.getByText('Silver key')).toBeHidden();
+    const table = inside.locator('table.mw-collapsible');
+    await table.getByRole('button', { name: 'show' }).click();
+    await expect(inside.getByText('Silver key')).toBeVisible();
+    await expect(table.getByRole('button', { name: 'hide' })).toBeVisible();
+    await expect(inside.getByText('Long story')).toBeVisible();
+    await inside.locator('div.mw-collapsible').getByRole('button', { name: 'hide' }).click();
+    await expect(inside.getByText('Long story')).toBeHidden();
+
+    // Still the same page: nothing opened.
+    await expect(page.getByTestId('guides-page').locator('h1')).toHaveText('Isle portal');
+    expect(errors.filter((error) => !error.includes('Failed to load resource'))).toEqual([]);
+  });
+});
