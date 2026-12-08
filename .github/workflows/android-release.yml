@@ -192,6 +192,14 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.40.0
+
+          - **One layout, and a Library with covers.** The Classic layout is retired, and "Games" is now "Library".
+          - **A game's home page:** its cover, maps, wikis, guides, lists and progress on one screen.
+          - **Switch from where you are:** a chip at the top of the map and the wiki switches the game and the map, wiki or guide.
+          - **The Guide layout** for guides whose site has a menu bar across the top, with coloured item and skill names.
+          - **Original page:** a wiki's page as the wiki drew it, with nothing from the site run, for packs that carry the wiki's own look.
+
           ## New in 0.39.0
 
           - **A wiki's own look:** a wiki or guide whose pack carries its look can be shown in it (fonts, colours, background, boxes and tables). Switch with **Atlas look / Wiki's look**.
