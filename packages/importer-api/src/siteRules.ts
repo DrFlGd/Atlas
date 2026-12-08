@@ -746,6 +746,34 @@ const contentsSchema = z.strictObject({
   follow: z.boolean().optional(),
 });
 
+/** Entries `article.toolLinks` holds at most. */
+export const MAX_TOOL_LINKS = 10;
+
+/**
+ * One entry of `article.toolLinks`: links of the pages to one of the
+ * site's tools (a planner, a database), by their path (`address`, an
+ * address pattern that may hold the part's `{game}` and `{guide}`), on the
+ * site's hosts; `words`, when given, are the words each such link is
+ * written with, in place of its own.
+ */
+const toolLinkSchema = z.strictObject({
+  address: pattern,
+  words: text(60).optional(),
+});
+
+export type ToolLinkRule = z.infer<typeof toolLinkSchema>;
+
+/**
+ * Among the fields of `article`: `contents`, the links of the page's own
+ * table of contents (or blocks holding them), looked for on the whole
+ * page: the headings their `#…` addresses lead to are the page's contents
+ * ("On this page"), and the page's other headings are written as headings
+ * the contents leave out; `videos`, blocks of the content that each show a
+ * video from another site, written as a link to the video (its address
+ * from the block's link or frame, or from a picture whose address is a
+ * known video site's still of the video); and `toolLinks`, see
+ * {@link toolLinkSchema}.
+ */
 const articleSchema = z.strictObject({
   content: z.union([selector, z.array(selector).min(1).max(5)]),
   title: selector.optional(),
@@ -758,6 +786,9 @@ const articleSchema = z.strictObject({
   credit: z.union([selector, z.array(selector).min(1).max(5)]).optional(),
   chapters: selector.optional(),
   joinPre: z.boolean().optional(),
+  contents: selector.optional(),
+  videos: selector.optional(),
+  toolLinks: z.array(toolLinkSchema).min(1).max(MAX_TOOL_LINKS).optional(),
 });
 
 /** How the name of the game is read from a page, for a part whose `start` holds `{game}`. */
@@ -3004,6 +3035,9 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     });
     (pages.exclude ?? []).forEach((pattern, n) => {
       onlyStartPieces([...at, 'pages', 'exclude', n], pattern);
+    });
+    (article.toolLinks ?? []).forEach((link, n) => {
+      onlyStartPieces([...at, 'article', 'toolLinks', n, 'address'], link.address);
     });
     if (contents.address !== undefined) {
       const found = piecesOf(contents.address);
