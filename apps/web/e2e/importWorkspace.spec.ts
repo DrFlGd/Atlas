@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { collectErrors, openAdd, showImportPane, showSettingsTopic } from './helpers';
 import { expect, test } from './layout';
-import { DOWNLOADS_BUILD, EXAMPLE_WIKI, WIKI, mock, realErrors, setUp } from './fakeShell';
+import { DOWNLOADS_BUILD, EXAMPLE_WIKI, WIKI, mock, realErrors, setUp, url } from './fakeShell';
 
 /**
  * The Import workspace of the Importer: the switch at the top with a rail
@@ -284,6 +284,43 @@ test('More on an import opens its menu there: the Import workspace stays, and Es
   await more.click();
   await page.getByTestId('import-tab-activity').click();
   await expect(menu).toHaveCount(0);
+  expect(realErrors(errors)).toEqual([]);
+});
+
+test('while steps of adding are shown, the other ways say to press Done first; a map added says Done', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await setUp(page, true, { wiki: EXAMPLE_WIKI });
+  await openAdd(page);
+  const flow = page.getByTestId('library-flow');
+  const several = page.getByTestId('add-way-several');
+  await expect(several).toBeEnabled();
+
+  // A map site read one window at a time: "1 window", not "1 windows".
+  await page.getByTestId('add-map-url').fill(url('test-valley', 'east-field'));
+  await expect(page.getByTestId('add-limit-at-once')).toHaveText(/^1\s*window at a time$/);
+
+  // Added: the steps say it is done, without a count of pages a map does not have.
+  await page.getByTestId('add-map-url').press('Enter');
+  await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
+  const read = page.getByTestId('add-stages').locator('li').nth(1);
+  await expect(read).toContainText('Done.');
+  await expect(read).not.toContainText('0 pages');
+
+  // The other ways cannot be chosen until Done, and say so.
+  for (const way of ['several', 'list', 'file']) {
+    const tab = page.getByTestId(`add-way-${way}`);
+    await expect(tab).toBeDisabled();
+    await expect(tab).toHaveAttribute('title', 'Press Done first to add another way');
+  }
+  // Done leaves the steps; back on Add, every way can be chosen again.
+  await flow.getByTestId('library-flow-close').click();
+  await openAdd(page);
+  await expect(several).toBeEnabled();
+  await several.click();
+  await expect(flow).toHaveAttribute('data-way', 'several');
   expect(realErrors(errors)).toEqual([]);
 });
 

@@ -47,6 +47,12 @@
   color: var(--atlas-text);
 }
 
+.imp-tab:disabled {
+  color: var(--atlas-muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .imp-tab[aria-selected='true'] {
   border-bottom-color: var(--atlas-accent);
   color: var(--atlas-text);

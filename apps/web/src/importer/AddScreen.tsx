@@ -79,13 +79,23 @@ export function AddScreen() {
   useEffect(() => {
     if (under) showAddWay('one');
   }, [under]);
+  // While steps of adding are shown, another way waits for Done: its tab says so.
+  const busy = phase.kind !== 'idle';
+  const waits = busy ? { disabled: true, title: 'Press Done first to add another way' } : {};
   const tabs = [
-    { id: 'one' as const, label: 'One address', icon: 'link' as const },
+    { id: 'one' as const, label: 'One address', icon: 'link' as const, ...waits },
     ...(downloads
-      ? [{ id: 'several' as const, label: 'Several addresses', icon: 'bullets' as const }]
+      ? [
+          {
+            id: 'several' as const,
+            label: 'Several addresses',
+            icon: 'bullets' as const,
+            ...waits,
+          },
+        ]
       : []),
-    { id: 'list' as const, label: 'A site’s whole list', icon: 'grid' as const },
-    { id: 'file' as const, label: 'From a file', icon: 'folder' as const },
+    { id: 'list' as const, label: 'A site’s whole list', icon: 'grid' as const, ...waits },
+    { id: 'file' as const, label: 'From a file', icon: 'folder' as const, ...waits },
   ];
   return (
     <section
@@ -141,7 +151,7 @@ export function AddScreen() {
         tabs={tabs}
         value={way}
         onChange={(next) => {
-          if (phase.kind === 'idle') showAddWay(next);
+          if (!busy) showAddWay(next);
         }}
       />
       {way === 'one' ? <OneAddress /> : null}
@@ -519,7 +529,9 @@ function WhatWillHappen({
               : `Read ${plural(pages.total, 'page', 'pages')}`
             : 'Read the pages you tick',
         note: read
-          ? `Done: ${plural(pages?.done ?? 0, 'page', 'pages')} read.`
+          ? pages
+            ? `Done: ${plural(pages.done, 'page', 'pages')} read.`
+            : 'Done.'
           : running
             ? `${pages?.done ?? 0} of ${pages?.total ?? 0} read. ${pace ?? ''}`
             : [pace ?? 'At the pace the site’s rules file sets.', long ? `${long}.` : '']
@@ -591,7 +603,10 @@ function SiteLimits({ facts }: { facts: SiteFacts }) {
       <div className="imp-stats">
         <span className="imp-stat" data-testid="add-limit-at-once">
           <strong>{facts.atOnce}</strong>
-          <small>{facts.way === 'window' ? 'windows' : 'pages'} at a time</small>
+          <small>
+            {facts.way === 'window' ? 'window' : 'page'}
+            {facts.atOnce === 1 ? '' : 's'} at a time
+          </small>
         </span>
         <span className="imp-stat" data-testid="add-limit-pause">
           <strong>{facts.pauseMs.toLocaleString('en')} ms</strong>
