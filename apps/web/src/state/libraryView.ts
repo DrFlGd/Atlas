@@ -150,6 +150,11 @@ export function showImportPane(
   host?.import?.();
 }
 
+/** Whether the Import workspace is the one shown. */
+export function inImportWorkspace(): boolean {
+  return workspaces() && get().workspace === 'import';
+}
+
 /** The switch at the top: the Import workspace where it was left, or the Library. */
 export function showWorkspace(workspace: Workspace): void {
   if (workspace === 'import') showImportPane(get().importPane);
