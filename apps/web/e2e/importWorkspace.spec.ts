@@ -391,8 +391,11 @@ test('Refusals and errors shows its whole table, without a hidden part to scroll
   ] as const) {
     await page.setViewportSize({ width, height });
     await expect(wrap).toBeVisible();
-    const [shown, whole] = await wrap.evaluate((box) => [box.clientWidth, box.scrollWidth]);
-    expect(whole, `at ${width}`).toBeLessThanOrEqual(shown! + 1);
+    const { shown, whole } = await wrap.evaluate((box) => ({
+      shown: box.clientWidth,
+      whole: box.scrollWidth,
+    }));
+    expect(whole, `at ${width}`).toBeLessThanOrEqual(shown + 1);
   }
   expect(realErrors(errors)).toEqual([]);
 });

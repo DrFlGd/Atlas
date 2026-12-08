@@ -159,19 +159,16 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
 
   // "More": its menu opens here, under the button; what it asks first shows under the head.
   const more = useLibrary((s) => s.more);
-  const [confirming, setConfirming] = useState<MoreConfirm | null>(null);
+  // What a row asked first, for the import it was asked on: another import asks nothing.
+  const [moreAsked, setMoreAsked] = useState<{ id: string; what: MoreConfirm } | null>(null);
+  const confirming = moreAsked?.id === id ? moreAsked.what : null;
   const updatable = useUpdatable();
   const busy = useAtlas((s) => s.library?.busy.includes(id) ?? false);
   const several = useAtlas((s) => s.catalog.length > 1);
   const group = useTitleOf(id);
   const closeConfirm = () => {
-    setConfirming(null);
+    setMoreAsked(null);
   };
-  // Another import has its own menu and questions: none stays open from this one.
-  useEffect(() => {
-    setConfirming(null);
-    setMoreOpen(false);
-  }, [id]);
   // Esc closes the menu, as it does in the Library.
   useEffect(() => {
     if (!more) return;
@@ -309,7 +306,9 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
             grouped={group !== undefined}
             kind={kind}
             wikiStart={kind === 'wiki' && wiki ? wiki.start : null}
-            onConfirm={setConfirming}
+            onConfirm={(what) => {
+              setMoreAsked({ id, what });
+            }}
           />
         ) : null}
       </header>
