@@ -29,7 +29,9 @@ import { isBoxMark, markdownMarks } from './markdownMarks';
  * - Links open in a new tab with `rel="noopener noreferrer"`. A web link
  *   to a tool of the game's site (the manifest's `toolLinks`, see
  *   {@link MarkdownOptions.toolLink}) is shown as a button, `a.tool-link`
- *   marked `data-atlas-tool-link`, and opens as any web link.
+ *   marked `data-atlas-tool-link`. In the desktop app it opens the game's
+ *   offline copy of the site where that holds the page (`MarkdownBody`),
+ *   else as any web link.
  * - A link whose target is a content id, such as `[the old well](demo:loc:0412)`,
  *   is an in-app link (see {@link MarkdownOptions.isAppTarget}): it becomes a
  *   button carrying the id in `data-atlas-target`, which the app acts on, and
