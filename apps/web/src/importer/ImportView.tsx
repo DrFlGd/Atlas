@@ -1,21 +1,33 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { displayTime, parseLogLine, type LogEntry } from '../activityLog';
+import { DeleteImagesConfirm } from '../components/DeleteImagesConfirm';
+import { DeletePackConfirm } from '../components/DeletePackConfirm';
+import { ShowWithAnotherForm } from '../components/GameTitles';
+import { TagsDialog } from '../components/GameListTools';
 import { UiIcon } from '../components/icons';
+import {
+  CloseEditingConfirm,
+  OpenForEditingConfirm,
+  WritePackFileConfirm,
+} from '../components/MadePackConfirm';
+import { RestartWikiConfirm } from '../components/RestartWikiConfirm';
 import { desktop } from '../desktop';
 import { downloadsOffered, sitesOffered } from '../features';
 import { ContentsCard, ImagesCard, MapIconsCard, PhotosCard } from '../library/GamePane';
 import { MapNamesCard } from '../library/MapNamesCard';
+import { MoreMenu, type MoreConfirm } from '../library/MoreMenu';
 import { useUpdatable } from '../library/updatable';
 import { WikiScreen } from '../library/WikiScreen';
 import { openActivityLog } from '../state/activityLog';
 import { notify } from '../state/actions';
 import { KIND_LABEL, loadGameFacts } from '../state/gameFacts';
+import { useTitleOf } from '../state/gameGroups';
 import { pauseJob } from '../state/importJobs';
 import { readWikiPages, stopRun, wikiSourceOf, type WikiSource } from '../state/importing';
 import { failuresByCode } from '../state/importsView';
 import { isActive, type OpenPage } from '../state/jobQueue';
 import {
-  openLibrary,
+  setMoreOpen,
   showGame,
   showImportPane,
   showImportTab,
@@ -145,6 +157,34 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
     void loadGameFacts(id, true);
   }, [id, library]);
 
+  // "More": its menu opens here, under the button; what it asks first shows under the head.
+  const more = useLibrary((s) => s.more);
+  // What a row asked first, for the import it was asked on: another import asks nothing.
+  const [moreAsked, setMoreAsked] = useState<{ id: string; what: MoreConfirm } | null>(null);
+  const confirming = moreAsked?.id === id ? moreAsked.what : null;
+  const updatable = useUpdatable();
+  const busy = useAtlas((s) => s.library?.busy.includes(id) ?? false);
+  const several = useAtlas((s) => s.catalog.length > 1);
+  const group = useTitleOf(id);
+  const closeConfirm = () => {
+    setMoreAsked(null);
+  };
+  // Esc closes the menu, as it does in the Library.
+  useEffect(() => {
+    if (!more) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setMoreOpen(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [more]);
+
   const tab: ImportTab = asked === 'site' && !sites ? 'overview' : asked;
   const pages = row.facts.pages;
   const photos = row.game?.photos ?? null;
@@ -243,16 +283,61 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
             type="button"
             className="button button-large"
             data-testid="import-more"
-            title="Opens this game in the Library with its More menu: check for changes, tags, the pack file, delete"
+            aria-expanded={more}
+            aria-haspopup="menu"
+            title="More for this import: tags, the pack file, its folder, delete"
             onClick={() => {
-              openLibrary({ gameId: id, pane: 'game', more: true });
+              setMoreOpen(!more);
             }}
           >
             <UiIcon name="more" size={16} />
             More
           </button>
         </span>
+        {more ? (
+          <MoreMenu
+            id={id}
+            title={pack.title}
+            listed={pack}
+            updatable={updatable.has(id) && !busy}
+            // Pages (a wiki's) or Maps (a map's contents card) offers checking for changes.
+            checkOnCard={!(kind === 'wiki' && wiki) && Boolean(row.game?.details)}
+            groupable={several}
+            grouped={group !== undefined}
+            kind={kind}
+            wikiStart={kind === 'wiki' && wiki ? wiki.start : null}
+            onConfirm={(what) => {
+              setMoreAsked({ id, what });
+            }}
+          />
+        ) : null}
       </header>
+      {confirming === 'tags' ? (
+        <TagsDialog gameId={id} title={pack.title} onClose={closeConfirm} />
+      ) : confirming ? (
+        <div className="import-confirm" data-testid="import-confirm">
+          {confirming === 'pack' ? (
+            <DeletePackConfirm id={id} title={pack.title} onClose={closeConfirm} />
+          ) : confirming === 'images' ? (
+            <DeleteImagesConfirm id={id} title={pack.title} onClose={closeConfirm} />
+          ) : confirming === 'restart' && wiki ? (
+            <RestartWikiConfirm
+              id={id}
+              title={pack.title}
+              start={wiki.start}
+              onClose={closeConfirm}
+            />
+          ) : confirming === 'title' ? (
+            <ShowWithAnotherForm gameId={id} onClose={closeConfirm} />
+          ) : confirming === 'write' ? (
+            <WritePackFileConfirm id={id} onClose={closeConfirm} />
+          ) : confirming === 'open' ? (
+            <OpenForEditingConfirm id={id} onClose={closeConfirm} />
+          ) : confirming === 'close' ? (
+            <CloseEditingConfirm id={id} onClose={closeConfirm} />
+          ) : null}
+        </div>
+      ) : null}
       <Tabs
         label="This import"
         testId="import-tab"

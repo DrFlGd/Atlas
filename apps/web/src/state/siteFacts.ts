@@ -24,6 +24,8 @@ export interface SiteFacts {
   pauseMs: number;
   /** The site's key, as its importer gives it. */
   key: string | null;
+  /** A rules file that is on names the site; else its importer reads it by its own rules. */
+  fromFile: boolean;
 }
 
 /** An address's host, without `www.`; the address itself when it is none. */
@@ -69,6 +71,7 @@ export function siteFactsOf(url: string): Promise<SiteFacts | null> {
         atOnce: Math.max(1, atOnce),
         pauseMs: sitePauseMs(importer, url),
         key,
+        fromFile: file?.on === true,
       };
     })();
     known.set(host, facts);

@@ -151,6 +151,8 @@ test.describe('in a wide window', () => {
     await expect(page.getByTestId('section-games')).toHaveAttribute('aria-current', 'page');
     await expect(home.getByTestId('game-home-found')).toHaveAttribute('data-total', '5070');
     await expect(home.getByTestId('game-home-map-card')).toHaveCount(3);
+    // Levels counted as the Library counts them: 2 of The Hollow Deep and 3 of Mossgate Keep.
+    await expect(home.getByTestId('game-home-maps-figure')).toHaveText('3 maps, 5 levels');
     await expect(home.getByTestId('game-home-map-card').first()).toHaveAttribute(
       'aria-current',
       'true',

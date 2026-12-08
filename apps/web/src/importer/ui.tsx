@@ -31,6 +31,9 @@ export interface TabItem<T extends string> {
   /** The count names something that went wrong. */
   bad?: boolean;
   icon?: UiIconName;
+  /** It cannot be chosen now; `title` says why. */
+  disabled?: boolean;
+  title?: string;
 }
 
 /** A row of tabs: one is shown at a time; the arrow keys move between them. */
@@ -52,8 +55,9 @@ export function Tabs<T extends string>({
 }) {
   const row = useRef<HTMLDivElement>(null);
   const move = (by: number) => {
-    const at = tabs.findIndex((tab) => tab.id === value);
-    const next = tabs[(at + by + tabs.length) % tabs.length];
+    const open = tabs.filter((tab) => !tab.disabled || tab.id === value);
+    const at = open.findIndex((tab) => tab.id === value);
+    const next = open[(at + by + open.length) % open.length];
     if (!next) return;
     onChange(next.id);
     requestAnimationFrame(() => {
@@ -71,6 +75,8 @@ export function Tabs<T extends string>({
           aria-selected={tab.id === value}
           aria-controls={panelId}
           tabIndex={tab.id === value ? 0 : -1}
+          disabled={tab.disabled && tab.id !== value}
+          title={tab.title}
           data-testid={`${testId}-${tab.id}`}
           onClick={() => {
             onChange(tab.id);

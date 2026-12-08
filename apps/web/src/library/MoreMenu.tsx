@@ -127,7 +127,10 @@ export function MoreMenu({
       id: 'update-pack',
       icon: 'search',
       title: 'Check the site for changes',
-      text: 'Reads the game’s page on its site again, one page, and lists the maps to refresh or add. Nothing changes until you choose.',
+      text:
+        kind === 'wiki'
+          ? 'Reads the wiki’s contents page again, one page, and lists its pages to refresh or add. Nothing changes until you choose.'
+          : 'Reads the game’s page on its site again, one page, and lists the maps to refresh or add. Nothing changes until you choose.',
       run: () => void updateGame(id),
     });
   }

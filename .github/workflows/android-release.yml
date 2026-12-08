@@ -192,6 +192,10 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.41.1
+
+          - A game's home page counts levels as the Library does.
+
           ## New in 0.41.0
 
           - **On this page** follows a guide site's own table of contents, where its rules file names it.

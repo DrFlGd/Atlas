@@ -47,6 +47,12 @@
   color: var(--atlas-text);
 }
 
+.imp-tab:disabled {
+  color: var(--atlas-muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .imp-tab[aria-selected='true'] {
   border-bottom-color: var(--atlas-accent);
   color: var(--atlas-text);
@@ -2010,11 +2016,25 @@
 }
 
 .import-head {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
   gap: 16px;
   padding: 20px 28px 14px;
+}
+
+/* "More" of an import: its menu under the button, over the tabs. */
+.import-head > .library-more-anchor {
+  right: 28px;
+  z-index: 20;
+}
+
+/* What a row of More asks first (deleting, starting again): under the head, before the tabs. */
+.import-confirm {
+  flex: none;
+  max-width: 760px;
+  padding: 0 28px 14px;
 }
 
 .import-cover {
@@ -2222,6 +2242,17 @@
   gap: 16px;
 }
 
+/* The settings take the whole width where the tab is narrow: the other imports go below them. */
+.import-panel-site {
+  container: import-site / inline-size;
+}
+
+@container import-site (max-width: 1099px) {
+  .site-tab {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .site-tab-main {
   min-width: 0;
   padding: 16px 18px;
@@ -2288,6 +2319,17 @@
   overflow: visible;
 }
 
+/* The settings and what the reader makes of the file: one above the other where both do not fit. */
+.rules-editor-inline {
+  container: rules-inline / inline-size;
+}
+
+@container rules-inline (max-width: 899px) {
+  .rules-editor-inline .rules-editor-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .rules-editor-inline .rules-editor-foot {
   position: sticky;
   bottom: -24px;
@@ -2299,6 +2341,7 @@
 /* The settings as rows: a setting's name, its control, and an "i" for what it is for */
 .rules-form-rows {
   --rules-name: 210px;
+  container: rules-form / inline-size;
 }
 
 .rules-form-rows .rules-form-group {
@@ -2322,7 +2365,8 @@
 
 .rules-form-rows .rules-form-setting {
   display: grid;
-  grid-template-columns: var(--rules-name) minmax(0, 1fr) auto;
+  /* The column of the "i" keeps its width in a row without one: the controls end in one line. */
+  grid-template-columns: var(--rules-name) minmax(0, 1fr) minmax(18px, auto);
   gap: 6px 16px;
   align-items: center;
   padding: 12px 0;
@@ -2400,6 +2444,44 @@
 @media (max-width: 1299px) {
   .rules-form-rows {
     --rules-name: 160px;
+  }
+}
+
+/*
+ * Too narrow for a name beside each control: each setting's name above its
+ * control, the "i" beside the name, and a group of choices at full width.
+ */
+@container rules-form (max-width: 559px) {
+  .rules-form-rows .rules-form-setting {
+    grid-template-columns: minmax(0, 1fr) minmax(18px, auto);
+  }
+
+  .rules-form-rows .rules-form-setting > * {
+    grid-column: 1 / -1;
+  }
+
+  .rules-form-rows .rules-form-setting > .rules-form-label {
+    grid-column: 1;
+    padding-top: 0;
+  }
+
+  .rules-form-rows .rules-form-setting > .rules-form-info {
+    grid-column: 2;
+  }
+
+  .rules-form-rows .rules-form-setting > fieldset {
+    grid-column: 1;
+  }
+
+  .rules-form-rows .rules-form-setting > fieldset > legend {
+    float: none;
+    width: auto;
+    margin-bottom: 6px;
+    padding-top: 0;
+  }
+
+  .rules-form-rows .rules-form-setting > fieldset > legend ~ * {
+    margin-left: 0;
   }
 }
 
@@ -2650,7 +2732,7 @@
 }
 
 .answers-table td:nth-child(2) {
-  min-width: 260px;
+  min-width: 220px;
 }
 
 .answers-table .select {
@@ -2678,7 +2760,8 @@
   background: var(--atlas-surface-raised);
 }
 
-@media (max-width: 1250px) {
+/* The table needs about 870 pixels: below a very wide window, what you will see goes under it. */
+@media (max-width: 1799px) {
   .settings-group.answers {
     grid-template-columns: minmax(0, 1fr);
   }
