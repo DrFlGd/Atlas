@@ -185,6 +185,17 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.41.1
+
+          - **Site settings** in the Atlas Importer give each setting room for its choices, also in a narrower window.
+          - **More** on an import opens its menu there, instead of switching to the Library. Delete and the other questions ask inside the import.
+          - The Add screen says why the other ways wait until you press **Done**, and a site's limits say whether they come from its rules file.
+          - **Refusals and errors** shows its whole table without a part hidden to the side.
+          - The Library counts a wiki's pages read as Imports does, and a game's home page counts levels as the Library does.
+          - **Check the site for changes** on a wiki speaks of its pages, not maps.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.41.0
 
           - **Offline site.** For a site whose rules file allows it (in the shipped files, only maxroll's guides), the Atlas Importer keeps what the site's pages load while it reads them, and Atlas can show those pages with the site's own scripts in a closed window that cannot reach the internet. On maxroll this brings back the gear slots, skill trees and item hover cards in guides, the D2Planner and the Database. Press **Offline site** next to **Atlas look / Wiki's look / Original page**. Windows only for now.
