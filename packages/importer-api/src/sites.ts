@@ -188,7 +188,7 @@ export function siteOfflineOf(value: unknown): SiteOffline | null {
   const selectors: string[] = [];
   for (const one of Array.isArray(hide) ? (hide as unknown[]) : []) {
     if (selectors.length >= MAX_OFFLINE_SITE_HIDE || typeof one !== 'string') continue;
-    if (selectorProblem(one) === null && !/[<>@\\]/u.test(one) && !selectors.includes(one)) {
+    if (selectorProblem(one) === null && !/[<@\\]/u.test(one) && !selectors.includes(one)) {
       selectors.push(one);
     }
   }

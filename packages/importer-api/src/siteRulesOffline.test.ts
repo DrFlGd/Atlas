@@ -167,12 +167,12 @@ describe('the offline copy for one address', () => {
           'http://builds.example.org/x',
           'https://builds.example.org/x#a',
         ],
-        hide: ['a{}', '@import x', '#ok'],
+        hide: ['a{}', '@import x', '</style>', '#ok > p'],
       }),
     ).toEqual({
       hosts: ['builds.example.org'],
       tools: ['https://builds.example.org/x'],
-      hide: ['#ok'],
+      hide: ['#ok > p'],
     });
     const importer = {
       id: 'example',
