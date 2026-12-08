@@ -878,6 +878,15 @@ const pagesSchema = z.strictObject({
     .optional(),
 });
 
+/**
+ * Where the list of a part's pages comes from. For a part read from link
+ * to link (`links`), two fields find pages the text does not link to:
+ * `also`, parts of the whole page whose links are followed too, looked for
+ * before anything is removed (a list of related pages at the end of the
+ * text, a rail beside it); and `scripts`, the addresses of the part's
+ * pages that the page's own scripts hold, followed too (the data a script
+ * fills a drop-down menu from, which the page shows as no link).
+ */
 const contentsSchema = z.strictObject({
   from: z.enum(['sitemap', 'menu', 'links']),
   address: address.optional(),
@@ -885,6 +894,8 @@ const contentsSchema = z.strictObject({
   groups: selector.optional(),
   sections: selector.optional(),
   follow: z.boolean().optional(),
+  also: selector.optional(),
+  scripts: z.boolean().optional(),
 });
 
 /** Entries `article.toolLinks` holds at most. */
@@ -3201,6 +3212,12 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     }
     if (contents.from !== 'menu' && contents.links !== undefined) {
       add([...at, 'contents', 'links'], 'is only for "from": "menu"');
+    }
+    if (contents.from !== 'links' && contents.also !== undefined) {
+      add([...at, 'contents', 'also'], 'is only for "from": "links"');
+    }
+    if (contents.from !== 'links' && contents.scripts !== undefined) {
+      add([...at, 'contents', 'scripts'], 'is only for "from": "links"');
     }
     if (part.type === 'guide') {
       if (part.order.from === 'next' && part.order.next === undefined) {
