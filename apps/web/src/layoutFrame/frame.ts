@@ -83,7 +83,11 @@ export interface LayoutFrame {
 const PLACE = 'data-atlas-at';
 const NOTE_NAMES: readonly string[] = Object.values(LAYOUT_NOTE_ATTRIBUTES);
 /** The notes of a page's look, which a page laid out for its look only gets alone. */
-const LOOK_NAMES: readonly string[] = [LAYOUT_NOTE_ATTRIBUTES.style, LAYOUT_NOTE_ATTRIBUTES.styles];
+const LOOK_NAMES: readonly string[] = [
+  LAYOUT_NOTE_ATTRIBUTES.style,
+  LAYOUT_NOTE_ATTRIBUTES.styles,
+  LAYOUT_NOTE_ATTRIBUTES.colour,
+];
 
 /**
  * The notes of a page's look as the frame gives them back: each picture's
@@ -175,7 +179,7 @@ function scrubRules(rules: CSSRuleList, remove: (at: number) => void): void {
 }
 
 /** The address the page's links are read against: its `<base>`, else its own. */
-function baseOf(page: Document, url: string): string {
+export function baseOf(page: Document, url: string): string {
   const href = page.querySelector('base[href]')?.getAttribute('href');
   if (!href) return url;
   try {
@@ -186,7 +190,7 @@ function baseOf(page: Document, url: string): string {
 }
 
 /** The sheets a page names, in its order: those it links to, by address, and its blocks. */
-function pageSheetsOf(page: Document, url: string): PageSheet[] {
+export function pageSheetsOf(page: Document, url: string): PageSheet[] {
   const base = baseOf(page, url);
   const sheets: PageSheet[] = [];
   for (const el of Array.from(page.querySelectorAll('link, style'))) {

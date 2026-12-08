@@ -1841,6 +1841,12 @@ export interface DesktopBridge {
       file: string,
       most: number,
     ): Promise<ShellFetchedLookFile>;
+    /**
+     * Keeps one text of a wiki's original pages (see `originalPages.ts` in
+     * the schema package) as `file` (`look/<name>.json` or `.css`) in the
+     * game `packId`, as the app made it harmless: its bytes.
+     */
+    keepLookText(packId: string, file: string, text: string): Promise<number>;
     /** Cuts a picture `fetchPicture` kept into map images, as "New map from a picture" does. */
     cutPicture(picture: string): Promise<ShellPictureCut>;
     /** Throws away kept pictures and cuts that no saved import names. */
@@ -2448,6 +2454,7 @@ function noDownloads(): DesktopBridge['tiles'] {
     fetchPage: missing,
     fetchPicture: missing,
     fetchLookFile: missing,
+    keepLookText: missing,
     cutPicture: missing,
     discardPictures: missing,
     fetchModel: missing,
@@ -2547,6 +2554,8 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           fetchPicture: (url) => call('import_fetch_picture', { url }),
           fetchLookFile: (packId, url, file, most) =>
             call('import_fetch_look_file', { packId, url, file, most }),
+          keepLookText: (packId, file, text) =>
+            call('import_keep_look_text', { packId, file, text }),
           cutPicture: (picture) => call('import_cut_picture', { picture }),
           discardPictures: (pictures) => call('import_discard_pictures', { pictures }),
           fetchModel: (url, build, field) => call('import_fetch_model', { url, build, field }),

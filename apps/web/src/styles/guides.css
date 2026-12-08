@@ -2075,3 +2075,19 @@ img[data-opens-large]:focus-visible {
 .guide-look .guides-page-body table {
   width: fit-content;
 }
+
+/* A box of facts keeps its table as wide as the box, the wiki's frame of it around the whole box. */
+.guide-look .guides-page-body .guide-box table {
+  width: 100%;
+}
+
+/* The original page (see `OriginalPage.tsx`): as wide as the page, as tall as what it shows. On white,
+   as a page of the web is, where its own sheets paint no background. */
+.original-frame {
+  display: block;
+  width: 100%;
+  min-height: 12rem;
+  border: 0;
+  background: #fff;
+  color-scheme: light;
+}

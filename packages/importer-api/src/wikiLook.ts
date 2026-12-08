@@ -476,21 +476,29 @@ export class WikiLookBuilder {
       if (known) known.count++;
       else votes.set(key, { style, count: 1 });
     };
-    vote(
-      'page',
-      lookStyleOf(
-        {
-          ...pageRaw,
-          bg: behind ?? pageRaw.bg,
-          m: undefined,
-          p: undefined,
-          bw: undefined,
-          r: undefined,
-          sh: undefined,
-        },
-        this.pictures,
-      ),
+    const pageStyle = lookStyleOf(
+      {
+        ...pageRaw,
+        bg: behind ?? pageRaw.bg,
+        m: undefined,
+        p: undefined,
+        bw: undefined,
+        r: undefined,
+        sh: undefined,
+      },
+      this.pictures,
     );
+    // A see-through page: over the colour behind it. Its picture is drawn under it when the
+    // picture is the page's behind (a panel over a textured page), else the colour is made opaque.
+    const under = lookColour(note.page.ubg);
+    if (pageStyle.background?.length === 9 && under) {
+      if (pageStyle.picture && note.page.pu === '1' && !page?.bi) pageStyle.backdrop = under;
+      else {
+        const opaque = lookColour(behind ?? pageRaw.bg, { behind: note.page.ubg });
+        if (opaque) pageStyle.background = opaque;
+      }
+    }
+    vote('page', pageStyle);
     for (const part of LOOK_PARTS) {
       if (part === 'page') continue;
       const given = raw(use.parts[part]);

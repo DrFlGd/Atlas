@@ -492,9 +492,13 @@ const lookFonts = z
 /**
  * The `look` section of a wiki or guide part, and of a reader's defaults:
  * whether an importer keeps the site's own look for the person's own use
- * (see `wikiLook.ts` in `@atlas/schema`). Off unless `keep` is true. With
- * it: `shown`, whether the pages are shown in the site's look (`wiki`, the
- * default) or the app's (`atlas`) until the person chooses; `content`, the
+ * (see `wikiLook.ts` and `originalPages.ts` in `@atlas/schema`): the look
+ * the app's pages are shown in, and the original pages with the site's own
+ * style sheets, shown in a closed frame where nothing of the site runs. On
+ * unless `keep` is false. With it: `shown`, whether the pages are shown as
+ * the original page (`original`, the default where the pack keeps one), in
+ * the site's look (`wiki`) or in the app's (`atlas`) until the person
+ * chooses; `content`, the
  * element of a page whose look is the page's own (its background, words
  * and font), when it is not the article itself; `leaveOut`, parts of a
  * page whose look is not read (advertising, the site's own bars), besides
@@ -526,12 +530,12 @@ export type SiteLook = z.infer<typeof lookSchema>;
 
 /** The problems of a look section that its fields' forms alone do not show. */
 function lookProblems(look: SiteLook | undefined, at: Path): SiteRulesProblem[] {
-  if (!look || look.keep === true) return [];
+  if (look?.keep !== false) return [];
   return (['shown', 'content', 'leaveOut', 'colours', 'fonts'] as const)
     .filter((key) => look[key] !== undefined)
     .map((key) => ({
       field: fieldPath([...at, key]),
-      message: 'is used only with "keep": true, which keeps the site\'s own look',
+      message: 'is not used with "keep": false, which keeps nothing of the site\'s own look',
     }));
 }
 

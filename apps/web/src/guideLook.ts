@@ -146,7 +146,9 @@ export interface LookTokens {
  */
 export function lookTokens(look: WikiLook, context: LookContext): LookTokens {
   const page = look.parts.page ?? {};
-  const background = blend(page.background ?? '#ffffff', '#ffffff');
+  // A see-through page is seen over the colour behind it, where the look says which.
+  const backdrop = page.backdrop ? blend(page.backdrop, '#ffffff') : '#ffffff';
+  const background = blend(page.background ?? '#ffffff', backdrop);
   const dark = isDarkColour(background);
   const text = readableOn(
     blend(page.colour ?? (dark ? '#e8e8e8' : '#202122'), background),
@@ -185,15 +187,31 @@ export function lookTokens(look: WikiLook, context: LookContext): LookTokens {
   }
   const picture = page.picture ? context.picture(page.picture) : null;
   if (picture) {
-    properties['background-image'] = cssUrl(picture);
-    properties['background-repeat'] = page.pictureRepeat ?? 'repeat';
-    if (page.picturePosition) properties['background-position'] = page.picturePosition.join(' ');
-    if (page.pictureSize) {
-      properties['background-size'] =
-        typeof page.pictureSize === 'string' ? page.pictureSize : page.pictureSize.join(' ');
+    const repeat = page.pictureRepeat ?? 'repeat';
+    const position = page.picturePosition?.join(' ') ?? '0% 0%';
+    const size = !page.pictureSize
+      ? 'auto'
+      : typeof page.pictureSize === 'string'
+        ? page.pictureSize
+        : page.pictureSize.join(' ');
+    if (page.backdrop && page.background) {
+      // The wiki's panel over its page: the panel's see-through colour drawn over the page's
+      // picture, on the page's colour, as the wiki shows it.
+      const panel = page.background;
+      properties['background-color'] = backdrop;
+      properties['background-image'] = `linear-gradient(${panel}, ${panel}), ${cssUrl(picture)}`;
+      properties['background-repeat'] = `repeat, ${repeat}`;
+      properties['background-position'] = `0% 0%, ${position}`;
+      properties['background-size'] = `auto, ${size}`;
+      properties['background-attachment'] = 'local, local';
+    } else {
+      properties['background-image'] = cssUrl(picture);
+      properties['background-repeat'] = repeat;
+      if (page.picturePosition) properties['background-position'] = position;
+      if (page.pictureSize) properties['background-size'] = size;
+      // The picture stays where it is as the page scrolls over it, as a site's page background does.
+      properties['background-attachment'] = 'local';
     }
-    // The picture stays where it is as the page scrolls over it, as a site's page background does.
-    properties['background-attachment'] = 'local';
   }
   return { properties, background, text, link, dark };
 }
@@ -213,6 +231,7 @@ export function lookProperties(
   style: LookStyle,
   context: LookContext,
   reach: Reach = 'all',
+  complete = false,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   if (style.colour) out.color = style.colour;
@@ -271,6 +290,18 @@ export function lookProperties(
   if (style.listPicture) {
     const bullet = context.picture(style.listPicture);
     if (bullet) out['list-style-image'] = cssUrl(bullet);
+  }
+  if (complete) {
+    // A block's look is all of it: what it does not have, the wiki's block did not have either,
+    // so nothing of the app's own frame, nor of another block's look, shows through.
+    if (!style.background) out['background-color'] = 'transparent';
+    out['background-image'] ??= 'none';
+    if (!style.padding) out.padding = '0px';
+    if (!style.borderWidth) {
+      for (const side of sides) out[`border-${side}-style`] = 'none';
+    }
+    if (!style.radius) out['border-radius'] = '0px';
+    if (!style.shadow) out['box-shadow'] = 'none';
   }
   return out;
 }
@@ -344,9 +375,14 @@ export function applyLook(
   if (!shown) return;
   const { look, context, names, tokens } = shown;
   const wanted = new Map<HTMLElement, Record<string, string>>();
-  const add = (element: HTMLElement, style: LookStyle | undefined, reach: Reach = 'all') => {
+  const add = (
+    element: HTMLElement,
+    style: LookStyle | undefined,
+    reach: Reach = 'all',
+    complete = false,
+  ) => {
     if (!style) return;
-    const properties = lookProperties(style, context, reach);
+    const properties = lookProperties(style, context, reach, complete);
     if (Object.keys(properties).length === 0) return;
     wanted.set(element, { ...wanted.get(element), ...properties });
   };
@@ -372,41 +408,68 @@ export function applyLook(
   for (const code of all('code')) if (!code.closest('pre')) add(code, parts.code, 'words');
   for (const link of all('a')) add(link, parts.link, 'words');
 
-  // The forms and tables, as the wiki's commonest of each; then by name, page by page.
+  // The forms and tables: each in the look the page names for it, else the wiki's commonest of
+  // its form. A block's look is the whole of it, so one block's frame never shows on another.
   const forms = all(FORM_SELECTOR);
   const tables = all<HTMLTableElement>('table');
   const block = (element: HTMLElement, form: LookBlockForm, given: LookBlock | undefined) => {
     if (!given) return;
-    add(element, given.box);
+    add(element, given.box, 'all', true);
     if (form === 'card') {
       const cardTitle = element.querySelector<HTMLElement>(':scope > .guide-card-title');
-      if (cardTitle) add(cardTitle, given.title);
+      if (cardTitle && given.title) {
+        add(cardTitle, given.title, 'all', true);
+        // The wiki's title stands inside its box, not across the app's edge to edge.
+        wanted.set(cardTitle, {
+          ...wanted.get(cardTitle),
+          'margin-left': '0px',
+          'margin-right': '0px',
+        });
+      }
     }
     if (form === 'table') {
+      if (given.box?.radius) {
+        // Rounded corners show only on a table whose cells stand apart.
+        wanted.set(element, {
+          ...wanted.get(element),
+          'border-collapse': 'separate',
+          'border-spacing': '0px',
+        });
+      }
       for (const cell of element.querySelectorAll<HTMLElement>('th, td')) {
         if (cell.closest('table') !== element) continue;
-        add(cell, cell.tagName === 'TH' ? given.head : given.cell);
+        add(cell, cell.tagName === 'TH' ? given.head : given.cell, 'all', true);
+      }
+      // A box of facts framed by the wiki's own table: the app's frame around it goes.
+      const box = element.parentElement?.closest<HTMLElement>('.guide-box');
+      if (box && box.contains(element) && (given.box?.borderWidth || given.box?.background)) {
+        wanted.set(box, {
+          ...wanted.get(box),
+          'border-top-style': 'none',
+          'border-right-style': 'none',
+          'border-bottom-style': 'none',
+          'border-left-style': 'none',
+          'background-color': 'transparent',
+          'border-radius': '0px',
+          'box-shadow': 'none',
+          overflow: 'visible',
+        });
       }
     }
   };
-  for (const element of forms) {
-    const form = formOf(element);
-    if (form) block(element, form, look.forms?.[form]);
-  }
-  for (const table of tables) block(table, 'table', look.forms?.table);
   // A page's named blocks, only where the page has as many forms and tables as the wiki's had.
-  if (names?.forms?.length === forms.length) {
-    names.forms.forEach((name, at) => {
-      const element = forms[at]!;
-      const form = formOf(element);
-      if (name && form) block(element, form, look.blocks?.[name]);
-    });
-  }
-  if (names?.tables?.length === tables.length) {
-    names.tables.forEach((name, at) => {
-      if (name) block(tables[at]!, 'table', look.blocks?.[name]);
-    });
-  }
+  const formNames = names?.forms?.length === forms.length ? names.forms : null;
+  const tableNames = names?.tables?.length === tables.length ? names.tables : null;
+  forms.forEach((element, at) => {
+    const form = formOf(element);
+    if (!form) return;
+    const name = formNames?.[at];
+    block(element, form, (name ? look.blocks?.[name] : undefined) ?? look.forms?.[form]);
+  });
+  tables.forEach((table, at) => {
+    const name = tableNames?.[at];
+    block(table, 'table', (name ? look.blocks?.[name] : undefined) ?? look.forms?.table);
+  });
 
   readable(root, wanted, tokens, all('a'));
 
@@ -421,6 +484,10 @@ export function applyLook(
   }
   appliedTo.set(root, applied);
 }
+
+/** A colour a look set (`#…`); null for none, or one that is not a colour (`transparent`). */
+const colourIn = (value: string | undefined): string | null =>
+  value?.startsWith('#') ? value : null;
 
 /**
  * Makes every colour of words in `wanted` readable on the background it
@@ -440,7 +507,7 @@ function readable(
     const known = behind.get(element);
     if (known) return known;
     const parent = element === root ? null : element.parentElement;
-    const own = wanted.get(element as HTMLElement)?.['background-color'];
+    const own = colourIn(wanted.get(element as HTMLElement)?.['background-color']);
     const seen = own ? blend(own, backgroundOf(parent)) : backgroundOf(parent);
     behind.set(element, seen);
     return seen;
@@ -466,7 +533,7 @@ function readable(
     if (properties.color) {
       properties.color = readableOn(blend(properties.color, background), background);
       words.set(element, properties.color);
-    } else if (properties['background-color']) {
+    } else if (colourIn(properties['background-color'])) {
       const inherited = colourOf(element === root ? null : element.parentElement);
       if (contrast(inherited, background) < TEXT_CONTRAST) {
         properties.color = readableOn(inherited, background);

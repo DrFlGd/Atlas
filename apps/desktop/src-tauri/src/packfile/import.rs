@@ -639,18 +639,30 @@ impl Rules {
             HashSet::new()
         };
         // The files of the wiki's own look, likewise.
-        let looks =
-            if header.version >= VERSION_WITH_LOOK && entries.has(crate::wikilook::LOOK_FILE) {
-                let text = text_of(entries, crate::wikilook::LOOK_FILE)?;
-                crate::wikilook::named_look_files(&text).ok_or_else(|| {
+        let looks = if header.version >= VERSION_WITH_LOOK
+            && entries.has(crate::wikilook::LOOK_FILE)
+        {
+            let text = text_of(entries, crate::wikilook::LOOK_FILE)?;
+            let mut named = crate::wikilook::named_look_files(&text).ok_or_else(|| {
+                refuse(format!(
+                    "The {} in this pack file is not a wiki's look.",
+                    crate::wikilook::LOOK_FILE
+                ))
+            })?;
+            // The original pages kept with the look, as its list names them.
+            if entries.has(crate::wikilook::ORIGINALS_FILE) {
+                let list = text_of(entries, crate::wikilook::ORIGINALS_FILE)?;
+                named.extend(crate::wikilook::named_original_files(&list).ok_or_else(|| {
                     refuse(format!(
-                        "The {} in this pack file is not a wiki's look.",
-                        crate::wikilook::LOOK_FILE
+                        "The {} in this pack file is not a list of original pages.",
+                        crate::wikilook::ORIGINALS_FILE
                     ))
-                })?
-            } else {
-                HashSet::new()
-            };
+                })?);
+            }
+            named
+        } else {
+            HashSet::new()
+        };
         // The small pictures of the maps the header lists, the only ones it
         // may hold, and only from the version that has them.
         let previews: HashSet<String> = if header.version >= VERSION_WITH_PREVIEWS {
@@ -844,7 +856,7 @@ pub(crate) fn check_entry(
             }
         }
         Kind::Look => {
-            if size > crate::wikilook::MAX_LOOK_FILE_BYTES {
+            if size > crate::wikilook::max_bytes_of(name) {
                 return Err(too_large());
             }
             tally.bytes = tally.bytes.saturating_add(size);
@@ -1007,7 +1019,7 @@ fn check_entries<R: Read + io::Seek>(
             | Kind::Video => {}
             Kind::Look => {
                 // A picture of a look is a PNG and a font starts as its type does; nothing else is taken.
-                let data = read_entry(archive, index, &name, crate::wikilook::MAX_LOOK_FILE_BYTES)?;
+                let data = read_entry(archive, index, &name, crate::wikilook::max_bytes_of(&name))?;
                 if !crate::wikilook::is_look_bytes(&name, &data) {
                     return Err(refuse(format!(
                         "{shown} in this pack file is not the file of a wiki's look it says it is."

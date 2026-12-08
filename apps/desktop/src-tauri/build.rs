@@ -171,6 +171,7 @@ const DOWNLOAD_COMMANDS: &[&str] = &[
     "import_keep_model",
     "library_style_texts",
     "import_fetch_look_file",
+    "import_keep_look_text",
     "download_settings_get",
     "download_settings_set",
     "view_pages",

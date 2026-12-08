@@ -130,6 +130,13 @@ export const PERMISSION_SET: SettingSet = {
   hint: 'Fill this in only when the site has told you that this app may read these addresses by itself. Name who said so and when.',
 };
 
+/** How the pages of a site that keeps its own look are shown at first (`look.shown`), in words. */
+const LOOK_CHOICE_WORDS: readonly ChoiceOption[] = [
+  { value: 'original', label: 'Original page: the page as read, with the site’s own style sheets' },
+  { value: 'wiki', label: 'Wiki’s look: the app’s page in the site’s fonts and colours' },
+  { value: 'atlas', label: 'Atlas look: the app’s own fonts and colours' },
+];
+
 /** A group of settings: the site, a part, a reader's defaults, or the file itself. */
 export interface FormGroup {
   /** `site`, `part`, `defaults` or `file`. */
@@ -597,16 +604,39 @@ function readingSettings(
         },
       });
     }
-    settings.push({
-      ...at('layout', 'headings', 'lines'),
-      label: 'Lines standing alone, all bold and larger than the text',
-      control: {
-        type: 'yesNo',
-        yes: 'Made headings',
-        no: 'Left as they are',
-        unset: 'Not set: made headings',
+    settings.push(
+      {
+        ...at('layout', 'headings', 'lines'),
+        label: 'Lines standing alone, all bold and larger than the text',
+        control: {
+          type: 'yesNo',
+          yes: 'Made headings',
+          no: 'Left as they are',
+          unset: 'Not set: made headings',
+        },
       },
-    });
+      {
+        ...at('look', 'keep'),
+        label: 'The site’s own look',
+        hint: 'The site’s fonts, colours and style sheets, and the pages as they were read, kept for your own use. A pack file leaves them out unless you include the wiki’s own look. Nothing of the site runs.',
+        control: {
+          type: 'yesNo',
+          yes: 'Kept',
+          no: 'Not kept',
+          unset: 'Not set: kept',
+        },
+      },
+      {
+        ...at('look', 'shown'),
+        label: 'How the pages are shown at first',
+        hint: 'Your own choice in Guides wins.',
+        control: {
+          type: 'choice',
+          options: LOOK_CHOICE_WORDS,
+          unset: 'Not set: the original page',
+        },
+      },
+    );
   }
   settings.push({
     ...at('pictures', 'hosts'),

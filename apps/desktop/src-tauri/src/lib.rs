@@ -289,6 +289,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         gamefolders::commands::import_keep_model,
         commands::library_style_texts,
         commands::import_fetch_look_file,
+        commands::import_keep_look_text,
         commands::download_settings_get,
         commands::download_settings_set,
         pageview::view_pages,
