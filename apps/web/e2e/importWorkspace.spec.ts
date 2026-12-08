@@ -324,6 +324,40 @@ test('while steps of adding are shown, the other ways say to press Done first; a
   expect(realErrors(errors)).toEqual([]);
 });
 
+test('a wiki’s pages read are counted alike in the Library and in Imports', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await setUp(page, true, { wiki: EXAMPLE_WIKI });
+  // Welcome and the pages it links to: two of them are in no contents.
+  await openAdd(page);
+  await page.getByTestId('add-map-url').fill(`${WIKI}/Contents`);
+  await page.getByTestId('add-map-url').press('Enter');
+  const flow = page.getByTestId('library-flow');
+  await expect(flow).toHaveAttribute('data-phase', 'choose', { timeout: 30_000 });
+  await page
+    .getByTestId('add-map-choose-page')
+    .filter({ hasText: 'Welcome' })
+    .getByRole('checkbox')
+    .check();
+  await flow.getByTestId('follow-links-linked').click();
+  await page.getByTestId('add-map-choose-confirm').click();
+  await expect(flow).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });
+  await flow.getByTestId('library-flow-close').click();
+
+  await showImportPane(page, 'imports');
+  const line = page
+    .locator('[data-testid="import-row"][data-pack="example-wiki"]')
+    .getByTestId('import-row-state');
+  await expect(line).toContainText('5 of 8 pages read');
+  await page.getByTestId('workspace-library').click();
+  await expect(
+    page
+      .locator('[data-testid="library-game"][data-pack="example-wiki"]')
+      .getByTestId('library-status'),
+  ).toHaveText('5 of 8 pages read');
+  expect(realErrors(errors)).toEqual([]);
+});
+
 test('Refusals and errors shows its whole table, without a hidden part to scroll to', async ({
   page,
 }) => {

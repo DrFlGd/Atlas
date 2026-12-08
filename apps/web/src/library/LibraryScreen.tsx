@@ -31,7 +31,9 @@ import { useAtlas } from '../state/store';
 import { SourcesLine } from '../components/GameTitles';
 import type { TagGroup, TaggedRow } from '../state/gameTags';
 import { sourceToOpenNow, useTitleRows } from '../state/gameGroups';
-import { listedPages, loadWikiNotes, useWikiNotes } from '../state/wikiNotes';
+import type { ListedPack, PackDetails } from '../desktop';
+import { wikiPageCounts } from '../state/importsView';
+import { listedPages, loadWikiNotes, useWikiNotes, type WikiNotes } from '../state/wikiNotes';
 import { NewGameButton } from '../touch/OwnGames';
 import { MagazinesButton } from '../guidebook/Magazines';
 import { useHasMagazines } from '../state/magazines';
@@ -319,15 +321,7 @@ function GameList({ openId }: { openId: string | null }) {
       },
       downloads: __ATLAS_DOWNLOADS__ && downloads,
       wikiPages:
-        kind === 'wiki' && own?.details
-          ? {
-              read: own.details.contents.guides,
-              listed: listedPages(
-                listed?.imported ? wikiNotes[listed.imported.importerId] : undefined,
-                listed?.pages ?? [],
-              ),
-            }
-          : null,
+        kind === 'wiki' && own?.details ? wikiPagesOf(listed, own.details, wikiNotes) : null,
     });
     return (
       <li key={entry.id}>
@@ -405,6 +399,24 @@ function GameList({ openId }: { openId: string | null }) {
       </div>
     </section>
   );
+}
+
+/**
+ * A wiki's "5 of 8 pages read", counted as Imports counts it: the pages its
+ * contents list (less those left out) and those found by links, read or not.
+ * Without its contents on this computer, only the pages read.
+ */
+function wikiPagesOf(
+  listed: ListedPack | undefined,
+  details: PackDetails,
+  notesBy: Record<string, WikiNotes>,
+): { read: number; listed: number | null } {
+  const read = details.contents.guides;
+  const notes = listed?.imported ? notesBy[listed.imported.importerId] : undefined;
+  const pages = listed?.pages ?? [];
+  if (listedPages(notes, pages) === null) return { read, listed: null };
+  const counts = wikiPageCounts({ pages }, notes, read);
+  return counts ? { read: counts.read, listed: counts.total } : { read, listed: null };
 }
 
 const NO_ROWS: TaggedRow[] = [];
