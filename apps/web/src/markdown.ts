@@ -26,7 +26,10 @@ import { isBoxMark, markdownMarks } from './markdownMarks';
  *   a player when its file is here, else a tile that opens it on the web. A
  *   link to a video names its moment in its title (`"@12:34"`, `"#the-boss"`,
  *   see `videos.ts` in `@atlas/core`), carried in `data-atlas-moment`.
- * - Links open in a new tab with `rel="noopener noreferrer"`.
+ * - Links open in a new tab with `rel="noopener noreferrer"`. A web link
+ *   to a tool of the game's site (the manifest's `toolLinks`, see
+ *   {@link MarkdownOptions.toolLink}) is shown as a button, `a.tool-link`
+ *   marked `data-atlas-tool-link`, and opens as any web link.
  * - A link whose target is a content id, such as `[the old well](demo:loc:0412)`,
  *   is an in-app link (see {@link MarkdownOptions.isAppTarget}): it becomes a
  *   button carrying the id in `data-atlas-target`, which the app acts on, and
@@ -153,11 +156,21 @@ export interface MarkdownOptions {
    */
   mapLink?: (href: string) => { locationId: string; gameId?: string } | null;
   /**
+   * Whether a web link of the text leads to a tool of the game's site (the
+   * manifest's `toolLinks`, see `toolLinks.ts` in `@atlas/core`): such a
+   * link stays the web link, shown as a button (`tool-link`) and marked
+   * {@link TOOL_LINK_ATTRIBUTE}, so the app can tell it from other links.
+   */
+  toolLink?: (href: string) => boolean;
+  /**
    * On a page: what makes an entry of it one on the map, with a map mark
    * after it (see `markdownEntries.ts`). Without it, no entry is marked.
    */
   mapEntries?: MapEntryOptions;
 }
+
+/** The attribute a web link to a tool of the game's site carries (see {@link MarkdownOptions.toolLink}). */
+export const TOOL_LINK_ATTRIBUTE = 'data-atlas-tool-link';
 
 interface AppLinkMeta {
   appLink?: 'ok' | 'missing';
@@ -167,6 +180,7 @@ markdown.core.ruler.push('atlas_app_links', (state) => {
   const isAppTarget = (state.env as MarkdownOptions | undefined)?.isAppTarget;
   const unreadPage = (state.env as MarkdownOptions | undefined)?.unreadPage;
   const mapLink = (state.env as MarkdownOptions | undefined)?.mapLink;
+  const toolLink = (state.env as MarkdownOptions | undefined)?.toolLink;
   for (const block of state.tokens) {
     if (block.type !== 'inline' || !block.children) continue;
     // Links do not nest, so each link_open is closed by the next link_close.
@@ -190,6 +204,11 @@ markdown.core.ruler.push('atlas_app_links', (state) => {
           if (found.gameId) token.attrs.push(['data-atlas-game', found.gameId]);
           if (title !== null && title !== '') token.attrSet('title', String(title));
           continue;
+        }
+        // A web link to a tool of the site: the web link, as a button.
+        if (!target && toolLink?.(href)) {
+          token.attrJoin('class', 'tool-link');
+          token.attrSet(TOOL_LINK_ATTRIBUTE, '');
         }
         open = target ? token : null;
         if (!open) continue;

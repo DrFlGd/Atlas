@@ -747,7 +747,7 @@ const contentsSchema = z.strictObject({
 });
 
 /** Entries `article.toolLinks` holds at most. */
-export const MAX_TOOL_LINKS = 10;
+export const MAX_TOOL_LINK_RULES = 10;
 
 /**
  * One entry of `article.toolLinks`: links of the pages to one of the
@@ -788,7 +788,7 @@ const articleSchema = z.strictObject({
   joinPre: z.boolean().optional(),
   contents: selector.optional(),
   videos: selector.optional(),
-  toolLinks: z.array(toolLinkSchema).min(1).max(MAX_TOOL_LINKS).optional(),
+  toolLinks: z.array(toolLinkSchema).min(1).max(MAX_TOOL_LINK_RULES).optional(),
 });
 
 /** How the name of the game is read from a page, for a part whose `start` holds `{game}`. */

@@ -39,6 +39,7 @@ export * from './guides/allPages';
 export * from './guides/homeMenu';
 export * from './guides/sections';
 export * from './guides/mapLinks';
+export * from './guides/toolLinks';
 export * from './guides/nameMatch';
 export * from './guides/locationNames';
 export * from './guides/videos';

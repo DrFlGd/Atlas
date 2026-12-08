@@ -340,6 +340,14 @@ export interface ImportContext {
    */
   keepsMapLinks?: boolean;
   /**
+   * Optional: true when the app keeps the manifest's `toolLinks`, which web
+   * links of the pages lead to a tool of the game's site (a planner, a
+   * database), as the site's rules file gives them (`article.toolLinks`).
+   * An app that does not say so refuses a pack that has it, so an importer
+   * writes it only when this is true.
+   */
+  keepsToolLinks?: boolean;
+  /**
    * Optional: true when the app keeps a guide's `filedUnder`, the guides
    * the site itself files the page under (a wiki's categories, the title
    * of a navigation box). An app that does not say so refuses a pack that

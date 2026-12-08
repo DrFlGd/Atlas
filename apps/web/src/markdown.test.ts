@@ -577,6 +577,27 @@ describe('guideSearchText', () => {
   });
 });
 
+describe('links to a tool of the game’s site', () => {
+  const toolLink = (href: string) => href.startsWith('https://guides.example.org/lq/lqplanner/');
+
+  it('are the web links they were, shown as buttons and marked', () => {
+    const html = renderGuideMarkdown(
+      '- Archer\n- [Open in planner](https://guides.example.org/lq/lqplanner/ab12#x9)\n\n[a guide](https://guides.example.org/lq/guides/x)',
+      { toolLink },
+    );
+    expect(html).toContain(
+      '<a href="https://guides.example.org/lq/lqplanner/ab12#x9" class="tool-link" data-atlas-tool-link="" target="_blank" rel="noopener noreferrer">Open in planner</a>',
+    );
+    expect(html).toContain(
+      '<a href="https://guides.example.org/lq/guides/x" target="_blank" rel="noopener noreferrer">a guide</a>',
+    );
+    // Without the option, no link is one.
+    expect(renderGuideMarkdown('[x](https://guides.example.org/lq/lqplanner/ab12)')).not.toContain(
+      'tool-link',
+    );
+  });
+});
+
 describe('sections', () => {
   const known = new Set(['demo:guide:walk', 'demo:loc:0412']);
   const options = { isAppTarget: (id: string) => known.has(id) };

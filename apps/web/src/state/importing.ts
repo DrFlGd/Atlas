@@ -3025,6 +3025,8 @@ export function importContext(
     keepsWikiLook: true,
     // And which links of the pages name a location of a map.
     keepsMapLinks: true,
+    // And which links of the pages lead to a tool of the site, shown as buttons.
+    keepsToolLinks: true,
     // And the guides the site itself files a page under.
     keepsFiledUnder: true,
     // And sections whose pages stand in their place, beside the other sections.
