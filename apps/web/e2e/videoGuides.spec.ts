@@ -614,10 +614,9 @@ test.describe('the captions of a video guide', () => {
     await expect(shownPage(page).locator('h1')).toHaveText('Crossing the Thornwood');
     const cc = shownPage(page).getByTestId('video-captions');
     await expect(cc).toHaveAttribute('data-on', 'false');
-    expect((await videoState(page)).tracks).toEqual([
-      'English: disabled',
-      'German (automatic): disabled',
-    ]);
+    await expect
+      .poll(async () => (await videoState(page)).tracks)
+      .toEqual(['English: disabled', 'German (automatic): disabled']);
 
     // Two languages: a menu, off at first.
     await cc.click();
@@ -635,10 +634,9 @@ test.describe('the captions of a video guide', () => {
     await expect(menu).toHaveCount(0);
     await expect(cc).toHaveAttribute('data-on', 'true');
     await expect(cc).toHaveAccessibleName('Captions: English');
-    expect((await videoState(page)).tracks).toEqual([
-      'English: showing',
-      'German (automatic): disabled',
-    ]);
+    await expect
+      .poll(async () => (await videoState(page)).tracks)
+      .toEqual(['English: showing', 'German (automatic): disabled']);
 
     // Shown at the moment they are said, with the menu open.
     await shownPage(page).getByTestId('video-chapter').nth(1).click();
@@ -649,10 +647,9 @@ test.describe('the captions of a video guide', () => {
     await expect(menu).toBeVisible();
     await shoot(page, '6-captions-menu');
     await menu.getByRole('menuitemradio', { name: 'German (automatic)' }).click();
-    expect((await videoState(page)).tracks).toEqual([
-      'English: disabled',
-      'German (automatic): showing',
-    ]);
+    await expect
+      .poll(async () => (await videoState(page)).tracks)
+      .toEqual(['English: disabled', 'German (automatic): showing']);
 
     // Kept for the next time, on this device.
     await page.reload();
@@ -661,10 +658,9 @@ test.describe('the captions of a video guide', () => {
     await page.getByTestId('guides-result').filter({ hasText: 'Crossing the Thornwood' }).click();
     await expect(shownPage(page).locator('h1')).toHaveText('Crossing the Thornwood');
     await expect(shownPage(page).getByTestId('video-captions')).toHaveAttribute('data-on', 'true');
-    expect((await videoState(page)).tracks).toEqual([
-      'English: disabled',
-      'German (automatic): showing',
-    ]);
+    await expect
+      .poll(async () => (await videoState(page)).tracks)
+      .toEqual(['English: disabled', 'German (automatic): showing']);
     // Off again.
     await shownPage(page).getByTestId('video-captions').click();
     await shownPage(page).getByRole('menuitemradio', { name: 'Off' }).click();
