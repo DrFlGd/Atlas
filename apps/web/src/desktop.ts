@@ -886,6 +886,27 @@ export interface SaveImportRequest {
   videoFiles?: { staged: string; file: string; to: string }[];
 }
 
+/** What an import window keeps for an offline copy of its site (see `SiteInfo.offline`). */
+export interface OfflineAsk {
+  hosts: string[];
+  hide: string[];
+}
+
+/** What keeping a window's answers in a game's offline copy came to. */
+export interface OfflineKept {
+  written: number;
+  leftOut: number;
+  answers: number;
+  bytes: number;
+}
+
+/** Whether a game keeps an offline copy of its site that holds a page, and this system opens it. */
+export interface OfflineFacts {
+  supported: boolean;
+  kept: boolean;
+  holds: boolean;
+}
+
 /** What the shell found when it looked at the import window. */
 export type PollResult =
   /**
@@ -1982,7 +2003,13 @@ export interface DesktopBridge {
     open(
       url: string,
       reader: string,
-      importer?: { id: string; waitSeconds?: number },
+      /**
+       * `offline`: the hosts whose answers the window keeps for an offline
+       * copy of the site, and the selectors its window hides
+       * (`SiteInfo.offline`); only a shell with downloads takes it, and
+       * keeps them on Windows only (see {@link keepOffline}).
+       */
+      importer?: { id: string; waitSeconds?: number; offline?: OfflineAsk },
       /** What is read, for the activity log: a map page (default), a game page, or a list of games. */
       purpose?: 'map' | 'game' | 'catalogue',
       /**
@@ -2023,9 +2050,23 @@ export interface DesktopBridge {
      * JSON text, or null.
      */
     runOnce(script: string, argument: unknown, slot?: number): Promise<string | null>;
+    /**
+     * Keeps what the window of `slot` held for an offline copy of its site
+     * in game `packId`, once a page of it is kept there: what was kept, or
+     * null when it held nothing. Only in a build with downloads.
+     */
+    keepOffline(packId: string, slot?: number): Promise<OfflineKept | null>;
     close(slot?: number): Promise<void>;
     /** Records how an import ended in the activity log. */
     report(report: ImportReport): Promise<void>;
+  };
+  /**
+   * "Offline site": a game's offline copy of its site, in a closed window
+   * where nothing reaches the internet (Windows only).
+   */
+  offlineSite: {
+    facts(packId: string, url: string): Promise<OfflineFacts>;
+    open(packId: string, url: string): Promise<void>;
   };
   activityLog: {
     read(): Promise<RecentLog>;
@@ -2642,6 +2683,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
                 ...(importer.waitSeconds !== undefined
                   ? { waitSeconds: importer.waitSeconds }
                   : {}),
+                ...(__ATLAS_DOWNLOADS__ && importer.offline ? { offline: importer.offline } : {}),
               }
             : {}),
           ...(purpose && purpose !== 'map' ? { purpose } : {}),
@@ -2660,8 +2702,16 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       poll: (slot) => (slot === undefined ? call('import_poll') : call('import_poll', { slot })),
       runOnce: (script, argument, slot) =>
         call('import_run_once', { script, argument, ...(slot !== undefined ? { slot } : {}) }),
+      keepOffline: __ATLAS_DOWNLOADS__
+        ? (packId, slot) =>
+            call('import_keep_offline', { packId, ...(slot !== undefined ? { slot } : {}) })
+        : () => Promise.resolve(null),
       close: (slot) => (slot === undefined ? call('import_close') : call('import_close', { slot })),
       report: (report) => call('import_report', { report }),
+    },
+    offlineSite: {
+      facts: (packId, url) => call('offline_site_facts', { packId, url }),
+      open: (packId, url) => call('offline_site_open', { packId, url }),
     },
     activityLog: {
       read: () => call('activity_log_read'),
@@ -3033,7 +3083,9 @@ export function externalLink(href: string, base: string): string | null {
 /**
  * Sends clicks on links to other sites to the system browser instead of the
  * app's window, which has no browser around it. Only `http` and `https`
- * links are sent; the shell checks that again.
+ * links are sent; the shell checks that again. A link to a tool of the
+ * game's site (a planner) comes here too, marked `data-atlas-tool-link`
+ * (`TOOL_LINK_ATTRIBUTE` of `markdown.ts`).
  */
 export function openLinksOutside(bridge: DesktopBridge, root: Document = document): () => void {
   const onClick = (event: MouseEvent) => {
@@ -3053,4 +3105,41 @@ export function openLinksOutside(bridge: DesktopBridge, root: Document = documen
     root.removeEventListener('click', onClick);
     root.removeEventListener('auxclick', onClick);
   };
+}
+
+/**
+ * Whether the game `packId` keeps an offline copy of its site that holds
+ * the page at `url`, and this app opens it here (the desktop app on
+ * Windows): for offering "Offline site". False everywhere else, and when
+ * the shell cannot say.
+ */
+export async function offlineSiteHolds(
+  packId: string,
+  url: string,
+  bridge: DesktopBridge | null = desktop,
+): Promise<boolean> {
+  if (!bridge) return false;
+  try {
+    const facts = await bridge.offlineSite.facts(packId, url);
+    return facts.supported && facts.holds;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Opens the page at `url` in the "Offline site" window of game `packId`:
+ * its offline copy of the site, scripts included, with nothing reaching
+ * the internet. For any part of the app to call, such as a link to a
+ * build's planner page that the copy holds; check with
+ * {@link offlineSiteHolds} first. Rejects with why when it cannot open it
+ * (not on Windows, no copy, a page the copy does not hold).
+ */
+export function openOfflineSite(
+  packId: string,
+  url: string,
+  bridge: DesktopBridge | null = desktop,
+): Promise<void> {
+  if (!bridge) return Promise.reject(new Error('Offline sites open in the desktop app only.'));
+  return bridge.offlineSite.open(packId, url);
 }

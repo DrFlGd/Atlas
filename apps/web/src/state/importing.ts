@@ -100,6 +100,7 @@ import {
   packFolderOf,
   type ImportReport,
   type Listing,
+  type OfflineAsk,
   type ShellFetchedPage,
   type StoredPage,
 } from '../desktop';
@@ -134,6 +135,7 @@ import {
   type Reading,
 } from './pageWindow';
 import { keptOffMessage, robotsStopMessage } from './siteLimits';
+import { TOOL_READER, TOOL_WAIT_SECONDS, keepOffline, offlineAskOf, toolsDue } from './offlineSite';
 import { fetchMapPhotos, listsLocationPhotos, photosWithMapOn } from './mapPhotos';
 import { openLayoutFrame } from '../layoutFrame/frame';
 import type { KeptSheetText } from '../layoutFrame/frameText';
@@ -729,9 +731,62 @@ async function readPage(
       // The window never opens an address the site's rules file keeps it off.
       keepOff: limitsOf(importer, url).keepOff ?? [],
       ...(afterRead ? { afterRead } : {}),
+      // What it keeps for an offline copy of the site, where the site's rules file asks for one.
+      ...offlineOf(importer, url),
     },
     () => live(id),
   );
+}
+
+/** What a page window keeps for an offline copy of the site of `url`, as a request's field. */
+function offlineOf(importer: AtlasImporter, url: string): { offline?: OfflineAsk } {
+  const offline = offlineAskOf(importer, url);
+  return offline ? { offline } : {};
+}
+
+/**
+ * After a page of a go read in the window was kept in game `packId`: what
+ * the window held for an offline copy of the site goes into that game's
+ * copy; then, once per game a go, the site's tool pages are opened in the
+ * same window, each after the site's pause, and kept the same way. A tool
+ * page is never read as a page.
+ */
+async function keepOfflineAfter(
+  shell: NonNullable<typeof desktop>,
+  importer: AtlasImporter,
+  url: string,
+  packId: string,
+  id: number,
+  window?: { pages: PageWindows; bridge: ImportWindowBridge; slot: number },
+): Promise<void> {
+  if (!__ATLAS_DOWNLOADS__ || !offlineAskOf(importer, url)) return;
+  await keepOffline(shell, packId, window?.slot);
+  const pages = window?.pages ?? pageWindows;
+  const pauseMs = sitePauseMs(importer, url);
+  for (const tool of toolsDue(id, packId, importer, url)) {
+    if (!live(id)) return;
+    await sleep(Math.max(0, pages.releasedAt + pauseMs - Date.now()));
+    if (!live(id)) return;
+    await pages.read(
+      window?.bridge ?? shell.importWindow,
+      {
+        url: tool,
+        importer,
+        pageReader: TOOL_READER,
+        waitSeconds: TOOL_WAIT_SECONDS,
+        reading: 'map',
+        measure: null,
+        keepFor: id,
+        keepOff: limitsOf(importer, tool).keepOff ?? [],
+        onWaiting: () => undefined,
+        // The tool's scripts load its code and data after the page: the site's pause for them.
+        afterRead: () => sleep(pauseMs),
+        ...offlineOf(importer, tool),
+      },
+      () => live(id),
+    );
+    await keepOffline(shell, packId, window?.slot);
+  }
 }
 
 /**
@@ -2013,6 +2068,8 @@ async function importOne(text: string): Promise<void> {
       id,
       sheetsOf(importer, url, site, read, styles),
     );
+    // What the window kept for an offline copy of the site, where its rules file asks for one.
+    void keepOffline(shell, outcome.packId);
   }
   afterSessionStyles(shell, id, false);
   // A map added: its images download at once, where the default settings of adding say so.
@@ -2630,6 +2687,8 @@ async function runPages(
               id,
               sheetsOf(importer, url, site, read, styles),
             );
+            // An offline copy of the site, where its rules file asks for one: with the tool pages.
+            if (kept) await keepOfflineAfter(shell, importer, url, outcome.packId, id, window);
           }
           if (importer.fetch && outcome.kind === 'done') {
             // The game shown takes in the page now and then during a long go.
@@ -3025,6 +3084,8 @@ export function importContext(
     keepsWikiLook: true,
     // And which links of the pages name a location of a map.
     keepsMapLinks: true,
+    // And which links of the pages lead to a tool of the site, shown as buttons.
+    keepsToolLinks: true,
     // And the guides the site itself files a page under.
     keepsFiledUnder: true,
     // And sections whose pages stand in their place, beside the other sections.
@@ -3580,7 +3641,7 @@ async function startBrowse(
     await shell.importWindow.open(
       url,
       importer.browseReader,
-      { id: importer.id },
+      { id: importer.id, ...offlineOf(importer, url) },
       'map',
       undefined,
       false,
@@ -3592,8 +3653,9 @@ async function startBrowse(
   }
   // Pages read while browsing, by page key: each once.
   const seen = new Set<string>();
-  // The games pages were kept in.
+  // The games pages were kept in, and the last.
   const browsedInto = new Set<string>();
+  let lastKept: string | null = null;
   while (id === session) {
     await sleep(KEPT_POLL_MS);
     if (id !== session) break;
@@ -3624,6 +3686,9 @@ async function startBrowse(
     const styles = await browsedStyles(shell, importer, address);
     const kept = await keepBrowsed(importer, address, result.data);
     if (kept.packId) {
+      // What the window kept for an offline copy of the site, as the person browsed.
+      await keepOffline(shell, kept.packId);
+      lastKept = kept.packId;
       browsedInto.add(kept.packId);
       packWritten(kept.packId, { duringGo: true });
       keepStylesOf(shell, importer, address, kept.packId, id, { way: 'browse', styles });
@@ -3637,6 +3702,8 @@ async function startBrowse(
     if (kept.stop) break;
   }
   await shell.importWindow.close().catch(() => undefined);
+  // What the person opened after the last page kept (a tool of the site): in that game's copy.
+  if (lastKept) await keepOffline(shell, lastKept);
   void flushWikiNotes();
   // The game shown, if pages were kept in it, takes them all in.
   for (const packId of browsedInto) packWritten(packId);

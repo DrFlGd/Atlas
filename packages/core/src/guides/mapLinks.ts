@@ -26,7 +26,8 @@ const LOCAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/u;
 /** The address pattern of an entry as a regular expression, `{id}` caught; one per pattern. */
 const patterns = new Map<string, RegExp>();
 
-function patternOf(address: string): RegExp {
+/** An address pattern (`*`, `**`, `{id}` caught) as a regular expression of a whole path. */
+export function linkAddressPattern(address: string): RegExp {
   let pattern = patterns.get(address);
   if (!pattern) {
     const trimmed = address.length > 1 ? address.replace(/\/+$/u, '') : address;
@@ -77,7 +78,7 @@ export function mapLinkIds(links: readonly MapLink[], href: string): string[] {
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/u, '') : url.pathname;
   for (const link of links) {
     if (!link.hosts.includes(host)) continue;
-    const match = patternOf(link.address).exec(path);
+    const match = linkAddressPattern(link.address).exec(path);
     if (!match) continue;
     const raw =
       link.query === undefined ? decoded(match[1] ?? '') : url.searchParams.get(link.query);

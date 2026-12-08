@@ -57,6 +57,26 @@ export function sectionName(words: string): string {
 }
 
 /**
+ * What ends a heading the page's contents leave out: `## Setup {.unlisted}`,
+ * as Pandoc writes it. The heading is a heading of the page as any, with
+ * its words without the mark, and its name from those words; only the
+ * list of the page's headings ("On this page") does not show it. An
+ * importer writes it where the site's own table of contents leaves the
+ * heading out.
+ */
+export const UNLISTED_MARK = '{.unlisted}';
+
+const UNLISTED_END = /\s+\{\.unlisted\}\s*$/u;
+
+/** A heading's words without {@link UNLISTED_MARK} at their end, and whether it was there. */
+export function unlistedHeading(words: string): { words: string; unlisted: boolean } {
+  const match = UNLISTED_END.exec(words);
+  return match
+    ? { words: words.slice(0, match.index), unlisted: true }
+    : { words, unlisted: false };
+}
+
+/**
  * The names of a page's headings, in order, from their words: each its
  * {@link sectionName}, a repeated one numbered as a wiki numbers it (the
  * second `-2`, the third `-3`), so no two headings share a name.

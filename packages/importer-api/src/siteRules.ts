@@ -63,16 +63,25 @@ import {
   beginningsOverlap,
   dataPathProblem,
   dataPathSteps,
+  fillPieces,
   HOST_GAME_PIECE,
   isGameHost,
   pagePathProblem,
   patternProblem,
   piecesOf,
   selectorProblem,
+  type PieceValues,
 } from './sitePatterns';
 import { answerRulesSchema } from './answers';
 import { READING_WAYS, type ReadingWay } from './fetching';
-import { CONFIRMABLE_LICENCES, MAX_NOTICE_CHARS, rulesLicenceOf, type RulesLicence } from './sites';
+import {
+  CONFIRMABLE_LICENCES,
+  MAX_NOTICE_CHARS,
+  rulesLicenceOf,
+  siteOfflineOf,
+  type RulesLicence,
+  type SiteOffline,
+} from './sites';
 import type { SiteRulesWidening } from './siteTrial';
 
 /** The value of `format` in every site rules file. */
@@ -690,6 +699,137 @@ const aboutSchema = z.strictObject({
 });
 
 // ---------------------------------------------------------------------------
+// Offline site
+
+/** Hosts, tool pages and selectors the `offline` section of one part lists at most. */
+export const MAX_OFFLINE_HOSTS = 20;
+export const MAX_OFFLINE_TOOLS = 10;
+export const MAX_OFFLINE_HIDE = 20;
+
+/**
+ * The `offline` section of a wiki or guide part: an offline copy of the
+ * site for the person's own use, which keeps the site's own scripts and
+ * runs them with no network at all. Off unless a file has it, for any site.
+ *
+ * While a page of the part is read in the app's window, or as the person
+ * browses, an Importer built with downloads keeps the answers the page got
+ * from the site's own hosts and from `hosts` (only what the page itself
+ * asked for, never a request of the app's own): each answer's address, type
+ * and body, and never a cookie or a request header. Once per game it also
+ * opens each page of `tools` in the window (the site's own tools, such as a
+ * planner or a database, which scripts draw), with the file's pause, so that
+ * their code and data are kept too; a tool page is never read as a page of
+ * the wiki or guide. Atlas then opens the copy in a closed window, "Offline
+ * site", that answers every request from what was kept and refuses all else:
+ * nothing reaches the internet, and the window can call no app command.
+ *
+ * - `scripts`: `true`, the site's own scripts are kept and run offline.
+ * - `hosts`: other hosts whose answers are kept besides the site's own,
+ *   each named in full (a file host, a host of the site's data); no
+ *   wildcard.
+ * - `tools`: the addresses of the site's tool pages, opened once per game:
+ *   a path or a full address on the site's hosts, with the pieces of the
+ *   part's start (`{game}`), no `*`.
+ * - `hide`: elements hidden in the offline window, such as a notice about
+ *   advertising that cannot load offline.
+ */
+const offlineSchema = z.strictObject({
+  scripts: z.literal(true, 'must be true: the site’s own scripts are kept and run offline'),
+  hosts: once(host, 'host').min(1).max(MAX_OFFLINE_HOSTS).optional(),
+  tools: once(address, 'address').min(1).max(MAX_OFFLINE_TOOLS).optional(),
+  hide: once(selector, 'selector').min(1).max(MAX_OFFLINE_HIDE).optional(),
+});
+export type SiteOfflineRules = z.infer<typeof offlineSchema>;
+
+/**
+ * The problems of an `offline` section that its fields' forms alone do not
+ * show: it is for a wiki or guide part read in a window or as the person
+ * browses; a host of its own is not one of the site's (which are always
+ * kept); a tool page is on the site's hosts, with the pieces of the part's
+ * start only and no `*`.
+ */
+function offlineProblems(
+  part: { type: string; offline?: SiteOfflineRules; reading?: { ways?: readonly string[] } },
+  at: Path,
+  siteHosts: readonly string[],
+  startPieces: readonly string[],
+): SiteRulesProblem[] {
+  const problems: SiteRulesProblem[] = [];
+  const offline = part.offline;
+  if (offline === undefined) return problems;
+  const add = (path: Path, message: string | null) => {
+    if (message) problems.push({ field: fieldPath([...at, 'offline', ...path]), message });
+  };
+  if (part.type === 'map') {
+    add([], 'is only for a wiki or guide part');
+    return problems;
+  }
+  const ways = part.reading?.ways;
+  if (ways !== undefined && !ways.includes('window') && !ways.includes('browse')) {
+    add(
+      [],
+      'keeps what pages loaded in the app’s window: reading.ways must hold "window" or "browse"',
+    );
+  }
+  (offline.hosts ?? []).forEach((name, n) => {
+    if (siteHosts.includes(name)) {
+      add(['hosts', n], 'is one of site.hosts, whose answers are always kept: leave it out');
+    }
+  });
+  (offline.tools ?? []).forEach((tool, n) => {
+    const found = piecesOf(tool);
+    const other = found.pieces.find((piece) => !startPieces.includes(piece));
+    add(
+      ['tools', n],
+      found.problem ??
+        addressProblem(tool, siteHosts) ??
+        (tool.includes('*') ? 'must be the address of one page, without *' : null) ??
+        (other ? `holds {${other}}, which the part's start does not hold` : null),
+    );
+  });
+  return problems;
+}
+
+/**
+ * The offline copy a part's `offline` section asks for, for one address of
+ * the site (see `SiteInfo.offline`): the address's host first, then the
+ * site's other hosts named in full and the section's own; its tool pages
+ * with the pieces of the address (`values`) filled in, as full addresses on
+ * the address's site; its selectors to hide. Null for an address that is not
+ * `https`, or when what comes out is not usable.
+ */
+export function siteOfflineFor(
+  offline: SiteOfflineRules,
+  siteHosts: readonly string[],
+  pageUrl: string,
+  values: PieceValues,
+): SiteOffline | null {
+  let page: URL;
+  try {
+    page = new URL(pageUrl);
+  } catch {
+    return null;
+  }
+  if (page.protocol !== 'https:') return null;
+  const hosts = [
+    page.hostname,
+    ...siteHosts.filter((name) => !name.startsWith(HOST_GAME_PIECE)),
+    ...(offline.hosts ?? []),
+  ];
+  const tools: string[] = [];
+  for (const tool of offline.tools ?? []) {
+    const filled = fillPieces(tool, values);
+    if (/[{}]/u.test(filled)) continue;
+    try {
+      tools.push(new URL(filled, page.origin).href);
+    } catch {
+      // An address that cannot be made is left out.
+    }
+  }
+  return siteOfflineOf({ hosts, tools, hide: offline.hide ?? [] });
+}
+
+// ---------------------------------------------------------------------------
 // Parts
 
 const partType = z.enum(['wiki', 'guide', 'map']);
@@ -718,6 +858,7 @@ function builtInPartSchema<L extends z.ZodType>(licence: L) {
     menu: menuSchema.optional(),
     pagesInOrder: z.boolean().optional(),
     mapLinks: mapLinkRulesSchema.optional(),
+    offline: offlineSchema.optional(),
     pack: z
       .string()
       .max(64)
@@ -746,6 +887,34 @@ const contentsSchema = z.strictObject({
   follow: z.boolean().optional(),
 });
 
+/** Entries `article.toolLinks` holds at most. */
+export const MAX_TOOL_LINK_RULES = 10;
+
+/**
+ * One entry of `article.toolLinks`: links of the pages to one of the
+ * site's tools (a planner, a database), by their path (`address`, an
+ * address pattern that may hold the part's `{game}` and `{guide}`), on the
+ * site's hosts; `words`, when given, are the words each such link is
+ * written with, in place of its own.
+ */
+const toolLinkSchema = z.strictObject({
+  address: pattern,
+  words: text(60).optional(),
+});
+
+export type ToolLinkRule = z.infer<typeof toolLinkSchema>;
+
+/**
+ * Among the fields of `article`: `contents`, the links of the page's own
+ * table of contents (or blocks holding them), looked for on the whole
+ * page: the headings their `#…` addresses lead to are the page's contents
+ * ("On this page"), and the page's other headings are written as headings
+ * the contents leave out; `videos`, blocks of the content that each show a
+ * video from another site, written as a link to the video (its address
+ * from the block's frame, or from a picture whose address is a known video
+ * site's still of the video); and `toolLinks`, see
+ * {@link toolLinkSchema}.
+ */
 const articleSchema = z.strictObject({
   content: z.union([selector, z.array(selector).min(1).max(5)]),
   title: selector.optional(),
@@ -758,6 +927,9 @@ const articleSchema = z.strictObject({
   credit: z.union([selector, z.array(selector).min(1).max(5)]).optional(),
   chapters: selector.optional(),
   joinPre: z.boolean().optional(),
+  contents: selector.optional(),
+  videos: selector.optional(),
+  toolLinks: z.array(toolLinkSchema).min(1).max(MAX_TOOL_LINK_RULES).optional(),
 });
 
 /** How the name of the game is read from a page, for a part whose `start` holds `{game}`. */
@@ -794,6 +966,7 @@ function rulesWikiPartSchema<L extends z.ZodType>(licence: L) {
     menu: menuSchema.optional(),
     pagesInOrder: z.boolean().optional(),
     mapLinks: mapLinkRulesSchema.optional(),
+    offline: offlineSchema.optional(),
   });
 }
 
@@ -810,6 +983,7 @@ function rulesGuidePartSchema<L extends z.ZodType>(licence: L) {
     menu: menuSchema.optional(),
     pagesInOrder: z.boolean().optional(),
     mapLinks: mapLinkRulesSchema.optional(),
+    offline: offlineSchema.optional(),
   });
 }
 
@@ -2975,6 +3149,9 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
         });
       });
     }
+    if ('offline' in part && part.offline !== undefined) {
+      problems.push(...offlineProblems(part, at, hosts, pieces));
+    }
     if (!readByRules(part)) return;
     if (part.game !== undefined && !pieces.includes('game') && !hostGame) {
       add([...at, 'game'], 'is only for a part whose start or host holds {game}');
@@ -3004,6 +3181,9 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     });
     (pages.exclude ?? []).forEach((pattern, n) => {
       onlyStartPieces([...at, 'pages', 'exclude', n], pattern);
+    });
+    (article.toolLinks ?? []).forEach((link, n) => {
+      onlyStartPieces([...at, 'article', 'toolLinks', n, 'address'], link.address);
     });
     if (contents.address !== undefined) {
       const found = piecesOf(contents.address);

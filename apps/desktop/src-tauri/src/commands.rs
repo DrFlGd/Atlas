@@ -2920,11 +2920,21 @@ pub async fn import_open<R: Runtime>(
     keep: Option<bool>,
     browse: Option<bool>,
     slot: Option<u32>,
+    offline: Option<OfflineAsk>,
 ) -> Result<(), String> {
     desktop_only()?;
     #[cfg(feature = "downloads")]
     crate::keep::reading();
     lock_poll().remove(&slot);
+    // An offline copy of the site, as its rules file asks: kept in a build with downloads only.
+    #[cfg(feature = "downloads")]
+    let watch = offline_watch(&app, slot.unwrap_or(0), offline.as_ref());
+    #[cfg(not(feature = "downloads"))]
+    let _ = offline;
+    #[cfg(feature = "downloads")]
+    let blank_first = watch.is_some();
+    #[cfg(not(feature = "downloads"))]
+    let blank_first = false;
     let keep = keep.unwrap_or(false);
     let browse = browse.unwrap_or(false);
     // Only for the log: what is read from the page. Nothing about the window changes.
@@ -2958,9 +2968,13 @@ pub async fn import_open<R: Runtime>(
     };
     match imports
         .for_slot(slot)
-        .open(&app, &url, reader, measure, keep, browse)
+        .open(&app, &url, reader, measure, keep, browse, blank_first)
     {
         Ok(()) => {
+            #[cfg(feature = "downloads")]
+            if let Some(capture) = watch {
+                offline_attach(&app, &imports.for_slot(slot), capture, &url);
+            }
             activity::info(
                 Area::Import,
                 format!(
@@ -2973,6 +2987,187 @@ pub async fn import_open<R: Runtime>(
             activity::warn(
                 Area::Import,
                 format!("Could not open {page} for importer {importer}: {error}"),
+            );
+            Err(error)
+        }
+    }
+}
+
+/// What the web app asks of an import window for an offline copy of its
+/// site (`SiteInfo.offline` in `@atlas/importer-api`): the hosts whose
+/// answers are kept, and the selectors the copy's window hides.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineAsk {
+    #[cfg_attr(not(feature = "downloads"), allow(dead_code))]
+    hosts: Vec<String>,
+    #[serde(default)]
+    #[cfg_attr(not(feature = "downloads"), allow(dead_code))]
+    hide: Vec<String>,
+}
+
+/// The capture of the window of `slot` for an offline copy, when one is
+/// asked for and can be kept here (Windows); the window keeps none
+/// otherwise, and on another system the reading log says why.
+#[cfg(feature = "downloads")]
+fn offline_watch<R: Runtime>(
+    app: &AppHandle<R>,
+    slot: u32,
+    offline: Option<&OfflineAsk>,
+) -> Option<Arc<std::sync::Mutex<crate::offline::keep::Capture>>> {
+    use crate::offline::keep::{Capture, Captures, WINDOWS_ONLY};
+    let captures = app.state::<Captures>();
+    let capture = offline
+        .map(|ask| Capture::new(&ask.hosts, &ask.hide))
+        .filter(|capture| !capture.hosts.is_empty());
+    let Some(capture) = capture else {
+        captures.stop(slot);
+        return None;
+    };
+    if !cfg!(windows) {
+        captures.stop(slot);
+        activity::info(Area::Import, WINDOWS_ONLY);
+        return None;
+    }
+    Some(captures.start(slot, capture))
+}
+
+/// Watches the answers of the import window just opened on an empty page,
+/// then moves it to `url`; when that cannot be set up, it moves there all
+/// the same and keeps nothing.
+#[cfg(feature = "downloads")]
+fn offline_attach<R: Runtime>(
+    app: &AppHandle<R>,
+    imports: &Imports,
+    capture: Arc<std::sync::Mutex<crate::offline::keep::Capture>>,
+    url: &str,
+) {
+    let Some(window) = app.get_webview_window(imports.window_label()) else {
+        return;
+    };
+    let Some(start) = crate::imports::allowed_page_url(url) else {
+        return;
+    };
+    #[cfg(windows)]
+    let watched = crate::offline::keep::watch::attach(&window, capture, start.clone());
+    #[cfg(not(windows))]
+    let watched: Result<(), String> = {
+        let _ = capture;
+        Err(crate::offline::keep::WINDOWS_ONLY.to_owned())
+    };
+    if let Err(error) = watched {
+        activity::warn(
+            Area::Import,
+            format!("The page window keeps no offline copy: {error}"),
+        );
+        let _ = window.navigate(start);
+    }
+}
+
+/// Keeps what the import window of `slot` held for an offline copy of its
+/// site in game `pack_id`, once a page of it is kept there (see
+/// `offline/keep.rs`). Nothing when the window holds nothing.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn import_keep_offline<R: Runtime>(
+    app: AppHandle<R>,
+    library: LibraryState<'_>,
+    pack_id: String,
+    slot: Option<u32>,
+) -> Result<Option<crate::offline::keep::Kept>, String> {
+    let Some(capture) = app
+        .state::<crate::offline::keep::Captures>()
+        .of(slot.unwrap_or(0))
+    else {
+        return Ok(None);
+    };
+    let (answers, hosts, hide, left_out) = {
+        let mut held = capture
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let left_out = std::mem::take(&mut held.left_out);
+        (held.take(), held.hosts.clone(), held.hide.clone(), left_out)
+    };
+    if answers.is_empty() {
+        return Ok(None);
+    }
+    let library = Arc::clone(&library);
+    blocking(move || {
+        library.check_changeable(&pack_id)?;
+        let Some(dir) = library.pack_folder(&pack_id) else {
+            return Err("The game is not in the Library.".to_owned());
+        };
+        match crate::offline::keep::keep(&dir, answers, &hosts, &hide) {
+            Ok(mut kept) => {
+                kept.left_out += left_out;
+                activity::info(Area::Import, kept.line(&short(&pack_id)));
+                Ok(Some(kept))
+            }
+            Err(error) => {
+                activity::warn(
+                    Area::Import,
+                    format!(
+                        "Could not keep the offline copy of {}: {error}",
+                        short(&pack_id)
+                    ),
+                );
+                Err(error)
+            }
+        }
+    })
+    .await
+}
+
+/// Whether the game `pack_id` keeps an offline copy of its site that holds
+/// the page at `url`, and this system opens it.
+#[tauri::command]
+pub async fn offline_site_facts(
+    library: LibraryState<'_>,
+    pack_id: String,
+    url: String,
+) -> Result<crate::offline::play::OfflineFacts, String> {
+    let library = Arc::clone(&library);
+    blocking(move || {
+        Ok(crate::offline::play::facts(
+            library.pack_folder(&pack_id).as_deref(),
+            &url,
+        ))
+    })
+    .await
+}
+
+/// Opens the "Offline site" window on `url`, a page the offline copy of
+/// game `pack_id` holds (see `offline/play.rs`). Windows only.
+#[tauri::command]
+pub async fn offline_site_open<R: Runtime>(
+    app: AppHandle<R>,
+    library: LibraryState<'_>,
+    pack_id: String,
+    url: String,
+) -> Result<(), String> {
+    desktop_only()?;
+    if !crate::offline::play::SUPPORTED {
+        return Err(crate::offline::play::NOT_HERE.to_owned());
+    }
+    let Some(dir) = library.pack_folder(&pack_id) else {
+        return Err("The game is not in the Library.".to_owned());
+    };
+    let page = page_address(&url);
+    match crate::offline::play::open(&app, &dir, &pack_id, &url) {
+        Ok(()) => {
+            activity::info(
+                Area::Import,
+                format!(
+                    "Opened {page} in the offline site of {}: nothing it asks for reaches the internet",
+                    short(&pack_id)
+                ),
+            );
+            Ok(())
+        }
+        Err(error) => {
+            activity::warn(
+                Area::Import,
+                format!("Could not open the offline site at {page}: {error}"),
             );
             Err(error)
         }

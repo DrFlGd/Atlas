@@ -557,6 +557,14 @@ button.guides-crumb:hover {
   min-width: 0;
 }
 
+/* A page's own credit under its name in a list: its writer and when it was updated. */
+.guides-entry-credit {
+  display: block;
+  margin-top: 2px;
+  color: var(--atlas-muted);
+  font-size: 0.85em;
+}
+
 .guides-entry-section .guides-entry-name {
   font-weight: 600;
 }

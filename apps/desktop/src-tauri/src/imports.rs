@@ -817,8 +817,15 @@ impl Imports {
         }
     }
 
+    /// The label of this window (`import`, or `import-<slot>`).
+    #[cfg_attr(not(feature = "downloads"), allow(dead_code))]
+    pub fn window_label(&self) -> &str {
+        &self.label
+    }
+
     /// The import window is not available on Android.
     #[cfg(mobile)]
+    #[allow(clippy::too_many_arguments)]
     pub fn open<R: Runtime>(
         &self,
         _app: &AppHandle<R>,
@@ -827,6 +834,7 @@ impl Imports {
         _measure: Option<String>,
         _keep: bool,
         _browse: bool,
+        _blank_first: bool,
     ) -> Result<(), String> {
         Err("Maps cannot be added from web pages on this device.".to_owned())
     }
@@ -849,7 +857,11 @@ impl Imports {
     /// ([`Imports::navigate`]); a page that is measured cannot be kept. With
     /// `browse`, the person browses the site in the window and each page they
     /// open is read once (see the module's notes); the window is never moved.
+    /// With `blank_first`, the window opens on an empty page, and the caller
+    /// moves it to `url` once it has set up what it watches (an offline copy
+    /// of the site, see `offline/keep.rs`), so no answer of the page is missed.
     #[cfg(desktop)]
+    #[allow(clippy::too_many_arguments)]
     pub fn open<R: Runtime>(
         &self,
         app: &AppHandle<R>,
@@ -858,6 +870,7 @@ impl Imports {
         measure: Option<String>,
         keep: bool,
         browse: bool,
+        blank_first: bool,
     ) -> Result<(), String> {
         let start = allowed_page_url(url)
             .ok_or_else(|| "Only https web addresses can be imported from.".to_owned())?;
@@ -916,8 +929,15 @@ impl Imports {
         let navigation_start = start.clone();
         let session = Arc::clone(&self.session);
         let title = window_title(browse, start.host_str().unwrap_or_default(), self.slot);
+        let first = if blank_first {
+            "about:blank"
+                .parse()
+                .map_err(|_| "Could not open the page window.".to_owned())?
+        } else {
+            start
+        };
         let builder =
-            WebviewWindowBuilder::new(app, self.label.clone(), WebviewUrl::External(start))
+            WebviewWindowBuilder::new(app, self.label.clone(), WebviewUrl::External(first))
                 .title(title)
                 .inner_size(1100.0, 760.0)
                 .center()
@@ -927,6 +947,10 @@ impl Imports {
                 .focused(self.slot == 0)
                 .incognito(true)
                 .on_navigation(move |next| {
+                    // The empty page a window opens on before it goes to its page.
+                    if blank_first && next.as_str() == "about:blank" {
+                        return true;
+                    }
                     let allowed = same_site(&navigation_start, next);
                     if !allowed {
                         crate::activity::warn(

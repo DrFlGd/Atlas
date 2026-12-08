@@ -577,6 +577,27 @@ describe('guideSearchText', () => {
   });
 });
 
+describe('links to a tool of the game’s site', () => {
+  const toolLink = (href: string) => href.startsWith('https://guides.example.org/lq/lqplanner/');
+
+  it('are the web links they were, shown as buttons and marked', () => {
+    const html = renderGuideMarkdown(
+      '- Archer\n- [Open in planner](https://guides.example.org/lq/lqplanner/ab12#x9)\n\n[a guide](https://guides.example.org/lq/guides/x)',
+      { toolLink },
+    );
+    expect(html).toContain(
+      '<a href="https://guides.example.org/lq/lqplanner/ab12#x9" class="tool-link" data-atlas-tool-link="" target="_blank" rel="noopener noreferrer">Open in planner</a>',
+    );
+    expect(html).toContain(
+      '<a href="https://guides.example.org/lq/guides/x" target="_blank" rel="noopener noreferrer">a guide</a>',
+    );
+    // Without the option, no link is one.
+    expect(renderGuideMarkdown('[x](https://guides.example.org/lq/lqplanner/ab12)')).not.toContain(
+      'tool-link',
+    );
+  });
+});
+
 describe('sections', () => {
   const known = new Set(['demo:guide:walk', 'demo:loc:0412']);
   const options = { isAppTarget: (id: string) => known.has(id) };
@@ -595,13 +616,29 @@ describe('sections', () => {
     const source =
       '## Getting there ![a gate](demo:picture:gate)\n\n### On [foot](demo:guide:walk)\n\n||\n\n## The secret\n\n||\n\n## Getting there';
     expect(guideHeadings(source)).toEqual([
-      { level: 2, words: 'Getting there', name: 'getting-there', hidden: false },
-      { level: 3, words: 'On foot', name: 'on-foot', hidden: false },
-      { level: 2, words: 'The secret', name: 'the-secret', hidden: true },
-      { level: 2, words: 'Getting there', name: 'getting-there-2', hidden: false },
+      { level: 2, words: 'Getting there', name: 'getting-there', hidden: false, listed: true },
+      { level: 3, words: 'On foot', name: 'on-foot', hidden: false, listed: true },
+      { level: 2, words: 'The secret', name: 'the-secret', hidden: true, listed: true },
+      { level: 2, words: 'Getting there', name: 'getting-there-2', hidden: false, listed: true },
     ]);
     expect(renderGuideMarkdown(source)).toContain('data-section="getting-there-2"');
     expect(guideHeadings('No heading here.')).toEqual([]);
+  });
+
+  it('leaves a heading the page’s contents leave out off the list, shown without its mark', () => {
+    const source =
+      '## Skills\n\n### Setup {.unlisted}\n\n### **Setup** {.unlisted}\n\n## Gear {.unlisted} now\n\n## Changelog';
+    expect(guideHeadings(source).map((h) => [h.words, h.name, h.listed])).toEqual([
+      ['Skills', 'skills', true],
+      ['Setup', 'setup', false],
+      ['Setup', 'setup-2', false],
+      ['Gear {.unlisted} now', 'gear-unlisted-now', true],
+      ['Changelog', 'changelog', true],
+    ]);
+    const html = renderGuideMarkdown(source);
+    expect(html).toContain('<h3 data-section="setup">Setup</h3>');
+    expect(html).toContain('<h3 data-section="setup-2"><strong>Setup</strong></h3>');
+    expect(html).not.toContain('{.unlisted}</h3>');
   });
 
   it('carries the section a link names, and does not show it as a tooltip', () => {

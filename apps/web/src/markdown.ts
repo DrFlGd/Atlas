@@ -1,4 +1,4 @@
-import { headingNames, momentOfTitle, sectionOfTitle } from '@atlas/core';
+import { headingNames, momentOfTitle, sectionOfTitle, unlistedHeading } from '@atlas/core';
 import { parseId } from '@atlas/schema';
 import MarkdownIt, { type StateCore, type Token } from 'markdown-it';
 import { markdownForms } from './markdownForms';
@@ -26,7 +26,12 @@ import { isBoxMark, markdownMarks } from './markdownMarks';
  *   a player when its file is here, else a tile that opens it on the web. A
  *   link to a video names its moment in its title (`"@12:34"`, `"#the-boss"`,
  *   see `videos.ts` in `@atlas/core`), carried in `data-atlas-moment`.
- * - Links open in a new tab with `rel="noopener noreferrer"`.
+ * - Links open in a new tab with `rel="noopener noreferrer"`. A web link
+ *   to a tool of the game's site (the manifest's `toolLinks`, see
+ *   {@link MarkdownOptions.toolLink}) is shown as a button, `a.tool-link`
+ *   marked `data-atlas-tool-link`. In the desktop app it opens the game's
+ *   offline copy of the site where that holds the page (`MarkdownBody`),
+ *   else as any web link.
  * - A link whose target is a content id, such as `[the old well](demo:loc:0412)`,
  *   is an in-app link (see {@link MarkdownOptions.isAppTarget}): it becomes a
  *   button carrying the id in `data-atlas-target`, which the app acts on, and
@@ -44,7 +49,10 @@ import { isBoxMark, markdownMarks } from './markdownMarks';
  *   `data-atlas-section`, and such a title is no tooltip.
  * - Every heading has a name worked out from its words, in
  *   `data-section` (see {@link guideHeadings}), so a link to a section can
- *   find it; nothing is stored for it.
+ *   find it; nothing is stored for it. A heading that ends with
+ *   `{.unlisted}`, as Pandoc writes it, is shown without the mark, and is
+ *   left out of the list of the page's headings ("On this page"): one the
+ *   site's own table of contents leaves out.
  * - Text between double bars, `||like this||`, is hidden until the reader
  *   asks for it (see {@link revealHiddenText}): a "Show hidden text" button
  *   stands where it begins, and the hidden part is in the page with the
@@ -150,11 +158,21 @@ export interface MarkdownOptions {
    */
   mapLink?: (href: string) => { locationId: string; gameId?: string } | null;
   /**
+   * Whether a web link of the text leads to a tool of the game's site (the
+   * manifest's `toolLinks`, see `toolLinks.ts` in `@atlas/core`): such a
+   * link stays the web link, shown as a button (`tool-link`) and marked
+   * {@link TOOL_LINK_ATTRIBUTE}, so the app can tell it from other links.
+   */
+  toolLink?: (href: string) => boolean;
+  /**
    * On a page: what makes an entry of it one on the map, with a map mark
    * after it (see `markdownEntries.ts`). Without it, no entry is marked.
    */
   mapEntries?: MapEntryOptions;
 }
+
+/** The attribute a web link to a tool of the game's site carries (see {@link MarkdownOptions.toolLink}). */
+export const TOOL_LINK_ATTRIBUTE = 'data-atlas-tool-link';
 
 interface AppLinkMeta {
   appLink?: 'ok' | 'missing';
@@ -164,6 +182,7 @@ markdown.core.ruler.push('atlas_app_links', (state) => {
   const isAppTarget = (state.env as MarkdownOptions | undefined)?.isAppTarget;
   const unreadPage = (state.env as MarkdownOptions | undefined)?.unreadPage;
   const mapLink = (state.env as MarkdownOptions | undefined)?.mapLink;
+  const toolLink = (state.env as MarkdownOptions | undefined)?.toolLink;
   for (const block of state.tokens) {
     if (block.type !== 'inline' || !block.children) continue;
     // Links do not nest, so each link_open is closed by the next link_close.
@@ -187,6 +206,11 @@ markdown.core.ruler.push('atlas_app_links', (state) => {
           if (found.gameId) token.attrs.push(['data-atlas-game', found.gameId]);
           if (title !== null && title !== '') token.attrSet('title', String(title));
           continue;
+        }
+        // A web link to a tool of the site: the web link, as a button.
+        if (!target && toolLink?.(href)) {
+          token.attrJoin('class', 'tool-link');
+          token.attrSet(TOOL_LINK_ATTRIBUTE, '');
         }
         open = target ? token : null;
         if (!open) continue;
@@ -239,6 +263,12 @@ export interface GuideHeading {
   name: string;
   /** Inside hidden text, so not shown until the reader asks. */
   hidden: boolean;
+  /**
+   * Listed among the page's headings ("On this page"): false for a heading
+   * the page's contents leave out, `{.unlisted}` at its end (see
+   * `UNLISTED_MARK` in `@atlas/core`).
+   */
+  listed: boolean;
 }
 
 /** The words of a heading's inline tokens, as the page shows them (pictures and buttons aside). */
@@ -260,7 +290,8 @@ function wordsOf(tokens: readonly Token[]): string {
 
 /** The headings of the parsed text, each named, in order. */
 function headingsOf(state: StateCore): GuideHeading[] {
-  const found: { open: Token; level: number; words: string; hidden: boolean }[] = [];
+  const found: { open: Token; level: number; words: string; hidden: boolean; listed: boolean }[] =
+    [];
   // Whether each block open around a token is hidden as a whole.
   const around: boolean[] = [];
   state.tokens.forEach((token, i) => {
@@ -273,14 +304,36 @@ function headingsOf(state: StateCore): GuideHeading[] {
       level: Number(token.tag.slice(1)) || 1,
       words: inline?.children ? wordsOf(inline.children) : '',
       hidden: around.includes(true),
+      listed: (token.meta as UnlistedMeta | null)?.unlisted !== true,
     });
   });
   const names = headingNames(found.map((heading) => heading.words));
   return found.map((heading, i) => {
     heading.open.attrSet('data-section', names[i]!);
-    return { level: heading.level, words: heading.words, name: names[i]!, hidden: heading.hidden };
+    const { level, words, hidden, listed } = heading;
+    return { level, words, name: names[i]!, hidden, listed };
   });
 }
+
+interface UnlistedMeta {
+  /** On a heading's `heading_open`: the page's contents leave it out. */
+  unlisted?: boolean;
+}
+
+/**
+ * Takes the mark of a heading the page's contents leave out off its words,
+ * before they are read, and keeps it on the heading (see {@link headingsOf}).
+ */
+markdown.core.ruler.after('block', 'atlas_unlisted', (state) => {
+  state.tokens.forEach((token, i) => {
+    const inline = state.tokens[i + 1];
+    if (token.type !== 'heading_open' || inline?.type !== 'inline') return;
+    const { words, unlisted } = unlistedHeading(inline.content);
+    if (!unlisted) return;
+    inline.content = words;
+    token.meta = { ...(token.meta as object | null), unlisted: true } satisfies UnlistedMeta;
+  });
+});
 
 markdown.core.ruler.push('atlas_headings', (state) => {
   (state.env as HeadingsEnv).headings = headingsOf(state);
@@ -291,7 +344,7 @@ type HeadingsEnv = Record<string, unknown> & { headings?: GuideHeading[] };
 /**
  * The headings of a guide's text, in order, each with its name: the same
  * names the page gives them where it is shown (`data-section`). A heading
- * inside hidden text says so.
+ * inside hidden text says so, and so does one the page's contents leave out.
  */
 export function guideHeadings(source: string): GuideHeading[] {
   const env: HeadingsEnv = {};

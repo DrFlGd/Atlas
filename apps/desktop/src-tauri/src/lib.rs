@@ -44,6 +44,8 @@ mod linux;
 mod keep;
 pub mod library;
 pub mod manifest;
+// An offline copy of a site a game keeps, and the "Offline site" window.
+pub mod offline;
 // The folder maps and wikis a reader no longer uses, offered for removal.
 pub mod madepack;
 pub mod oldfolders;
@@ -241,6 +243,8 @@ macro_rules! viewer_commands {
             steam::steam_status,
             steam::steam_set,
             steam::steam_restart,
+            commands::offline_site_facts,
+            commands::offline_site_open,
             $($more)*
         ]
     };
@@ -288,6 +292,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         gamefolders::commands::import_files_download,
         gamefolders::commands::import_keep_model,
         commands::library_style_texts,
+        commands::import_keep_offline,
         commands::import_fetch_look_file,
         commands::import_keep_look_text,
         commands::download_settings_get,
@@ -375,6 +380,7 @@ pub fn run() {
     #[cfg(feature = "downloads")]
     let builder = builder
         .manage(pageview::PageViews::default())
+        .manage(offline::keep::Captures::default())
         .manage(Arc::new(gamefolders::GameFolders::default()))
         .manage(Arc::new(videos::Videos::default()));
     builder

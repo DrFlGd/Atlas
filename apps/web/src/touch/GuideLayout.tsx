@@ -294,6 +294,7 @@ function useHeadingRead(
   const looks = useRef<() => void>(() => undefined);
   const key = names.join('\n');
   useEffect(() => {
+    const listed = new Set(key.split('\n'));
     chosen.current = null;
     const scroller = anchor.current?.closest<HTMLElement>('[data-scroll-root]');
     if (!scroller) return;
@@ -309,6 +310,8 @@ function useHeadingRead(
         '.guides-page-body [data-section]',
       )) {
         if (!/^H[1-6]$/u.test(heading.tagName) || heading.closest('[hidden]')) continue;
+        // A heading the list leaves out is read as part of the one listed above it.
+        if (!listed.has(heading.dataset.section ?? '')) continue;
         const at = heading.getBoundingClientRect().top;
         if (at > top) {
           if (!atEnd || at > box.bottom) break;
@@ -352,7 +355,10 @@ export function GuideAside({
 }) {
   const { contents } = guidesOf(game);
   const headings = useMemo(
-    () => guideHeadings(body).filter((heading) => !heading.hidden && heading.words !== ''),
+    () =>
+      guideHeadings(body).filter(
+        (heading) => heading.listed && !heading.hidden && heading.words !== '',
+      ),
     [body],
   );
   const names = useMemo(() => headings.map((heading) => heading.name), [headings]);

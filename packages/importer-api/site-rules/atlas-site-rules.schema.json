@@ -790,6 +790,43 @@
                       "additionalProperties": false
                     }
                   },
+                  "offline": {
+                    "type": "object",
+                    "properties": {
+                      "scripts": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "hosts": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "tools": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2048
+                        }
+                      },
+                      "hide": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": ["scripts"],
+                    "additionalProperties": false
+                  },
                   "pack": {
                     "type": "string",
                     "maxLength": 64,
@@ -1220,6 +1257,32 @@
                       },
                       "joinPre": {
                         "type": "boolean"
+                      },
+                      "contents": {
+                        "type": "string"
+                      },
+                      "videos": {
+                        "type": "string"
+                      },
+                      "toolLinks": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "address": {
+                              "type": "string"
+                            },
+                            "words": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60
+                            }
+                          },
+                          "required": ["address"],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": ["content"],
@@ -1542,6 +1605,43 @@
                       "required": ["address"],
                       "additionalProperties": false
                     }
+                  },
+                  "offline": {
+                    "type": "object",
+                    "properties": {
+                      "scripts": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "hosts": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "tools": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2048
+                        }
+                      },
+                      "hide": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": ["scripts"],
+                    "additionalProperties": false
                   }
                 },
                 "required": ["type", "start", "reader", "reading", "pages", "contents", "article"],
@@ -1968,6 +2068,32 @@
                       },
                       "joinPre": {
                         "type": "boolean"
+                      },
+                      "contents": {
+                        "type": "string"
+                      },
+                      "videos": {
+                        "type": "string"
+                      },
+                      "toolLinks": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "address": {
+                              "type": "string"
+                            },
+                            "words": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60
+                            }
+                          },
+                          "required": ["address"],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": ["content"],
@@ -2304,6 +2430,43 @@
                       "required": ["address"],
                       "additionalProperties": false
                     }
+                  },
+                  "offline": {
+                    "type": "object",
+                    "properties": {
+                      "scripts": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "hosts": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "tools": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2048
+                        }
+                      },
+                      "hide": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": ["scripts"],
+                    "additionalProperties": false
                   }
                 },
                 "required": [

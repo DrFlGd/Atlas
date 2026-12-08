@@ -86,8 +86,8 @@ describe('the guide', () => {
     // a map part of 3D models, a site with one host for each game,
     // and the three examples of finding a game by its name (one with the game's other names).
     // And a video part, a part that keeps the site's own look, a part with rules for answers,
-    // and a part whose menu names its sections.
-    expect(blocks.length).toBe(27);
+    // and a part whose menu names its sections. And a part with an offline copy of the site.
+    expect(blocks.length).toBe(28);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {
@@ -362,6 +362,47 @@ describe('checking a file', () => {
         }),
       ),
     ).toEqual(['parts[0].article.content']);
+  });
+
+  it('takes the page’s own contents, its videos and links to the site’s tools in article', () => {
+    const article = {
+      content: 'main article',
+      contents: '.toc a',
+      videos: 'figure.embed',
+      toolLinks: [{ address: '/tools/planner/*', words: 'Open in planner' }, { address: '/db/**' }],
+    };
+    expect(
+      checkSiteRules(
+        changed((f) => {
+          f.parts = [{ ...RULES_WIKI, article }];
+        }),
+      ).ok,
+    ).toBe(true);
+    expect(
+      fields(
+        changed((f) => {
+          f.parts = [
+            {
+              ...RULES_WIKI,
+              article: {
+                ...article,
+                toolLinks: [{ address: 'planner', words: '' }],
+              },
+            },
+          ];
+        }),
+      ),
+    ).toEqual(['parts[0].article.toolLinks[0].address', 'parts[0].article.toolLinks[0].words']);
+    // A piece the part's start does not hold.
+    expect(
+      fields(
+        changed((f) => {
+          f.parts = [
+            { ...RULES_WIKI, article: { ...article, toolLinks: [{ address: '/{guide}/x' }] } },
+          ];
+        }),
+      ),
+    ).toEqual(['parts[0].article.toolLinks[0].address']);
   });
 
   it('takes five forms of licence block, and names what is wrong with one', () => {
