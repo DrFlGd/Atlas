@@ -185,6 +185,18 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.41.0
+
+          - **Offline site.** For a site whose rules file allows it (in the shipped files, only maxroll's guides), the Atlas Importer keeps what the site's pages load while it reads them, and Atlas can show those pages with the site's own scripts in a closed window that cannot reach the internet. On maxroll this brings back the gear slots, skill trees and item hover cards in guides, the D2Planner and the Database. Press **Offline site** next to **Atlas look / Wiki's look / Original page**. Windows only for now.
+          - **Open in planner.** A guide's build box has an **Open in planner** button, which opens that build in the offline planner where the game keeps it.
+          - **On this page** follows a guide site's own table of contents, where its rules file names it, so it no longer lists related posts and repeated headings.
+          - **Video guides inside a guide** that showed only a picture now read as a video link.
+          - **A section's List view** shows each guide's own writer and date where they differ.
+
+          To get the offline site, read maxroll's guides again in the Atlas Importer 0.41.0. Saving builds to a maxroll account, sign-in and comments need the site and stay off.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.40.0
 
           - **One layout, and a Library with covers.** The Classic layout is retired. The Library shows covers (or cards, or a compact list) with "Carry on" where you left off, and the browser and Android builds say "Library" too.
