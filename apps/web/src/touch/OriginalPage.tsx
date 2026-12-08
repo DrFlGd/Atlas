@@ -7,6 +7,13 @@ import {
   type FrameSheet,
   type KeptSheetText,
 } from '../layoutFrame/frameText';
+import {
+  ATLAS_MARKS_SHEET,
+  addAtlasMarks,
+  markAt,
+  tickAt,
+  type MarksOf,
+} from '../originalView/atlasMarks';
 import { showOriginal, type OriginalShowing } from '../originalView/originalDom';
 import {
   ORIGINAL_FRAME_SHELL,
@@ -14,10 +21,13 @@ import {
   keptByAddress,
   originalLink,
 } from '../originalView/originalText';
+import { goToLocation, setFound } from '../state/actions';
 import { followAppLink } from '../state/checklists';
+import { entryLocations, showLocationsOnMap } from '../state/mapEntries';
+import { notedLocations, useOwnNotes } from '../state/ownNotes';
 import { pictureOf } from '../state/guides';
 import { useOriginals } from '../state/originals';
-import type { LoadedGame } from '../state/store';
+import { useAtlas, type LoadedGame } from '../state/store';
 
 /**
  * The view "Original page": a page of a wiki as the person saved it, with
@@ -130,10 +140,22 @@ const linkAt = (target: EventTarget | null): Element | null => {
   return typeof el?.closest === 'function' ? el.closest('a, area') : null;
 };
 
-/** Catches each press on a link of the page, and opens it where it goes. Returns how to stop. */
-function catchLinks(doc: Document): () => void {
+/**
+ * Catches each press on a link of the page, and opens it where it goes,
+ * and each press on a mark of the app's, and each tick changed. Returns
+ * how to stop.
+ */
+function catchLinks(doc: Document, onTick: (id: string, found: boolean) => void): () => void {
   const onPress = (event: MouseEvent) => {
     if (event.button > 1) return;
+    const mark = markAt(event.target);
+    if (mark) {
+      event.preventDefault();
+      if (event.type === 'auxclick') return;
+      if (mark.kind === 'map') showLocationsOnMap(mark.ids);
+      else goToLocation(mark.id);
+      return;
+    }
     const link = linkAt(event.target);
     if (!link) return;
     // Nothing in the frame opens by itself: the app opens it, or nothing does.
@@ -156,7 +178,13 @@ function catchLinks(doc: Document): () => void {
   doc.addEventListener('click', onPress);
   doc.addEventListener('auxclick', onPress);
   doc.addEventListener('submit', onSubmit, true);
+  const onChange = (event: Event) => {
+    const tick = tickAt(event.target);
+    if (tick) onTick(tick.id, tick.found);
+  };
+  doc.addEventListener('change', onChange);
   return () => {
+    doc.removeEventListener('change', onChange);
     doc.removeEventListener('click', onPress);
     doc.removeEventListener('auxclick', onPress);
     doc.removeEventListener('submit', onSubmit, true);
@@ -179,6 +207,33 @@ function fitHeight(doc: Document, frame: HTMLIFrameElement): () => void {
     observer?.disconnect();
     doc.removeEventListener('load', fit, true);
   };
+}
+
+/** What the marks of the app's on a page need from the game. */
+function marksOf(game: LoadedGame): MarksOf {
+  const { found } = useAtlas.getState();
+  const noted = notedLocations(game);
+  return {
+    locationsOf: (target) =>
+      entryLocations(game, target.includes(':guide:') ? 'page' : 'location', target),
+    trackable: (id) => game.counter.isTrackable(id),
+    found: (id) => found.has(id),
+    noted: (id) => noted.has(id),
+    nameOf: (id) => game.pack.locations.get(id)?.name ?? 'This location',
+  };
+}
+
+/** Adds the app's own sheet to the frame's, for its marks. */
+function addMarksSheet(doc: Document): void {
+  const view = doc.defaultView;
+  if (!view) return;
+  try {
+    const sheet = new view.CSSStyleSheet();
+    sheet.replaceSync(ATLAS_MARKS_SHEET);
+    doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+  } catch {
+    // Without its sheet, the marks are the browser's own buttons.
+  }
 }
 
 /** What the frame needs from the game to show a page. */
@@ -208,6 +263,13 @@ export function OriginalPage({
   const frame = useRef<HTMLIFrameElement>(null);
   const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading');
   const revision = useOriginals((s) => s.revision);
+  // The page in the frame, once shown: the app's marks are written into it again as they change.
+  const [shownDoc, setShownDoc] = useState<Document | null>(null);
+  const found = useAtlas((s) => s.found);
+  const notes = useOwnNotes((s) => s.own);
+  useEffect(() => {
+    if (shownDoc) addAtlasMarks(shownDoc, marksOf(game));
+  }, [shownDoc, game, found, notes]);
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
@@ -230,7 +292,15 @@ export function OriginalPage({
         return;
       }
       el.dataset.filled = 'true';
-      stops.push(catchLinks(doc), fitHeight(doc, el));
+      addMarksSheet(doc);
+      stops.push(
+        catchLinks(doc, (id, ticked) => {
+          // A tick that cannot change goes back: the marks are written again as they are.
+          if (!setFound(id, ticked)) addAtlasMarks(doc, marksOf(game));
+        }),
+        fitHeight(doc, el),
+      );
+      setShownDoc(doc);
       setState('shown');
     })();
     return () => {

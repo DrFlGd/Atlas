@@ -335,6 +335,8 @@ const ORIGINAL_PAGE = {
 <p class="rare">Bring a lantern.</p>
 <p><a href="https://wiki.example.org/wiki/Waystones" data-link-target="demo:guide:wiki-waystones">The waystones</a>
 <a href="#tides">Up</a></p>
+<p>Gather <a href="https://wiki.example.org/wiki/Saltleaf" data-link-target="demo:loc:0001">Saltleaf</a> and other <a href="https://wiki.example.org/wiki/Herbs" data-link-target="demo:guide:herbs">herbs</a>.</p>
+<p class="faked"><button data-atlas-press="map" data-atlas-ids="demo:loc:0002">Not the app’s</button></p>
 <img data-picture="demo:picture:wiki-waystone" alt="A waystone" width="40" height="40">
 <script>window.parent.document.title = 'ran';</script>
 <div class="box" onclick="window.parent.document.title = 'ran'" style="color: rgb(1, 2, 3); background-image: url(https://wiki.example.org/far.png)">Held</div>
@@ -425,6 +427,20 @@ test.describe('the original page', () => {
     );
     await page.keyboard.press('Escape');
 
+    // The app's own marks: on the map, and found, after each link to a location.
+    const marks = inside.locator('.atlas-marks');
+    await expect(marks).toHaveCount(2);
+    // A page's own element that says it is the app's is not: its marks are taken out.
+    await expect(inside.locator('.faked button')).not.toHaveAttribute('data-atlas-press');
+    const tick = inside.getByRole('checkbox', { name: 'Found: Saltleaf 1' });
+    await expect(tick).not.toBeChecked();
+    await tick.check();
+    await expect(tick).toBeChecked();
+    await expect.poll(() => page.evaluate(() => document.title)).not.toBe('ran');
+    // Shown found where the app shows it: in the marks written again.
+    await expect(inside.getByRole('checkbox', { name: 'Found: Saltleaf 1' })).toBeChecked();
+    await expect(inside.getByRole('button', { name: 'Show herbs on the map' })).toBeVisible();
+
     // A link the importer marked opens the app's page.
     await inside.getByText('The waystones').click();
     await expect(page.getByTestId('guides-page').locator('h1')).toHaveText('Waystones');
@@ -441,6 +457,12 @@ test.describe('the original page', () => {
     await page.getByTestId('guides-look').click();
     await page.getByTestId('guides-look-original').click();
     await expect(page.getByTestId('original-page')).toHaveAttribute('data-state', 'shown');
+
+    // The tick, from the app's record of what was found, once the page is shown again.
+    await expect(inside.getByRole('checkbox', { name: 'Found: Saltleaf 1' })).toBeChecked();
+    // A mark shows its location on the map.
+    await inside.getByRole('button', { name: 'Show Saltleaf 1 on the map' }).click();
+    await expect(page.getByTestId('guides-screen')).toBeHidden();
 
     // Nothing was asked of any site.
     expect(asked).toEqual([]);
