@@ -85,6 +85,12 @@ describe('guidePlainText', () => {
     ).toBe('Ember blade Type Sword A blade {box}.');
   });
 
+  it('keeps the words of a heading the page’s contents leave out, not its mark', () => {
+    expect(guidePlainText('## Setup {.unlisted}\n\nText {.unlisted}')).toBe(
+      'Setup Text {.unlisted}',
+    );
+  });
+
   it('keeps the words of a link to a section, not its section', () => {
     expect(guidePlainText('Read [the drops](pages:guide:top "#drops") first.')).toBe(
       'Read the drops first.',

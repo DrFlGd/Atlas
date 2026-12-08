@@ -364,6 +364,47 @@ describe('checking a file', () => {
     ).toEqual(['parts[0].article.content']);
   });
 
+  it('takes the page’s own contents, its videos and links to the site’s tools in article', () => {
+    const article = {
+      content: 'main article',
+      contents: '.toc a',
+      videos: 'figure.embed',
+      toolLinks: [{ address: '/tools/planner/*', words: 'Open in planner' }, { address: '/db/**' }],
+    };
+    expect(
+      checkSiteRules(
+        changed((f) => {
+          f.parts = [{ ...RULES_WIKI, article }];
+        }),
+      ).ok,
+    ).toBe(true);
+    expect(
+      fields(
+        changed((f) => {
+          f.parts = [
+            {
+              ...RULES_WIKI,
+              article: {
+                ...article,
+                toolLinks: [{ address: 'planner', words: '' }],
+              },
+            },
+          ];
+        }),
+      ),
+    ).toEqual(['parts[0].article.toolLinks[0].address', 'parts[0].article.toolLinks[0].words']);
+    // A piece the part's start does not hold.
+    expect(
+      fields(
+        changed((f) => {
+          f.parts = [
+            { ...RULES_WIKI, article: { ...article, toolLinks: [{ address: '/{guide}/x' }] } },
+          ];
+        }),
+      ),
+    ).toEqual(['parts[0].article.toolLinks[0].address']);
+  });
+
   it('takes five forms of licence block, and names what is wrong with one', () => {
     for (const licence of [
       { ask: true },

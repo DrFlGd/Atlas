@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { anyIdSchema, gameIdSchema, idOf, isOwnId, OWN_ID_PREFIX } from './ids';
 import { mapLinksReadSchema, mapLinksWriteSchema } from './mapLinks';
+import { toolLinksReadSchema, toolLinksWriteSchema } from './toolLinks';
 import { PAGE_LAYOUTS } from './pageLayout';
 import { MAX_SITE_WIDTH, MIN_SITE_WIDTH, PAGE_WIDTHS } from './pageWidth';
 import { heightRangeSchema, sceneSchemas } from './scene';
@@ -325,6 +326,14 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
   const mapLinksSchema = reading ? mapLinksReadSchema : mapLinksWriteSchema.optional();
 
   /**
+   * Which web links in the pack's pages lead to a tool of the game's site
+   * (a planner, a database; see `toolLinks.ts`): as the site's rules file
+   * gives them. Optional; an app that does not know it shows such links as
+   * web links. Read leniently: an entry that cannot be read is left out.
+   */
+  const toolLinksSchema = reading ? toolLinksReadSchema : toolLinksWriteSchema.optional();
+
+  /**
    * The pack's pages are one guide, read in order: each page leads on to
    * the next in the order of the contents (Previous and Next), as the
    * guide's own site orders them. Only `true`; left out for pages that are
@@ -358,6 +367,7 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
     siteWidth: reading ? descriptive(siteWidthSchema) : siteWidthSchema.optional(),
     pageLayout: reading ? descriptive(pageLayoutSchema) : pageLayoutSchema.optional(),
     mapLinks: mapLinksSchema,
+    toolLinks: toolLinksSchema,
     pagesInOrder: reading ? descriptive(pagesInOrderSchema) : pagesInOrderSchema.optional(),
     look: reading ? descriptive(lookKeptSchema) : lookKeptSchema.optional(),
   };

@@ -3083,7 +3083,9 @@ export function externalLink(href: string, base: string): string | null {
 /**
  * Sends clicks on links to other sites to the system browser instead of the
  * app's window, which has no browser around it. Only `http` and `https`
- * links are sent; the shell checks that again.
+ * links are sent; the shell checks that again. A link to a tool of the
+ * game's site (a planner) comes here too, marked `data-atlas-tool-link`
+ * (`TOOL_LINK_ATTRIBUTE` of `markdown.ts`).
  */
 export function openLinksOutside(bridge: DesktopBridge, root: Document = document): () => void {
   const onClick = (event: MouseEvent) => {

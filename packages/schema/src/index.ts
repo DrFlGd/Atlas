@@ -17,5 +17,6 @@ export * from './pageWidth';
 export * from './pageLayout';
 export * from './wikiLook';
 export * from './mapLinks';
+export * from './toolLinks';
 export * from './routes';
 export * from './scene';

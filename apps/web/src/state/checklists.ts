@@ -1,4 +1,4 @@
-import { tickChanges, type ChecklistItemEntry } from '@atlas/core';
+import { tickChanges, toolLinkFits, type ChecklistItemEntry } from '@atlas/core';
 import { parseId } from '@atlas/schema';
 import { applyProgress, goToLocation, goToRegion, notify, showMap } from './actions';
 import { guidesOf, pictureOf } from './guides';
@@ -202,7 +202,9 @@ export function followAppLink(
 
 /**
  * Markdown options for a pack: which in-app links can be followed, its
- * pictures, and the locations of a map web links name (see `mapLinks.ts`).
+ * pictures, the locations of a map web links name (see `mapLinks.ts`),
+ * and the web links that lead to a tool of its site (the manifest's
+ * `toolLinks`).
  */
 export function markdownOptionsFor(game: LoadedGame) {
   return {
@@ -210,5 +212,6 @@ export function markdownOptionsFor(game: LoadedGame) {
     picture: (id: string) => pictureOf(game, id),
     video: (id: string) => videoTileOf(game, id),
     mapLink: (href: string) => mapLinkOf(game, href),
+    toolLink: (href: string) => toolLinkFits(game.pack.manifest.toolLinks ?? [], href),
   };
 }

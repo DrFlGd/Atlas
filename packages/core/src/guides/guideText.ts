@@ -46,6 +46,8 @@ export function guidePlainText(source: string): string {
       .replace(/<((?:https?|mailto):[^>\s]+|[a-z0-9-]+:[a-z]+:[^>\s]+)>/gi, ' ')
       // Fences, headings, quotes, list marks, table rules and cells, emphasis.
       .replace(/^ {0,3}(`{3,}|~{3,}).*$/gm, ' ')
+      // The mark of a heading the page's contents leave out is no words of the page.
+      .replace(/^( {0,3}#{1,6}\s.*?)\s+\{\.unlisted\}[ \t]*$/gm, '$1')
       .replace(/^ {0,3}#{1,6}\s+/gm, '')
       .replace(/^ {0,3}>\s?/gm, '')
       .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
