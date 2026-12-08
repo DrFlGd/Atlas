@@ -125,6 +125,8 @@ const COMMANDS: &[&str] = &[
     "steam_status",
     "steam_set",
     "steam_restart",
+    "offline_site_facts",
+    "offline_site_open",
 ];
 
 /// The commands of a build with the `downloads` feature: "Download map
@@ -170,6 +172,7 @@ const DOWNLOAD_COMMANDS: &[&str] = &[
     "import_files_download",
     "import_keep_model",
     "library_style_texts",
+    "import_keep_offline",
     "import_fetch_look_file",
     "import_keep_look_text",
     "download_settings_get",

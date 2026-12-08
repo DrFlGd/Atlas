@@ -124,6 +124,13 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+# "Offline site" (src/offline/): answering every request of its window from
+# a game's offline copy of a site, and, in a build with downloads, keeping
+# the answers a page read in the import window got. WebView2's own
+# interfaces, through the same crates and versions Tauri's web view (wry)
+# uses (MIT, and MIT OR Apache-2.0), already in the build.
+webview2-com = "0.39.1"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
 
 [dev-dependencies]
 tokio = { version = "1.45", features = ["io-util", "net"] }
