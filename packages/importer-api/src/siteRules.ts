@@ -770,8 +770,8 @@ export type ToolLinkRule = z.infer<typeof toolLinkSchema>;
  * ("On this page"), and the page's other headings are written as headings
  * the contents leave out; `videos`, blocks of the content that each show a
  * video from another site, written as a link to the video (its address
- * from the block's link or frame, or from a picture whose address is a
- * known video site's still of the video); and `toolLinks`, see
+ * from the block's frame, or from a picture whose address is a known video
+ * site's still of the video); and `toolLinks`, see
  * {@link toolLinkSchema}.
  */
 const articleSchema = z.strictObject({
