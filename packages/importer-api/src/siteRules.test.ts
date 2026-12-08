@@ -86,8 +86,8 @@ describe('the guide', () => {
     // a map part of 3D models, a site with one host for each game,
     // and the three examples of finding a game by its name (one with the game's other names).
     // And a video part, a part that keeps the site's own look, a part with rules for answers,
-    // and a part whose menu names its sections.
-    expect(blocks.length).toBe(27);
+    // and a part whose menu names its sections. And a part with an offline copy of the site.
+    expect(blocks.length).toBe(28);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {

@@ -18,7 +18,7 @@ import { isReadingWay, readsInWindow, type ReadingWay } from './fetching';
 import type { AtlasImporter } from './index';
 import type { LayoutRead } from './siteRules';
 import { answerRulesOf, type AnswerRules } from './answers';
-import { MAX_ADDRESS_BEGINNINGS, addressBeginningProblem } from './sitePatterns';
+import { MAX_ADDRESS_BEGINNINGS, addressBeginningProblem, selectorProblem } from './sitePatterns';
 
 /** What an importer says about the site of an address (see {@link AtlasImporter.siteInfo}). */
 export interface SiteInfo {
@@ -119,6 +119,80 @@ export interface SiteInfo {
    * not know it leaves it out, and follows `robots.txt` for every address.
    */
   permission?: RecordedPermission;
+  /**
+   * Optional: an offline copy of the site, as its site rules file asks
+   * (`offline`, see `siteRules.ts`): what an app built with downloads keeps
+   * of the answers a page read in its window got, and how the copy is
+   * shown. An app that does not know it leaves it out.
+   */
+  offline?: SiteOffline;
+}
+
+/** Hosts, tool pages and selectors {@link SiteOffline} holds at most. */
+export const MAX_OFFLINE_SITE_HOSTS = 21;
+export const MAX_OFFLINE_SITE_TOOLS = 10;
+export const MAX_OFFLINE_SITE_HIDE = 20;
+
+/**
+ * An offline copy of a site (see {@link SiteInfo.offline}), for the
+ * address it was asked for: everything in full, nothing left to fill in.
+ */
+export interface SiteOffline {
+  /**
+   * The hosts whose answers are kept (GET, status 200): the host of the
+   * address first, then the others its file names, each a lowercase host
+   * name, at most {@link MAX_OFFLINE_SITE_HOSTS}.
+   */
+  hosts: string[];
+  /**
+   * The site's tool pages for the game of the address, each a full `https`
+   * address on one of `hosts`, opened once per game in the window so that
+   * their code and data are kept; never read as a page. At most
+   * {@link MAX_OFFLINE_SITE_TOOLS}.
+   */
+  tools: string[];
+  /** Selectors of elements hidden in the offline window, at most {@link MAX_OFFLINE_SITE_HIDE}. */
+  hide: string[];
+}
+
+/**
+ * An offline copy an importer gives, checked: nothing when its hosts are
+ * not host names; tool pages that are not `https` on those hosts, and
+ * selectors that are not one selector each, are left out.
+ */
+export function siteOfflineOf(value: unknown): SiteOffline | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { hosts, tools, hide } = value as Record<string, unknown>;
+  if (!Array.isArray(hosts) || hosts.length === 0 || hosts.length > MAX_OFFLINE_SITE_HOSTS) {
+    return null;
+  }
+  const names: string[] = [];
+  for (const host of hosts as unknown[]) {
+    if (typeof host !== 'string' || !HOST_NAME.test(host)) return null;
+    if (!names.includes(host)) names.push(host);
+  }
+  const pages: string[] = [];
+  for (const tool of Array.isArray(tools) ? (tools as unknown[]) : []) {
+    if (pages.length >= MAX_OFFLINE_SITE_TOOLS || typeof tool !== 'string') continue;
+    let url: URL;
+    try {
+      url = new URL(tool);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) continue;
+    if (!names.includes(url.hostname)) continue;
+    url.hash = '';
+    if (!pages.includes(url.href)) pages.push(url.href);
+  }
+  const selectors: string[] = [];
+  for (const one of Array.isArray(hide) ? (hide as unknown[]) : []) {
+    if (selectors.length >= MAX_OFFLINE_SITE_HIDE || typeof one !== 'string') continue;
+    if (selectorProblem(one) === null && !/[<>@\\]/u.test(one) && !selectors.includes(one)) {
+      selectors.push(one);
+    }
+  }
+  return { hosts: names, tools: pages, hide: selectors };
 }
 
 /** A permission a site gave, as a file of the person's records it (see {@link SiteInfo.permission}). */
@@ -379,6 +453,7 @@ export function siteInfoOf(
     keepOff,
     permission,
     answers,
+    offline,
   } = given as Record<string, unknown>;
   if (typeof key !== 'string' || key.length > MAX_SITE_KEY_CHARS || !SITE_KEY.test(key)) {
     return fallback;
@@ -422,7 +497,14 @@ export function siteInfoOf(
     ...keepOffOf(keepOff),
     ...permissionOf(permission),
     ...answersOf(answers),
+    ...offlineOf(offline),
   };
+}
+
+/** The offline copy an importer gives, when it is usable. */
+function offlineOf(value: unknown): { offline?: SiteOffline } {
+  const offline = siteOfflineOf(value);
+  return offline ? { offline } : {};
 }
 
 /** The usable rules of an importer's `answers`, when it gives any. */

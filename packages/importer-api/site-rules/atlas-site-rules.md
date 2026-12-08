@@ -733,6 +733,52 @@ With this part, a page's link to `https://maps.example.org/isle/harbour?spot=17`
 2. **The saved pages.** In each saved page, look at the address (`href`) of every link that leads to a location of a map. Each must fit an entry: its host among the entry's hosts, its path matching `address`, and the id where the entry says. Look too at the links to the map that name no location, such as a link to the map's first page: they must fit no entry, or fit one and hold no id. Say in your report how many links of each page fit, and on which hosts.
 3. **In Atlas, by the owner.** With the map in Atlas and shown under one title with the wiki or guide, the owner opens a page of it: a link that fits an entry and finds its location is shown as a link of the app and opens the map at that location; a link that finds none is shown as a link to the web, as before. Tell the owner which page and which link to try.
 
+## An offline copy of the site
+
+Some guide sites draw their most useful pages with their own scripts: a planner, a database, the cards that show when the pointer rests on an item. Saved text cannot hold those. A wiki or guide part may then ask for an offline copy of the site, in a section `offline`: the Importer keeps the answers the site's pages got, scripts included, and Atlas plays them back in a closed window with no network at all ("Offline site"). It is off unless a file asks for it, and any site's file may.
+
+```json
+{
+  "format": "atlas-site-rules",
+  "version": 1,
+  "site": { "id": "example-builds", "name": "Example Builds", "hosts": ["builds.example.org"] },
+  "parts": [
+    {
+      "type": "guide",
+      "reader": "rules",
+      "start": "/{game}",
+      "pages": { "include": ["/{game}", "/{game}/guides/*"] },
+      "contents": { "from": "links" },
+      "order": { "from": "menu" },
+      "article": { "content": "#guide-text", "title": "h1" },
+      "reading": { "ways": ["window", "browse"] },
+      "offline": {
+        "scripts": true,
+        "hosts": ["files.example.org", "data.example.org"],
+        "tools": ["/{game}/planner", "/{game}/database"],
+        "hide": ["#adblock-notice", ".ad-slot"]
+      }
+    }
+  ]
+}
+```
+
+| Field     | Needed | Form                                                  | Meaning                                                                                                                                                                                                                      |
+| --------- | ------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts` | yes    | `true`                                                | The site's own scripts are kept and run, offline only                                                                                                                                                                        |
+| `hosts`   | no     | list of 1 to 20 host names                            | Hosts whose answers are kept besides the site's own (which always are), each named in full, such as the host of the site's files or of its data. No wildcard, and no host of `site.hosts`                                    |
+| `tools`   | no     | list of 1 to 10 addresses (a path, or a full address) | The site's tool pages, opened once for each game in the app's window, with the part's pause, so that their code and data are kept. Pieces of the part's `start` only (`{game}`), no `*`. A tool page is never read as a page |
+| `hide`    | no     | list of 1 to 20 selectors                             | Elements hidden in the offline window, such as a notice that advertising could not load                                                                                                                                      |
+
+How it works.
+
+- **Keeping.** Only an Importer built with downloads keeps answers, on Windows only, and only of pages read in the app's window or as the owner browses (`reading.ways` must hold `window` or `browse`). While such a page is open, it keeps each answer the page itself got (GET, status 200) from the site's hosts and from `hosts`: the address, the type and the body. It never keeps a cookie or a request header, and asks for nothing of its own; what the window loads does not change. On other systems the reading log says that offline copies are kept on Windows only, and reading goes on as usual. The copy is kept with the game, in its folder (`offline/`), within limits on its size.
+- **Tools.** Once a game's first page is kept in a session read in the window, each address of `tools` is opened in the same window, as a page is, with the pause; nothing of it becomes a page of the game. A person who browses opens the tools themselves.
+- **Playing.** Atlas opens the copy in a window of its own, "Offline site", from the page-look menu of a page the copy holds, or from a link of a page to an address it holds (a planner link of a build, say). That window answers every request from the copy, at the site's own addresses, and refuses everything else: nothing reaches the internet. It can call no command of the app, opens no other window, downloads nothing and goes to no other host. What the site's scripts store (a planner's own changes) stays in a folder of that window's own for that game. Atlas offers it on Windows only.
+- **Hiding.** Advertising cannot load offline, and some sites then show a notice about it. List what to hide in `hide`.
+
+**How to check it.** Look at the saved pages: every host of the files and data the pages and tools load is the site's own or in `hosts`. Name each in full. For `hide`, find the notice's element in the saved page or in the site's style sheet, and name it by a class or an id that does not change with each build of the site.
+
 ## A site that is not read
 
 The third shape of the format says that a site is not read at all, by any reader and in any way. It covers a domain and every host under it: this is the one place where a whole domain is matched. Its name is `<id>.refused.atlas-site.json`.
