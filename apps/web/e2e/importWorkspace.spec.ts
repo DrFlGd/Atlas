@@ -125,6 +125,109 @@ test('an import opens on Overview, with five tabs; its site chip opens Site sett
   expect(realErrors(errors)).toEqual([]);
 });
 
+/** The made-up Harbour Wiki, whose rules file comes with the made-up "Other wikis" importer. */
+const HARBOUR = {
+  headings: [{ title: 'The harbour', pages: ['Quay', 'Boats'] }],
+  pages: {
+    Quay: {
+      title: 'Quay',
+      body: 'The quay is made of grey stone.',
+      links: ['Boats'],
+      licence: 'https://creativecommons.org/licenses/by-sa/3.0/',
+    },
+    Boats: {
+      title: 'Boats',
+      body: 'Two oars each.',
+      licence: 'https://creativecommons.org/licenses/by-sa/3.0/',
+    },
+  },
+};
+
+/** Adds the Harbour Wiki's page Quay, read by itself, and leaves the steps by Done. */
+async function addQuay(page: Page) {
+  await openAdd(page);
+  await page.getByTestId('add-map-url').fill('https://harbour.example.net/wiki/Contents');
+  await page.getByTestId('add-map-url').press('Enter');
+  const flow = page.getByTestId('library-flow');
+  await expect(flow).toHaveAttribute('data-phase', /^(choose|how)$/, { timeout: 30_000 });
+  if ((await flow.getAttribute('data-phase')) === 'how') {
+    await flow.getByTestId('add-how-go').click();
+    await expect(flow).toHaveAttribute('data-phase', 'choose', { timeout: 30_000 });
+  }
+  await page
+    .getByTestId('add-map-choose-page')
+    .filter({ hasText: 'Quay' })
+    .getByRole('checkbox')
+    .check();
+  await page.getByTestId('add-map-choose-confirm').click();
+  await expect(flow).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });
+  await flow.getByTestId('library-flow-close').click();
+  await expect(view(page)).toHaveAttribute('data-pack', /harbour/);
+}
+
+/** The width of each setting's control in the form, by its field. */
+const controlWidths = (page: Page) =>
+  page.getByTestId('rules-form-setting').evaluateAll((settings) =>
+    settings.map((setting) => {
+      const control = setting.querySelector(
+        'select, textarea, input:not([type="radio"]):not([type="checkbox"]), .rules-form-ticks, .follow-links-options',
+      );
+      return {
+        field: (setting as HTMLElement).dataset.field ?? '',
+        width: control ? control.getBoundingClientRect().width : 0,
+      };
+    }),
+  );
+
+test('Site settings gives every setting room for its control, at a laptop’s window sizes and narrower', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1600, height: 930 });
+  await setUp(page, true, { others: { 'harbour.example.net': HARBOUR } });
+  await addQuay(page);
+  await page.getByTestId('import-tab-site').click();
+  const form = page.getByTestId('rules-form');
+  await expect(form).toHaveClass(/rules-form-rows/);
+  const licence = form.locator('[data-testid="rules-form-setting"][data-field="site.licence"]');
+  const name = licence.locator('legend');
+  const choices = licence.locator('.follow-links-options');
+  await expect(choices.locator('.follow-links-option')).toHaveCount(6);
+
+  for (const [width, height] of [
+    [1600, 930],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    // The licence's choices read in lines, not a word to a line (they were about 100 pixels wide).
+    const options = await choices
+      .locator('.follow-links-option')
+      .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().width));
+    expect(Math.min(...options), `licence choices at ${width}`).toBeGreaterThan(320);
+    // Its name at the left of its choices, on the line of the first.
+    const nameBox = (await name.boundingBox())!;
+    const choicesBox = (await choices.boundingBox())!;
+    expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(choicesBox.x);
+    expect(Math.abs(nameBox.y - choicesBox.y)).toBeLessThan(12);
+    // Every other setting too: a number box is the narrowest, at 9 characters or so.
+    for (const { field, width: wide } of await controlWidths(page)) {
+      expect(wide, `${field} at ${width}`).toBeGreaterThan(140);
+    }
+  }
+
+  // Too narrow for names beside the controls: each name goes above its control, at full width.
+  await page.setViewportSize({ width: 1040, height: 760 });
+  const nameBox = (await name.boundingBox())!;
+  const choicesBox = (await choices.boundingBox())!;
+  expect(nameBox.y + nameBox.height).toBeLessThanOrEqual(choicesBox.y + 1);
+  expect(Math.abs(nameBox.x - choicesBox.x)).toBeLessThan(2);
+  for (const { field, width: wide } of await controlWidths(page)) {
+    expect(wide, `${field} at 1040`).toBeGreaterThan(140);
+  }
+  expect(realErrors(errors)).toEqual([]);
+});
+
 test('Settings lists its topics in a menu at the side, and finds a setting by its words', async ({
   page,
 }) => {
