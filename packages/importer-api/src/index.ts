@@ -1573,7 +1573,16 @@ export interface ImportSuccess {
  *   names there;
  * - on a picture (`<img>`), `data-picture`, the id of the pack's picture
  *   it is (see `Picture` in `@atlas/schema`): the app shows that picture's
- *   file, since it shows nothing from the site.
+ *   file, since it shows nothing from the site;
+ * - tabs and folding parts the site's scripts switched, as the web marks
+ *   them (WAI-ARIA), for the app to switch: a `tablist` whose tabs
+ *   (`role="tab"`) name their panels by `aria-controls` and say which is
+ *   shown by `aria-selected`, and any other element with `aria-expanded`
+ *   that names the parts it opens by `aria-controls`. On a `tablist`,
+ *   `data-tab-on` and `data-tab-off` name the classes the site's script
+ *   gives the tab shown and the others, and `data-panel-on` and
+ *   `data-panel-off` those of the panels, separated by spaces: the app
+ *   moves them as it switches.
  */
 export interface OriginalPage {
   /** The guide the page (or one chapter of it) became. */
