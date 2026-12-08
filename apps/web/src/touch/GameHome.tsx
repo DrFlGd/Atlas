@@ -142,7 +142,11 @@ function Home({ game }: { game: LoadedGame }) {
   ].filter((chip) => chip !== null);
   const manifest = game.pack.manifest;
   const site = manifest.schemaVersion === 2 ? manifest.source?.site : undefined;
-  const levels = maps.reduce((sum, map) => sum + game.pack.layersOf(map.id).length, 0);
+  // Levels as the Library counts them: those of a map that has more than one.
+  const levels = maps.reduce((sum, map) => {
+    const count = game.pack.layersOf(map.id).length;
+    return sum + (count > 1 ? count : 0);
+  }, 0);
 
   const openMap = (id: string) => {
     showMap(id);
@@ -279,9 +283,9 @@ function Home({ game }: { game: LoadedGame }) {
                   <h2 className="touch-group-title" id="game-home-maps">
                     Maps
                   </h2>
-                  <span className="touch-figure">
-                    {maps.length === 1 ? '1 map' : `${numberFormat.format(maps.length)} maps`},{' '}
-                    {levels === 1 ? '1 level' : `${numberFormat.format(levels)} levels`}
+                  <span className="touch-figure" data-testid="game-home-maps-figure">
+                    {maps.length === 1 ? '1 map' : `${numberFormat.format(maps.length)} maps`}
+                    {levels > 0 ? `, ${numberFormat.format(levels)} levels` : ''}
                   </span>
                 </div>
                 <ul className="touch-plain-list game-home-maps">
