@@ -2010,11 +2010,25 @@
 }
 
 .import-head {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
   gap: 16px;
   padding: 20px 28px 14px;
+}
+
+/* "More" of an import: its menu under the button, over the tabs. */
+.import-head > .library-more-anchor {
+  right: 28px;
+  z-index: 20;
+}
+
+/* What a row of More asks first (deleting, starting again): under the head, before the tabs. */
+.import-confirm {
+  flex: none;
+  max-width: 760px;
+  padding: 0 28px 14px;
 }
 
 .import-cover {

@@ -228,6 +228,65 @@ test('Site settings gives every setting room for its control, at a laptop’s wi
   expect(realErrors(errors)).toEqual([]);
 });
 
+test('More on an import opens its menu there: the Import workspace stays, and Esc closes it', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1600, height: 930 });
+  await setUp(page, true, { others: { 'harbour.example.net': HARBOUR } });
+  await addQuay(page);
+  const shown = page.getByTestId('workspace-switch');
+  const more = view(page).getByTestId('import-more');
+  const menu = view(page).getByTestId('library-more-menu');
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+
+  // More opens its menu under the button, in the import: nothing goes to the Library.
+  await more.click();
+  await expect(menu).toBeVisible();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(shown).toHaveAttribute('data-value', 'import');
+  await expect(page.getByTestId('import-workspace')).toHaveAttribute('data-pane', 'imports');
+  await expect(page.getByTestId('library')).toHaveCount(0);
+  await expect(menu.getByTestId('game-tags')).toBeVisible();
+  await expect(menu.getByTestId('delete-pack')).toBeVisible();
+  const moreBox = (await more.boundingBox())!;
+  const menuBox = (await menu.boundingBox())!;
+  expect(menuBox.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height - 8);
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(moreBox.x + moreBox.width + 1);
+
+  // Esc closes it; More again opens it, and pressing More once more closes it.
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await more.click();
+  await expect(menu).toBeVisible();
+  await more.click();
+  await expect(menu).toHaveCount(0);
+
+  // A row that asks first asks here, under the head; Cancel leaves the import as it was.
+  await more.click();
+  await menu.getByTestId('delete-pack').click();
+  await expect(menu).toHaveCount(0);
+  const confirm = view(page).getByTestId('import-confirm');
+  await expect(confirm).toContainText('Delete the wiki');
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toHaveCount(0);
+
+  // Tags open their dialog over the import.
+  await more.click();
+  await menu.getByTestId('game-tags').click();
+  await expect(page.getByRole('dialog')).toContainText('Tags of');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(shown).toHaveAttribute('data-value', 'import');
+  await expect(view(page)).toHaveAttribute('data-pack', /harbour/);
+
+  // A tab closes the menu.
+  await more.click();
+  await page.getByTestId('import-tab-activity').click();
+  await expect(menu).toHaveCount(0);
+  expect(realErrors(errors)).toEqual([]);
+});
+
 test('Settings lists its topics in a menu at the side, and finds a setting by its words', async ({
   page,
 }) => {
