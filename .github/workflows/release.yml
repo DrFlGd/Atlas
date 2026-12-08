@@ -185,6 +185,14 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.41.2
+
+          - **Original page:** tabs switch when you press them, and rows that open (such as a guide's Essentials) keep their title and arrow on one line and open when pressed.
+          - Rules files can follow the links of more parts of a page ("contents.also") and the addresses a page's scripts hold ("contents.scripts"), for menus a script fills.
+          - Steam: two changes to the Steam shortcuts in the same moment no longer lose the first backup.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.41.1
 
           - **Site settings** in the Atlas Importer give each setting room for its choices, also in a narrower window.
