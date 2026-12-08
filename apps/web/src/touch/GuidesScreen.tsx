@@ -1179,6 +1179,14 @@ function EntryList({
   by?: OpenedBy;
 }) {
   const [count, setCount] = useState(ROWS_AT_ONCE);
+  // Each page's own credit (its writer, "Updated …") under its name, where the pages do not all
+  // share one, as a wiki's pages share its contributors.
+  const credits = new Set(
+    entries.flatMap((entry) =>
+      entry.kind === 'page' && entry.guide.source?.credit ? [entry.guide.source.credit] : [],
+    ),
+  );
+  const ownCredits = credits.size > 1;
   return (
     <ul className="touch-plain-list guides-entries">
       {entries.slice(0, count).map((entry) =>
@@ -1209,7 +1217,16 @@ function EntryList({
               }}
             >
               <UiIcon name="book" size={20} />
-              <span className="guides-entry-name">{entry.guide.title}</span>
+              {ownCredits && entry.guide.source?.credit ? (
+                <span className="guides-entry-name">
+                  {entry.guide.title}
+                  <span className="guides-entry-credit" data-testid="guides-page-credit">
+                    {entry.guide.source.credit}
+                  </span>
+                </span>
+              ) : (
+                <span className="guides-entry-name">{entry.guide.title}</span>
+              )}
               {entry.pages > 0 ? (
                 <span className="touch-figure">{`${pagesText(entry.pages)} under it`}</span>
               ) : null}

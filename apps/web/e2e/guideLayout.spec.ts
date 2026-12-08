@@ -115,6 +115,83 @@ test.describe('in a wide window', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a page’s contents leave out unlisted headings, a tool of the site is a button, and a list shows each page’s own credit', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    await page.route('**/packs/demo/manifest.json', async (route) => {
+      const response = await route.fetch();
+      const manifest = (await response.json()) as Record<string, unknown>;
+      await route.fulfill({
+        json: {
+          ...manifest,
+          pageLayout: 'guide',
+          toolLinks: [{ hosts: ['wiki.example.org'], address: '/tools/planner/*' }],
+        },
+      });
+    });
+    const credits: Record<string, string> = {
+      'demo:guide:wiki-blades': 'Ada Reed · Updated March 3, 2026',
+      'demo:guide:wiki-stonebreaker-maul': 'Bo Fen · Updated May 9, 2026',
+    };
+    await page.route('**/packs/demo/guides.json', async (route) => {
+      const response = await route.fetch();
+      type Guide = { id: string; body: string; source?: Record<string, unknown> };
+      const all = (await response.json()) as Guide[];
+      await route.fulfill({
+        response,
+        json: all.map((guide): Guide => {
+          if (guide.id === 'demo:guide:wiki-travel') {
+            return {
+              ...guide,
+              body: guide.body
+                .replace('### At night', '### At night {.unlisted}')
+                .replace(
+                  '## By boat',
+                  '[Open in planner](https://wiki.example.org/tools/planner/ab12#x9)\n\n## By boat',
+                ),
+            };
+          }
+          const credit = credits[guide.id];
+          return credit && guide.source ? { ...guide, source: { ...guide.source, credit } } : guide;
+        }),
+      });
+    });
+    await openGuides(page);
+    const guides = page.getByTestId('guides-screen');
+    const bar = guides.getByTestId('guide-bar');
+    await bar.getByTestId('guide-bar-entry').first().click();
+    await bar
+      .getByTestId('guide-bar-menu')
+      .getByTestId('guide-bar-row')
+      .filter({ hasText: 'Getting around' })
+      .click();
+    const article = guides.getByTestId('guides-page');
+    // The heading stays in the text, without its mark, and off the list.
+    await expect(article.locator('.guides-page-body h3')).toHaveText('At night');
+    await expect(article.getByTestId('guide-aside').getByTestId('on-this-page-entry')).toHaveText([
+      /1\s*On foot/,
+      /2\s*By boat/,
+      /3\s*By waystone/,
+    ]);
+    const tool = article.locator('.guides-page-body a.tool-link');
+    await expect(tool).toHaveText('Open in planner');
+    await expect(tool).toHaveAttribute('data-atlas-tool-link', '');
+    await expect(tool).toHaveAttribute('href', 'https://wiki.example.org/tools/planner/ab12#x9');
+    await expect(tool).toHaveCSS('border-top-style', 'solid');
+
+    // The pages of a section as a list: each with its own credit, as the pages differ.
+    await bar.getByTestId('guide-bar-entry').nth(2).click();
+    await bar.getByTestId('guide-bar-row-lead').click();
+    const contents = guides.getByTestId('guides-contents');
+    await contents.getByTestId('guides-section-view-list').click();
+    await expect(contents.getByTestId('guides-page-credit')).toContainText([
+      'Ada Reed · Updated March 3, 2026',
+      'Bo Fen · Updated May 9, 2026',
+    ]);
+    expect(errors).toEqual([]);
+  });
+
   test('the page-look button changes the layout of a source, and the choice is kept', async ({
     page,
   }) => {
