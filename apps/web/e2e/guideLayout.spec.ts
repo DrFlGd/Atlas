@@ -136,7 +136,11 @@ test.describe('in a wide window', () => {
     };
     await page.route('**/packs/demo/guides.json', async (route) => {
       const response = await route.fetch();
-      type Guide = { id: string; body: string; source?: Record<string, unknown> };
+      interface Guide {
+        id: string;
+        body: string;
+        source?: Record<string, unknown>;
+      }
       const all = (await response.json()) as Guide[];
       await route.fulfill({
         response,
