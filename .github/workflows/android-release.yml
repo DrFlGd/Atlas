@@ -192,6 +192,12 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.41.0
+
+          - **On this page** follows a guide site's own table of contents, where its rules file names it.
+          - **Video guides inside a guide** that showed only a picture now read as a video link.
+          - **Open in planner** buttons on a guide's build boxes. The offline site itself opens in the Windows app only.
+
           ## New in 0.40.0
 
           - **One layout, and a Library with covers.** The Classic layout is retired, and "Games" is now "Library".
