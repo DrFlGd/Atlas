@@ -1,5 +1,5 @@
 import { addressBegins, checkPageObservations, type PageObservations } from '@atlas/importer-api';
-import type { DesktopBridge, ImportReport, PollResult } from '../desktop';
+import type { DesktopBridge, ImportReport, OfflineAsk, PollResult } from '../desktop';
 import type { RunState } from './importRun';
 import { keptOffMessage } from './siteLimits';
 
@@ -184,6 +184,11 @@ export interface WindowRequest {
    * read: an error is ignored.
    */
   afterRead?: () => Promise<void>;
+  /**
+   * What a window opened for the page keeps for an offline copy of its
+   * site (`SiteInfo.offline`); a kept window keeps what it was opened with.
+   */
+  offline?: OfflineAsk;
 }
 
 /** What reading in the window needs from the app. */
@@ -277,7 +282,11 @@ export class PageWindows {
     // An address the site's rules file keeps the app off is never opened, nor moved to.
     if (addressBegins(request.keepOff, url))
       return { state: 'failed', message: keptOffMessage(url) };
-    const importer = { id: request.importer.id, waitSeconds };
+    const importer = {
+      id: request.importer.id,
+      waitSeconds,
+      ...(request.offline ? { offline: request.offline } : {}),
+    };
     const keepFor = measure === null ? request.keepFor : null;
     const keep = keepFor !== null;
     const startedAt = deps.now();

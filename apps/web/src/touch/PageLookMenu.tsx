@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { LookChoice, PageLayout } from '@atlas/schema';
 import { UiIcon } from '../components/icons';
-import type { GuideSource } from '../state/guideSources';
+import { desktop, offlineSiteHolds, openOfflineSite, packFolderOf } from '../desktop';
+import { notify } from '../state/actions';
+import { sourceOfEntry, type GuideSource } from '../state/guideSources';
+import { guidesOf } from '../state/guides';
 import { canChangeOwnPages, chooseLook, lookOf, useOwnPages } from '../state/ownPages';
 import { useOriginals } from '../state/originals';
 import {
@@ -11,6 +14,7 @@ import {
   usePageLayouts,
 } from '../state/pageLayoutChoice';
 import type { LoadedGame } from '../state/store';
+import { currentPlace, useReader } from './reader';
 
 /** The looks a wiki's pages are shown in, as the menu names them. */
 const LOOK_NAMES: readonly { look: LookChoice; name: string; says: string }[] = [
@@ -44,6 +48,37 @@ const LAYOUT_NAMES: readonly { layout: PageLayout; name: string; says: string }[
     says: 'The menu in a bar across the top, the page’s headings beside the page, the text wider.',
   },
 ];
+
+/** The fourth choice: the page in the game's offline copy of its site, in a window of its own. */
+const OFFLINE_NAME = {
+  name: 'Offline site',
+  says: 'The site itself, with its own scripts, from what was saved with the game, in a window of its own. Nothing reaches the internet.',
+};
+
+/**
+ * The game and address of the page shown, when the game keeps an offline
+ * copy of its site that holds it and this app opens it (the desktop app on
+ * Windows): for "Offline site". Null everywhere else.
+ */
+function useOfflinePage(game: LoadedGame): { packId: string; url: string } | null {
+  const place = useReader(currentPlace);
+  const guideId = place.kind === 'page' ? place.guideId : null;
+  const url = guideId ? guidesOf(game).contents.guide(guideId)?.source?.url : undefined;
+  const owner = guideId ? sourceOfEntry(game, guideId) : undefined;
+  const packId = packFolderOf((owner?.pack ?? game.pack).baseUrl.href) ?? game.entry.id;
+  const [held, setHeld] = useState<{ packId: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!desktop || !url) return;
+    let current = true;
+    void offlineSiteHolds(packId, url).then((holds) => {
+      if (current) setHeld(holds ? { packId, url } : null);
+    });
+    return () => {
+      current = false;
+    };
+  }, [packId, url]);
+  return held !== null && held.packId === packId && held.url === url ? held : null;
+}
 
 /**
  * "Atlas look", "Wiki's look" or "Original page", beside "Page width" in
@@ -87,9 +122,12 @@ export function PageLookMenu({
   const siteLayout = source ? packPageLayout(source) : null;
   // The look is kept with the person's own pages; the layout on the device.
   const canLook = canChangeOwnPages(state);
-  const offered = lookOffered || layout !== null;
-  const can = canLook || layout !== null;
-  const count = (lookOffered ? names.length : 0) + (layout !== null ? LAYOUT_NAMES.length : 0);
+  const offline = useOfflinePage(game);
+  const offered = lookOffered || layout !== null || offline !== null;
+  const can = canLook || layout !== null || offline !== null;
+  const shownChoices =
+    (lookOffered ? names.length : 0) + (layout !== null ? LAYOUT_NAMES.length : 0);
+  const count = shownChoices + (offline ? 1 : 0);
   const [open, setOpen] = useState(false);
   const menu = useId();
   const root = useRef<HTMLSpanElement>(null);
@@ -245,6 +283,34 @@ export function PageLookMenu({
             <p className="guides-width-note">
               The layout is kept on this device, for the pages of this source.
             </p>
+          ) : null}
+          {offline ? (
+            <button
+              ref={(button) => {
+                items.current[shownChoices] = button;
+              }}
+              type="button"
+              role="menuitem"
+              className={
+                shownChoices > 0 ? 'guides-width-item guides-width-item-apart' : 'guides-width-item'
+              }
+              data-testid="guides-look-offline"
+              onClick={() => {
+                setOpen(false);
+                openOfflineSite(offline.packId, offline.url).catch((error: unknown) => {
+                  notify(
+                    `The offline site could not be opened: ${error instanceof Error ? error.message : String(error)}`,
+                    'error',
+                  );
+                });
+              }}
+            >
+              <span className="guides-width-check" aria-hidden="true" />
+              <span className="guides-width-words">
+                <span className="guides-width-name">{OFFLINE_NAME.name}</span>
+                <span className="guides-width-says">{OFFLINE_NAME.says}</span>
+              </span>
+            </button>
           ) : null}
         </div>
       ) : null}
