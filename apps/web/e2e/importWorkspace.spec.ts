@@ -292,15 +292,22 @@ test('while steps of adding are shown, the other ways say to press Done first; a
 }) => {
   test.setTimeout(120_000);
   const errors = collectErrors(page);
-  await setUp(page, true, { wiki: EXAMPLE_WIKI });
+  await setUp(page, true, { wiki: EXAMPLE_WIKI, others: { 'harbour.example.net': HARBOUR } });
   await openAdd(page);
   const flow = page.getByTestId('library-flow');
   const several = page.getByTestId('add-way-several');
   await expect(several).toBeEnabled();
 
+  // A site's limits say where they come from: its rules file, or its importer when none names it.
+  const from = page.getByTestId('add-limits-from');
+  await page.getByTestId('add-map-url').fill('https://harbour.example.net/wiki/Quay');
+  await expect(from).toHaveText('From the rules file for Harbour Wiki.');
   // A map site read one window at a time: "1 window", not "1 windows".
   await page.getByTestId('add-map-url').fill(url('test-valley', 'east-field'));
   await expect(page.getByTestId('add-limit-at-once')).toHaveText(/^1\s*window at a time$/);
+  await expect(from).toHaveText(
+    'Set by the importer Demo map site: no rules file names this site.',
+  );
 
   // Added: the steps say it is done, without a count of pages a map does not have.
   await page.getByTestId('add-map-url').press('Enter');

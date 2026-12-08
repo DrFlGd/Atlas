@@ -618,7 +618,11 @@ function SiteLimits({ facts }: { facts: SiteFacts }) {
         </span>
       </div>
       <p className="add-limits-foot">
-        <span>From the rules file for {facts.title}.</span>
+        <span data-testid="add-limits-from">
+          {facts.fromFile
+            ? `From the rules file for ${facts.title}.`
+            : `Set by the importer ${facts.title}: no rules file names this site.`}
+        </span>
         {sites ? (
           <button
             type="button"
