@@ -26,7 +26,7 @@ import {
   stopRun,
   useImport,
 } from './importing';
-import { RUN_PAUSE_MS, stopReasonText, type RunState } from './importRun';
+import { stopReasonText, type RunState } from './importRun';
 import { SETTINGS, progressStore } from './services';
 import { useAtlas } from './store';
 
@@ -487,8 +487,8 @@ export async function startGames(): Promise<void> {
     let lastRead = 0;
     let noDataInARow = 0;
     const waitPause = async (url: string) => {
-      // The pause of the site's rules file between two pages, never less than the app's own.
-      const ms = Math.max(RUN_PAUSE_MS, sitePauseMs(importer, url));
+      // The pause of the site's rules file between two pages, as written (the app's own when it sets none).
+      const ms = sitePauseMs(importer, url);
       const left = lastRead + ms - Date.now();
       if (lastRead === 0 || left <= 0) return;
       showGamesStep('going');
