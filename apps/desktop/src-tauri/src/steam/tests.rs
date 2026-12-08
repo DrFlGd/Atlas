@@ -489,6 +489,20 @@ fn keeps_five_backups() {
 }
 
 #[test]
+fn two_backups_in_the_same_millisecond_keep_the_first() {
+    let setup = Setup::new("same-stamp");
+    let file = setup.shortcuts_file();
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, b"as it was").unwrap();
+    let first = files::backup(&file, "atlas", "123", 5).unwrap();
+    fs::write(&file, b"changed").unwrap();
+    let second = files::backup(&file, "atlas", "123", 5).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(fs::read(&first).unwrap(), b"as it was");
+    assert_eq!(fs::read(&second).unwrap(), b"changed");
+}
+
+#[test]
 fn the_helper_is_asked_for_by_its_first_argument_only() {
     let data = Path::new("data folder");
     let args = |list: Vec<std::ffi::OsString>| {

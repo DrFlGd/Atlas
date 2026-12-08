@@ -231,7 +231,14 @@ pub fn backup(file: &Path, prefix: &str, stamp: &str, keep: usize) -> Result<Pat
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let start = format!("{name}.{prefix}-");
-    let b = dir.join(format!("{start}{stamp}"));
+    // Two writes in the same millisecond must not share a name: the second
+    // would replace the first backup, which may hold the file as it was.
+    let mut b = dir.join(format!("{start}{stamp}"));
+    let mut n = 1;
+    while b.exists() {
+        b = dir.join(format!("{start}{stamp}-{n}"));
+        n += 1;
+    }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     fs::write(&b, fs::read(file).unwrap_or_default())
         .map_err(|e| format!("The backup {} cannot be written: {e}", b.display()))?;
