@@ -172,7 +172,7 @@ describe('padContext', () => {
   it('moves the map on the map section with nothing else focused', () => {
     expect(padContext(base)).toBe('map');
     expect(padContext({ ...base, focus: 'map' })).toBe('map');
-    // The classic layout has no sections.
+    // While the layout is not shown there is no section.
     expect(padContext({ ...base, section: null })).toBe('map');
   });
 

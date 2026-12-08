@@ -104,9 +104,9 @@ export const WAY_LABELS: Record<ReadingWay, string> = {
 /** What each way does, in a sentence. */
 export const WAY_TEXTS: Record<ReadingWay, string> = {
   fetch:
-    'This app asks the site for each page itself, one at a time with a pause, as its robots.txt allows. A site that asks to confirm you are a person stops it.',
+    'This app asks the site for each page itself at the pace its rules file sets, as its robots.txt allows. A site that asks to confirm you are a person stops it.',
   window:
-    'Each page opens in a window of this app, one at a time with a pause, where you answer the site’s check yourself if it shows one. This app never answers it for you.',
+    'Each page opens in a window of this app, at the pace the site’s rules file sets, where you answer the site’s check yourself if it shows one. This app never answers it for you.',
   browse:
     'You browse the wiki yourself in a window of this app, and each article page you open is kept, once. This app never opens or fetches a page by itself.',
 };

@@ -188,25 +188,25 @@ test('keeps raised and coloured text, line breaks in cells and a hidden table as
   await expect(shown.locator('p sub')).toHaveText('to');
   await expect(shown.locator('td').filter({ hasText: 'Woods' }).locator('br')).toHaveCount(1);
   await expect(shown.locator('table').nth(1)).toBeHidden();
-  // Coloured words: as written where they read (bright words on the dark theme), darker on the light one.
+  // Coloured words: the nearest of Atlas's own term colours, in each theme (a gold, then a green).
   const woods = shown.locator('p .text-colour');
   await expect(woods).toHaveText('woods');
-  await expect(woods).toHaveCSS('color', 'rgb(240, 214, 13)');
+  await expect(woods).toHaveCSS('color', 'rgb(230, 195, 106)');
   await page.evaluate(() => {
     document.documentElement.setAttribute('data-theme', 'light');
   });
-  await expect(woods).toHaveCSS('color', 'rgb(119, 106, 6)');
+  await expect(woods).toHaveCSS('color', 'rgb(122, 88, 0)');
   await page.evaluate(() => {
     document.documentElement.setAttribute('data-theme', 'dark');
   });
-  await expect(shown.locator('td sup .text-colour')).toHaveCSS('color', 'rgb(130, 201, 54)');
+  await expect(shown.locator('td sup .text-colour')).toHaveCSS('color', 'rgb(127, 210, 122)');
   await editPage(page);
 
   // The text tools show the marks as they read, and the hidden table as Markdown.
   await expect(page.getByTestId('paragraph-field').first().locator('sup')).toHaveText('[a]');
   await expect(page.getByTestId('paragraph-field').first().locator('.text-colour')).toHaveCSS(
     'color',
-    'rgb(240, 214, 13)',
+    'rgb(230, 195, 106)',
   );
   await expect(page.getByTestId('table-cell').filter({ hasText: '3' }).locator('sup')).toHaveText(
     'DLC',
@@ -241,7 +241,7 @@ test('keeps raised and coloured text, line breaks in cells and a hidden table as
   await expect.poll(async () => (await stored(page))?.pages[0]?.body).toBe(expected);
   await expect(shown.locator('td').filter({ hasText: 'late' }).locator('br')).toHaveCount(1);
   await expect(shown.locator('td sup')).toHaveText('DLC');
-  await expect(shown.locator('td sup .text-colour')).toHaveCSS('color', 'rgb(130, 201, 54)');
+  await expect(shown.locator('td sup .text-colour')).toHaveCSS('color', 'rgb(127, 210, 122)');
   expect(errors).toEqual([]);
 });
 

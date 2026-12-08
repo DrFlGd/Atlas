@@ -178,11 +178,13 @@ test.describe('the Library', () => {
       listed: GAMES.map((game) => listedGame(game, baseURL ?? '')),
     });
     await putSettings(page, { gameTags: TAGS, theme: 'light' });
-    await page.getByTestId('maps-button').click();
+    await page.getByTestId('section-library').click();
     const library = page.getByTestId('library');
     const list = library.getByTestId('library-games');
+    // Covers by default (see gameSwitcher.spec.ts); the cards, each with its tags.
+    await expect(list).toHaveAttribute('data-view', 'covers');
+    await library.getByTestId('games-view-cards').click();
     await expect(list).toHaveAttribute('data-view', 'cards');
-    // The cards, as before, each with its tags.
     const ember = list.locator('[data-testid="library-game"][data-pack="emberfall"]');
     await expect(ember.getByTestId('game-tag')).toHaveText([
       'Tern 16',
@@ -251,7 +253,7 @@ test.describe('the Library', () => {
     await saved(page);
     await page.reload();
     await expect(page.getByTestId('marker-count')).toHaveText('5,000');
-    await page.getByTestId('maps-button').click();
+    await page.getByTestId('section-library').click();
     await expect(list).toHaveAttribute('data-view', 'compact');
     await expect(groupBy).toHaveValue('genre');
     await expect(racing).toHaveAttribute('data-open', 'false');

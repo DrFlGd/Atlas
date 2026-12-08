@@ -3,6 +3,11 @@
 //! file of a map made here (`madepack`, on a reader). A name is made from
 //! the game's title, safe as a Windows file name, and never one that is
 //! taken in the folder.
+//!
+//! An export and the pack a job writes when it is done carry the day they
+//! were written as well: `<Game> - <Site> - 2026-12-07.atlaspack`, which
+//! sorts by date. Nothing reads a pack file's name: a file of any older
+//! name (`<id>-standard.atlaspack`, say) is read as before.
 
 use std::{
     fs,
@@ -79,6 +84,50 @@ pub fn stem_from(game: Option<&str>, own_title: &str, source: Option<&str>, id: 
         stem.push('_');
     }
     stem
+}
+
+/// Whether `text` is a day as `YYYY-MM-DD` (from 2000 to 2999), as the app
+/// gives it in the person's own time zone.
+pub fn is_day(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return false;
+    }
+    let digits = |range: std::ops::Range<usize>| {
+        bytes[range.clone()]
+            .iter()
+            .all(u8::is_ascii_digit)
+            .then(|| text[range].parse::<u32>().unwrap_or_default())
+    };
+    matches!(
+        (digits(0..4), digits(5..7), digits(8..10)),
+        (Some(2000..=2999), Some(1..=12), Some(1..=31))
+    )
+}
+
+/// `<stem> - <day>`: the stem of a pack file's name with the day it was
+/// written (`YYYY-MM-DD`), the stem cut so that the whole stays within
+/// [`MAX_STEM_CHARS`]. The stem alone when `day` is not a day.
+pub fn dated_stem(stem: &str, day: &str) -> String {
+    if !is_day(day) {
+        return stem.to_owned();
+    }
+    let room = MAX_STEM_CHARS - " - ".len() - day.len();
+    let cut: String = stem.chars().take(room).collect();
+    let cut = cut.trim_end_matches(['.', ' ', '-']);
+    format!("{cut} - {day}")
+}
+
+/// The stem of the file of the game in `root` (`<Game> - <Site>`, see
+/// [`stem_from`]), as the packs kept up to date name it; its id when its
+/// folder cannot be described.
+pub fn stem_of_game(root: &Path, id: &str, comes_with_app: bool, group: Option<&str>) -> String {
+    let Ok((pack, source)) = super::describe_pack(root, comes_with_app) else {
+        return stem_from(None, id, None, id);
+    };
+    let card = super::card::read_card(root, &pack.title, group);
+    let site = super::card::site_name(card.site_name, &source);
+    stem_from(Some(&card.game.title), &pack.title, site.as_deref(), id)
 }
 
 /// A free path for a new pack in `folder`: `<stem>.atlaspack`, else

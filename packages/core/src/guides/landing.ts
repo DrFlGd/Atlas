@@ -66,7 +66,7 @@ export function firstPictureIn(body: string): string | null {
 }
 
 /** The picture of an entry: its page's, or the first of a section's pages that has one. */
-function pictureOf(contents: GuideContents, entry: ContentsEntry): string | null {
+export function tilePictureOf(contents: GuideContents, entry: ContentsEntry): string | null {
   if (entry.kind === 'page') return firstPictureIn(entry.guide.body);
   for (const item of contents.items(entry.section.id)) {
     if (item.kind !== 'page') continue;
@@ -84,7 +84,7 @@ export function madeLanding(
   const groups: LandingGroup[] = [];
   const tile = (entry: ContentsEntry): LandingTile => ({
     entry,
-    picture: pictureOf(contents, entry),
+    picture: tilePictureOf(contents, entry),
   });
   let pages: ContentsEntry[] = [];
   const pagesDone = () => {

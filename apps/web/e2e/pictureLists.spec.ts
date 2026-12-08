@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, realErrors, setUp } from './fakeShell';
-import { collectErrors, storedSetting, openAdvanced } from './helpers';
+import { collectErrors, openAdd, storedSetting, showAddWay } from './helpers';
 
 /**
  * The games of a list page whose games are each an anchor on it, added
@@ -171,10 +171,11 @@ test('lists the games of a list page pasted, and adds them one at a time with th
     pages: { [LIST]: LIST_PAGE },
     importers: [{ id: 'picture-lists', title: 'Example atlas', source: IMPORTER }],
   });
-  await page.getByTestId('add-map-button').click();
-  await openAdvanced(page, 'add-advanced');
+  await openAdd(page);
+  await showAddWay(page, 'list');
   // The list read only at an address pasted has no button of its own.
   await expect(page.getByTestId('add-map-browse')).not.toContainText('Example atlas');
+  await showAddWay(page, 'one');
   await page.getByTestId('add-map-url').fill(LIST);
   await page.getByTestId('add-map-start').click();
   await expect(page.getByTestId('library-flow')).toHaveAttribute('data-phase', 'catalogue', {

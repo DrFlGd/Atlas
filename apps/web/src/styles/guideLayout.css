@@ -1,0 +1,443 @@
+/*
+ * The Guide layout of Guides (src/touch/GuideLayout.tsx): the source's
+ * menu in a bar across the top, and the page's own headings beside the
+ * page. Colours come from the theme tokens.
+ */
+
+.guides-layout-guide {
+  flex-direction: column;
+}
+
+/* The bar: the game, the sections of the menu, the search. */
+.guide-bar {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: calc(var(--atlas-inset-top) + 8px) 16px 8px;
+  border-bottom: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+}
+
+.guide-bar-game {
+  flex: none;
+  min-height: 40px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 20px;
+  background: var(--atlas-surface-raised);
+}
+
+.guide-bar-game[aria-expanded='true'] {
+  border-color: var(--atlas-accent);
+}
+
+.guide-bar-game .game-chip-name {
+  max-width: 11em;
+}
+
+.guide-bar > .guides-sources {
+  flex: 0 1 220px;
+  min-width: 140px;
+  padding: 0;
+}
+
+.guide-bar-entries {
+  display: flex;
+  flex: 1 1 480px;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.guide-bar-item {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.guide-bar-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--touch-text-soft, var(--atlas-text));
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.guide-bar-entry .ui-icon {
+  flex: none;
+  color: var(--atlas-muted);
+}
+
+.guide-bar-entry-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guide-bar-entry[aria-current='true'] {
+  color: var(--atlas-accent);
+  box-shadow: inset 0 -2px 0 var(--atlas-accent);
+}
+
+.guide-bar-entry[aria-expanded='true'] {
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-accent);
+}
+
+.guide-bar > .guides-search {
+  flex: 0 1 240px;
+  min-width: 150px;
+  margin: 0 0 0 auto;
+}
+
+/* What a section of the bar opens. */
+.guide-bar-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  min-width: 240px;
+  max-width: min(380px, 80vw);
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 12px;
+  background: var(--atlas-surface);
+  box-shadow: var(--touch-float-shadow, 0 8px 24px rgba(0, 0, 0, 0.3));
+}
+
+.guide-bar-menu-end {
+  right: 0;
+  left: auto;
+}
+
+.guide-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--atlas-text);
+  font: inherit;
+  font-size: 14.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.guide-bar-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.guide-bar-row-lead {
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--atlas-border);
+  border-radius: 8px 8px 0 0;
+  font-weight: 700;
+}
+
+.guide-bar-row-deep {
+  padding-left: 26px;
+  color: var(--touch-text-soft, var(--atlas-text));
+  font-size: 14px;
+}
+
+.guide-bar-row-apart {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--atlas-border);
+}
+
+.guide-bar-row[aria-current='true'] {
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-accent);
+}
+
+@media (hover: hover) {
+  .guide-bar-entry:hover,
+  .guide-bar-row:hover,
+  .guide-aside-row:hover {
+    background: var(--atlas-surface-hover);
+  }
+}
+
+/* A phone: the sections in one row that scrolls; each opens its contents. */
+.guides-compact .guide-bar {
+  flex-wrap: nowrap;
+  padding: 2px 8px;
+}
+
+.guides-compact .guide-bar-entries {
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.guides-compact .guide-bar-entries::-webkit-scrollbar {
+  display: none;
+}
+
+.guides-compact .guide-bar-item {
+  flex: none;
+}
+
+.guides-compact .guide-bar-entry {
+  min-height: 44px;
+}
+
+/* The page: its headings in a card beside it, the text wider. */
+.guides-column[data-layout='guide'] {
+  max-width: 1180px;
+}
+
+.guides-column[data-layout='guide'][data-width='wide'] {
+  max-width: 1300px;
+}
+
+.guides-column[data-layout='guide'][data-width='site'] {
+  max-width: calc(var(--guides-site-width, 880px) + 300px);
+}
+
+.guides-column[data-layout='guide'][data-width='full'] {
+  max-width: none;
+}
+
+.guides-page-guide {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  column-gap: 32px;
+}
+
+.guides-page-guide > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.guides-page-guide > .guide-aside {
+  position: sticky;
+  top: 12px;
+  grid-row: 1 / span 60;
+  grid-column: 1;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 150px);
+  margin-top: 20px;
+  overflow-y: auto;
+}
+
+.guide-aside-card {
+  padding: 10px 8px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 12px;
+  background: var(--atlas-surface);
+}
+
+.guide-aside-title {
+  margin: 2px 8px 6px;
+  color: var(--atlas-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.guide-aside-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0 8px 8px 0;
+  background: none;
+  color: var(--touch-text-soft, var(--atlas-text));
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.guide-aside-row-deep {
+  padding-left: 34px;
+  color: var(--atlas-muted);
+  font-size: 13.5px;
+}
+
+.guide-aside-number {
+  flex: none;
+  min-width: 18px;
+  color: var(--atlas-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.guide-aside-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.guide-aside-row[aria-current] {
+  border-left-color: var(--atlas-accent);
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-accent);
+  font-weight: 600;
+}
+
+.guide-aside-row[aria-current] .guide-aside-number {
+  color: var(--atlas-accent);
+}
+
+.guide-aside-all {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+}
+
+/* The title block of a page in the Guide layout: its title larger, what can be done with it quiet. */
+.guides-page-guide .guides-title {
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+.guide-title-block {
+  margin: 0 0 20px;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--atlas-border);
+}
+
+.guide-title-block .guides-title {
+  margin-bottom: 4px;
+}
+
+.guide-title-dates {
+  margin: 0 0 12px;
+  color: var(--atlas-muted);
+  font-size: 13.5px;
+}
+
+/* One row: what the page has on the map first, then the quiet actions. */
+.guide-title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 14px;
+}
+
+.guide-title-actions .guides-on-map,
+.guide-title-actions .build-add-bar,
+.guide-title-actions .guides-put-entries {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* A page not linked to the map says so last, after what can be done. */
+.guide-title-actions .guides-on-map-none {
+  order: 2;
+  color: var(--atlas-muted);
+}
+
+.guide-title-actions .guides-on-map-text {
+  margin: 0;
+}
+
+.guide-title-actions .touch-button,
+.guide-title-actions .own-pill-button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-color: var(--atlas-border);
+  border-radius: 10px;
+  background: none;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.touch[data-input='mouse'] .guide-title-actions .touch-button,
+.touch[data-input='mouse'] .guide-title-actions .own-pill-button {
+  min-height: 34px;
+  padding: 0 12px;
+}
+
+.guide-title-actions .touch-button:hover:not(:disabled) {
+  background: var(--atlas-surface-hover);
+}
+
+/* The one filled button: the page's locations on the map. */
+.guide-title-actions .guides-on-map-button {
+  border-color: var(--atlas-accent);
+  background: var(--atlas-accent);
+  color: var(--atlas-accent-text);
+  font-weight: 600;
+}
+
+.guide-title-actions .guides-on-map-button:hover:not(:disabled) {
+  background: var(--atlas-accent);
+  filter: brightness(1.06);
+}
+
+.guide-title-link {
+  order: 1;
+  color: var(--atlas-muted);
+}
+
+/* The layouts, after the looks, in the menu of the page-look button. */
+.guides-width-item-apart {
+  margin-top: 4px;
+  border-top: 1px solid var(--atlas-border);
+  border-radius: 0;
+}
+
+/* A section's page: its name, and how its pages are shown (tiles or a list). */
+.guides-contents-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.guides-section-view {
+  flex: none;
+  margin-top: 8px;
+}
+
+.guides-section-tiles {
+  margin-top: 12px;
+}
+
+.guides-column[data-layout='guide'] .guides-section-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 14px;
+}

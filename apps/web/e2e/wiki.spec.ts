@@ -1,6 +1,13 @@
 import { mkdir } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
-import { collectErrors, openAdvanced, putSetting, storedSetting } from './helpers';
+import {
+  collectErrors,
+  openAdd,
+  openAdvanced,
+  openLibraryGame,
+  putSetting,
+  storedSetting,
+} from './helpers';
 import { expect, test } from './layout';
 import {
   DOWNLOADS_BUILD,
@@ -41,12 +48,7 @@ async function fetched(page: Page): Promise<string[]> {
  * runs on the step of choosing pages first, with the flow.
  */
 async function addWiki(page: Page, choosing?: (flow: Locator) => Promise<void>) {
-  if (!(await page.getByTestId('library').isVisible())) {
-    // The Library section in the standard layout, the folder button in the classic one.
-    const section = page.getByTestId('section-library');
-    if ((await section.count()) > 0) await section.click();
-    else await page.getByTestId('maps-button').click();
-  }
+  await openAdd(page);
   await page.getByTestId('add-map-url').fill(`${WIKI}/Contents`);
   await page.getByTestId('add-map-url').press('Enter');
   const flow = page.getByTestId('library-flow');
@@ -66,7 +68,8 @@ async function addWiki(page: Page, choosing?: (flow: Locator) => Promise<void>) 
   await page.getByTestId('add-map-choose-confirm').click();
   await expect(flow).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });
   await flow.getByTestId('library-flow-close').click();
-  await page.locator('[data-testid="library-game"][data-pack="example-wiki"]').click();
+  // Its screen in the Library, from the Import workspace by the switch at the top.
+  await openLibraryGame(page, 'example-wiki');
   await expect(page.getByTestId('wiki-screen')).toBeVisible();
 }
 
@@ -135,7 +138,9 @@ test('lists a wiki’s pages by heading, previews them, and reads the pages tick
   await expect(screen.getByTestId('wiki-filter-left-out')).toContainText('1');
   await row(page, 'Missing').getByTestId('wiki-row-tick').check();
   await expect(page.getByTestId('wiki-read')).toHaveText('Read 4 pages');
-  await expect(page.getByTestId('wiki-foot')).toContainText('one page at a time with a pause');
+  await expect(page.getByTestId('wiki-foot')).toContainText(
+    'at the pace the site’s rules file sets',
+  );
 
   // Opening the screen and choosing pages fetched nothing.
   expect(await fetched(page)).toEqual(before);
@@ -200,8 +205,7 @@ test('Edit opens the page in Guides with its editor; the wiki screen then says i
   await expect(page.getByTestId('changed-by-you')).toBeVisible();
 
   // Back in the Library: changed by you.
-  await page.getByTestId('section-library').click();
-  await page.locator('[data-testid="library-game"][data-pack="example-wiki"]').click();
+  await openLibraryGame(page, 'example-wiki');
   await expect(row(page, 'Welcome').getByTestId('wiki-row-state')).toContainText('changed by you');
 
   // Leave out a page read: hidden from Guides; taken back in, shown again.
@@ -217,8 +221,7 @@ test('Edit opens the page in Guides with its editor; the wiki screen then says i
       )
       .filter({ hasText: 'Welcome' }),
   ).toHaveCount(0);
-  await page.getByTestId('section-library').click();
-  await page.locator('[data-testid="library-game"][data-pack="example-wiki"]').click();
+  await openLibraryGame(page, 'example-wiki');
   await row(page, 'Welcome').getByTestId('wiki-row-open').click();
   await preview.getByTestId('wiki-take-back').click();
   await expect(row(page, 'Welcome')).toHaveAttribute('data-state', 'read');
@@ -349,7 +352,7 @@ test.describe('following links', () => {
     await expect(page.getByTestId('wiki-found')).toContainText('Found on Welcome, not read');
 
     // The end of the go, in Add a map: how many were found by links.
-    await page.getByTestId('add-map-url').focus();
+    await openAdd(page);
     await expect(page.getByTestId('add-map-summary')).toContainText(
       '6 pages added. 4 of the pages were found by links on the pages read.',
     );
@@ -464,7 +467,7 @@ test.describe('pages their site shows only to a person', () => {
       `navigate ${WIKI}/Gates`,
       `navigate ${WIKI}/Harbour`,
     ]);
-    await page.getByTestId('add-map-url').focus();
+    await openAdd(page);
     await expect(page.getByTestId('add-map-run')).toContainText(
       'The page window was closed, so this app stopped and opened no more pages.',
     );
@@ -631,54 +634,48 @@ test.describe('Tick all and Tick none', () => {
     expect(realErrors(errors)).toEqual([]);
   });
 
-  test.describe('in the classic layout', () => {
-    test.use({ layout: 'classic' });
-
-    test('work by keyboard in the classic layout at phone width', async ({ page }) => {
-      test.setTimeout(120_000);
-      await page.setViewportSize({ width: 390, height: 844 });
-      const errors = collectErrors(page);
-      await setUp(page, true, { wiki: EXAMPLE_WIKI });
-      await addWiki(page, async (flow) => {
-        const select = flow.getByTestId('add-map-choose-select');
-        // Nothing ticked at first: Tick none has nothing to do.
-        await expect(select.getByRole('button', { name: 'Tick none' })).toBeDisabled();
-        // Enter on Tick all ticks them all and hands the focus to Tick none.
-        await select.getByRole('button', { name: 'Tick all' }).focus();
-        await page.keyboard.press('Enter');
-        await expect(select.getByRole('button', { name: 'Tick none' })).toBeFocused();
-        await expect(select.getByRole('button', { name: 'Tick all' })).toBeDisabled();
-        await page.keyboard.press('Space');
-        await expect(select.getByRole('button', { name: 'Tick all' })).toBeFocused();
-        await expect(flow.getByTestId('add-map-choose-confirm')).toHaveText(
-          'Tick the pages to add',
-        );
-        expect(
-          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-        ).toBe(true);
-      });
-      const select = page.getByTestId('wiki-select');
-      await expect(select).toBeVisible();
+  test('work by keyboard, at phone width', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const errors = collectErrors(page);
+    await setUp(page, true, { wiki: EXAMPLE_WIKI });
+    await addWiki(page, async (flow) => {
+      const select = flow.getByTestId('add-map-choose-select');
+      // Nothing ticked at first: Tick none has nothing to do.
+      await expect(select.getByRole('button', { name: 'Tick none' })).toBeDisabled();
+      // Enter on Tick all ticks them all and hands the focus to Tick none.
       await select.getByRole('button', { name: 'Tick all' }).focus();
       await page.keyboard.press('Enter');
-      // Every page of the contents not left out, and the pages found on Welcome.
-      await expect(page.getByTestId('wiki-ticked')).toHaveText('8 pages ticked');
       await expect(select.getByRole('button', { name: 'Tick none' })).toBeFocused();
-      await expect(select.getByTestId('wiki-select-text')).toHaveText(
-        'The list has 8 pages to tick, all of them ticked.',
-      );
-      await page.keyboard.press('Enter');
-      await expect(page.getByTestId('wiki-ticked')).toHaveText('No page ticked');
+      await expect(select.getByRole('button', { name: 'Tick all' })).toBeDisabled();
+      await page.keyboard.press('Space');
       await expect(select.getByRole('button', { name: 'Tick all' })).toBeFocused();
+      await expect(flow.getByTestId('add-map-choose-confirm')).toHaveText('Tick the pages to add');
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
       ).toBe(true);
-      const box = await select.boundingBox();
-      expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
-      await mkdir(SHOTS, { recursive: true });
-      await page.screenshot({ path: `${SHOTS}/wiki-select-phone.png` });
-      expect(realErrors(errors)).toEqual([]);
     });
+    const select = page.getByTestId('wiki-select');
+    await expect(select).toBeVisible();
+    await select.getByRole('button', { name: 'Tick all' }).focus();
+    await page.keyboard.press('Enter');
+    // Every page of the contents not left out, and the pages found on Welcome.
+    await expect(page.getByTestId('wiki-ticked')).toHaveText('8 pages ticked');
+    await expect(select.getByRole('button', { name: 'Tick none' })).toBeFocused();
+    await expect(select.getByTestId('wiki-select-text')).toHaveText(
+      'The list has 8 pages to tick, all of them ticked.',
+    );
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('wiki-ticked')).toHaveText('No page ticked');
+    await expect(select.getByRole('button', { name: 'Tick all' })).toBeFocused();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    const box = await select.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+    await mkdir(SHOTS, { recursive: true });
+    await page.screenshot({ path: `${SHOTS}/wiki-select-phone.png` });
+    expect(realErrors(errors)).toEqual([]);
   });
 });
 
@@ -734,9 +731,7 @@ test.describe('finding by a game’s name, and the default settings of adding', 
     page.locator(`[data-testid="find-source"][data-way="${way}"][data-holds="${holds}"]`);
 
   async function openLibrary(page: Page) {
-    if (!(await page.getByTestId('add-map-url').isVisible())) {
-      await page.getByTestId('section-library').click();
-    }
+    await openAdd(page);
   }
 
   async function find(page: Page, name: string) {

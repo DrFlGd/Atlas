@@ -7,16 +7,20 @@ import { useRowWords, useGamesList } from '../state/gamesList';
 import { ShowWithAnotherForm, SourcesLine, TitleSourcesPanel } from '../components/GameTitles';
 import { MagazinesButton } from '../guidebook/Magazines';
 import { UiIcon } from '../components/icons';
+import { GameCover } from '../components/GameCover';
+import { cardWords, useGameCards } from '../state/gameCards';
+import { CarryOn, FoundLine } from '../library/LibraryCovers';
+import { openHome, useLibraryCovers } from './gameSwitching';
 import { PackSummary } from '../components/PackSummary';
 import { PackDetailsView } from '../components/PackFacts';
 import { desktop, type PackDetails } from '../desktop';
 import {
   copiesPickedFiles,
   foldersOffered,
-  layoutChoiceOffered,
+  controlsChoiceOffered,
   readsPackFilesOnly,
 } from '../features';
-import { setControls, setLayout, setTheme, switchGame } from '../state/actions';
+import { setControls, setTheme, switchGame } from '../state/actions';
 import { nowSentence, type Controls } from './controls';
 import { openActivityLog } from '../state/activityLog';
 import type { TagGroup, TaggedRow } from '../state/gameTags';
@@ -29,20 +33,25 @@ import { importPickedPackFile, loadPackDetails, pickPackFile } from '../state/pa
 import { useAtlas } from '../state/store';
 import { ProgressTools } from './DesktopTools';
 import { NewGameButton, OwnGameActions } from './OwnGames';
-import { setKeepScreenOn, setKeysOpen, useKeyHints, useTouch } from './state';
+import { setKeepScreenOn, setKeysOpen, showSection, useKeyHints, useTouch } from './state';
 import { GroupTitle, SwitchTrack } from './widgets';
 import { ControllerSettings } from './ControllerSettings';
 import { SceneTrialRow } from './SceneTrial';
 import { usePad } from '../input/padState';
 
 /**
- * Games: the games on this device (press one to show it), importing a map
- * pack file (in the desktop app without downloads, adding one to the packs
- * folder), each game's details and delete, then the app's settings.
- * Games shown under one title are one row (see `state/gameGroups.ts`).
- * With two games or more, a game can be found by its name, the games shown
- * as cards or compact rows, and listed under the person's own categories
- * (see `components/GameListTools.tsx`).
+ * The Library of the browser and Android builds: the games on this device,
+ * importing a map pack file (in the desktop app without downloads, adding
+ * one to the packs folder), each game's details and delete, then the app's
+ * settings. Games shown under one title are one row (see
+ * `state/gameGroups.ts`).
+ *
+ * The games are shown with their covers (press one to open its home page,
+ * see `GameHome.tsx`), as cards or as compact rows (press one to show it).
+ * With two games or more, a game can be found by its name, and the games
+ * listed under the person's own categories (see
+ * `components/GameListTools.tsx`). "Carry on" lists the games shown
+ * lately, each where the person was (see `library/LibraryCovers.tsx`).
  */
 export function GamesScreen() {
   const rows = useTitleRows();
@@ -61,9 +70,12 @@ export function GamesScreen() {
   const canImport = desktop !== null && (copies || folders);
   const canMake = useAtlas(ownGamesOffered);
   const compact = games.view === 'compact';
+  useLibraryCovers();
   const list = (items: TaggedRow[], label: string) =>
     compact ? (
       <CompactGames items={items} label={label} tagGroups={games.tagGroups} skip={skip} />
+    ) : games.view === 'covers' ? (
+      <CoverGames items={items} label={label} tagGroups={games.tagGroups} skip={skip} />
     ) : (
       <ul className="touch-plain-list" data-testid="game-list">
         {items.map((item) => (
@@ -74,9 +86,10 @@ export function GamesScreen() {
   return (
     <div className="touch-page" data-testid="games-screen">
       <header className="touch-page-head">
-        <h1 className="touch-page-title">Games</h1>
+        <h1 className="touch-page-title">Library</h1>
       </header>
       <div className="touch-scroll touch-page-body" data-scroll-root>
+        {games.view === 'covers' ? <CarryOn /> : null}
         <section aria-labelledby="games-heading">
           <GroupTitle id="games-heading">Games on this device</GroupTitle>
           {rows.length > 1 ? (
@@ -506,6 +519,155 @@ function CompactGames({
   );
 }
 
+/**
+ * The covers view: each game or title with its cover, what it holds and
+ * how much of it is found. Pressing one opens its home page; More shows
+ * what the card offers under it.
+ */
+function CoverGames({
+  items,
+  label,
+  tagGroups,
+  skip,
+}: {
+  items: TaggedRow[];
+  label: string;
+  tagGroups: readonly TagGroup[];
+  skip: string | null;
+}) {
+  const shown = useAtlas((s) => s.game?.entry.id ?? null);
+  return (
+    <ul className="touch-plain-list games-covers" aria-label={label} data-testid="game-list">
+      {items.map((item) => {
+        const { row } = item;
+        const ids = row.kind === 'title' ? row.entries.map((e) => e.id) : [row.entry.id];
+        return (
+          <CoverRow
+            key={item.id}
+            item={item}
+            tagGroups={tagGroups}
+            skip={skip}
+            shownId={shown !== null && ids.includes(shown) ? shown : null}
+          />
+        );
+      })}
+    </ul>
+  );
+}
+
+const CoverRow = memo(function CoverRow({
+  item,
+  tagGroups,
+  skip,
+  shownId,
+}: {
+  item: TaggedRow;
+  tagGroups: readonly TagGroup[];
+  skip: string | null;
+  /** The game shown, when it is this row's game or a source of its title. */
+  shownId: string | null;
+}) {
+  const [more, setMore] = useState(false);
+  const { row } = item;
+  const title = row.kind === 'title' ? row.group.title : row.entry.title;
+  const ids = row.kind === 'title' ? row.entries.map((e) => e.id) : [row.entry.id];
+  // A title opens on the source shown last under it.
+  const first = shownId ?? ids[0]!;
+  const card = useGameCards((s) => s.byId[first]);
+  const current = shownId !== null;
+  const actionsId = useId();
+  return (
+    <li
+      className="games-cover"
+      data-testid={row.kind === 'title' ? 'title-row' : 'game-row'}
+      data-pack={row.kind === 'game' ? row.entry.id : undefined}
+      data-group={row.kind === 'title' ? row.group.id : undefined}
+      data-current={current}
+    >
+      <button
+        type="button"
+        className="games-cover-main"
+        aria-current={current ? 'true' : undefined}
+        data-testid="game-cover-open"
+        onClick={() => {
+          if (row.kind === 'title' && !current) {
+            void openTitle(row.group).then(() => {
+              showSection('game');
+            });
+          } else openHome(first);
+        }}
+      >
+        <GameCover id={first} title={title} className="games-cover-picture" />
+        <span className="games-cover-name">
+          {title}
+          {current ? <span className="visually-hidden">, shown</span> : null}
+        </span>
+        <span className="games-cover-line">
+          {row.kind === 'title'
+            ? `${ids.length} sources`
+            : cardWords(card) || (current ? 'Shown' : ' ')}
+        </span>
+        <FoundLine ids={ids} />
+      </button>
+      <div className="games-cover-foot">
+        <TagChips
+          tags={item.tags}
+          tagGroups={tagGroups}
+          skip={skip}
+          limit={2}
+          className="touch-compact-tags"
+        />
+        {current ? (
+          <span className="games-cover-shown">
+            <UiIcon name="check" size={16} strokeWidth={2.2} />
+            Shown
+          </span>
+        ) : null}
+        <button
+          type="button"
+          className="touch-compact-more"
+          aria-label={`More for ${title}`}
+          aria-expanded={more}
+          aria-controls={more ? actionsId : undefined}
+          data-testid="game-cover-more"
+          onClick={() => {
+            setMore(!more);
+          }}
+        >
+          <UiIcon name="more" size={20} />
+        </button>
+      </div>
+      {more ? (
+        <div className="touch-compact-actions games-cover-actions" id={actionsId}>
+          {row.kind === 'title' ? (
+            <TitleActions group={row.group} shownId={shownId} />
+          ) : (
+            <>
+              <CoverOrigin id={row.entry.id} />
+              <GameActions id={row.entry.id} title={title} />
+            </>
+          )}
+        </div>
+      ) : null}
+    </li>
+  );
+});
+
+/** Under a cover's More: where the game comes from and how large it is, as a card says it. */
+function CoverOrigin({ id }: { id: string }) {
+  const { listed, origin, personalUse, busy } = useGameRow(id);
+  return (
+    <div className="games-cover-origin" data-testid="game-cover-origin">
+      <span className="touch-row-detail">
+        {origin}
+        {personalUse ? ' · For personal use' : ''}
+        {busy ? ' · moving files…' : ''}
+      </span>
+      {listed && desktop ? <PackSummary id={id} /> : null}
+    </div>
+  );
+}
+
 const CompactRow = memo(function CompactRow({
   item,
   tagGroups,
@@ -629,7 +791,7 @@ function GameDetails({ id }: { id: string }) {
 }
 
 /**
- * The app's settings: theme, layout, keeping the screen on, the list of
+ * The app's settings: theme, controls, keeping the screen on, the list of
  * keys, and (with `withLog`) the activity log and the app's version. The
  * desktop app shows them on its Settings page, with the maps folder.
  */
@@ -638,7 +800,7 @@ export function Settings({ withLog = true }: { withLog?: boolean }) {
   const app = useAtlas((s) => s.app);
   const keepOn = useTouch((s) => s.keepScreenOn);
   const offered = useTouch((s) => s.screenOnOffered);
-  const layoutOffered = useAtlas(layoutChoiceOffered);
+  const controlsOffered = useAtlas(controlsChoiceOffered);
   const hints = useKeyHints();
   // The guide lists the controller's buttons too: offered wherever one is connected.
   const pad = usePad((s) => s.padId !== null);
@@ -673,38 +835,7 @@ export function Settings({ withLog = true }: { withLog?: boolean }) {
           Dark or light colours for the whole app, the map included.
         </span>
       </div>
-      {layoutOffered ? (
-        <div className="touch-setting-row touch-setting-row-noted" data-testid="layout-setting">
-          <span className="touch-setting-label" id="layout-label">
-            Layout
-          </span>
-          <div
-            className="touch-segmented"
-            role="group"
-            aria-labelledby="layout-label"
-            aria-describedby="layout-note"
-          >
-            {(['standard', 'classic'] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                className="touch-segment"
-                aria-pressed={value === 'standard'}
-                data-testid={`layout-${value}`}
-                onClick={() => {
-                  setLayout(value);
-                }}
-              >
-                {value === 'standard' ? 'Standard' : 'Classic'}
-              </button>
-            ))}
-          </div>
-          <span className="touch-switch-note touch-setting-note" id="layout-note">
-            Classic is the earlier layout: a bar at the top and panes on both sides of the map.
-          </span>
-        </div>
-      ) : null}
-      {layoutOffered ? <ControlsSetting /> : null}
+      {controlsOffered ? <ControlsSetting /> : null}
       {offered ? (
         <button
           type="button"
@@ -783,7 +914,7 @@ const CONTROLS: { value: Controls; label: string }[] = [
 ];
 
 /**
- * The setting "Controls", under the layout: what the standard layout is
+ * The setting "Controls", under the theme: what the layout is
  * made for (see `controls.ts`), with what Automatic shows now and why.
  */
 function ControlsSetting() {

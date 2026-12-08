@@ -7,13 +7,12 @@ import { setKeysOpen, useKeyHints } from './state';
 import { usePad } from '../input/padState';
 
 /**
- * The desktop app's tools in the standard layout: the same dialogs as the
- * classic layout's top bar opens (Game save, profiles), with the same
- * names, so what the help and the release notes say still leads there.
+ * The desktop app's tools: the dialogs Game save and Profiles, under the
+ * names the help and the release notes use.
  * The Library and Settings are sections of their own.
  */
 
-/** Whether the game shown has saves Atlas can read here (as the classic top bar's "Game save"). */
+/** Whether the game shown has saves Atlas can read here ("Game save"). */
 function useSaveReadable(): boolean {
   // Reading a save needs a folder or file chosen on this device, which the
   // Android app cannot offer yet.

@@ -10,7 +10,7 @@ import {
 } from '@atlas/schema';
 import type { Page, Route } from '@playwright/test';
 import { DOWNLOADS_BUILD, mock, setUp } from './fakeShell';
-import { collectErrors } from './helpers';
+import { collectErrors, openAdd } from './helpers';
 import { expect, test } from './layout';
 import { choosePlace, search } from './touch';
 
@@ -739,13 +739,12 @@ async function videoSite(page: Page, refuseAt: string | null = null): Promise<vo
 }
 
 async function addAddress(page: Page, address: string): Promise<void> {
-  await page.getByTestId('add-map-button').click();
+  await openAdd(page);
   await page.getByTestId('add-map-url').fill(address);
   await page.getByTestId('add-map-start').click();
 }
 
 test.describe('the Importer', () => {
-  test.use({ layout: 'classic' });
   test.skip(!DOWNLOADS_BUILD, 'only a build with ATLAS_ENABLE_DOWNLOADS=1 reads videos');
 
   test('gets the video tools, reads a list, keeps the quality chosen for this import, and saves a video guide', async ({

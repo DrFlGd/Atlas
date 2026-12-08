@@ -695,9 +695,16 @@ async function tryPage(/** @type {SiteTrialRequest} */ request) {
     else missing('article.chapters', part.article.chapters);
   }
   if (part.article.credit) {
-    const credit = doc.querySelector(part.article.credit);
-    if (credit) trial.credit = wordsOf(credit);
-    else missing('article.credit', part.article.credit);
+    // One selector, or a list whose matches' words are joined.
+    const selectors = Array.isArray(part.article.credit)
+      ? part.article.credit
+      : [part.article.credit];
+    const found = selectors.flatMap((selector) => {
+      const credit = doc.querySelector(selector);
+      if (!credit) missing('article.credit', selector);
+      return credit ? [wordsOf(credit)] : [];
+    });
+    if (found.length > 0) trial.credit = found.join(' · ');
   }
   if (part.contents.links) {
     const links = [...doc.querySelectorAll(part.contents.links)];

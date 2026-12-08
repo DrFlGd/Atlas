@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collectErrors } from './helpers';
+import { collectErrors, showSettingsTopic } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, realErrors, setKeptPacks, setUp } from './fakeShell';
 
@@ -46,6 +46,7 @@ const GAMES = [
 
 async function openKeptPacks(page: Page) {
   await page.getByTestId('section-settings').click();
+  await showSettingsTopic(page, 'packs');
   const section = page.getByTestId('settings-kept-packs');
   await expect(section).toBeVisible();
   return section;

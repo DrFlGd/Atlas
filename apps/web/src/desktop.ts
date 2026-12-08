@@ -254,6 +254,31 @@ export interface SaveReport {
   message?: string;
 }
 
+/**
+ * One answer of a site that was an error code or no answer, for the
+ * activity log (see `answers.ts` in the importer contract): never the
+ * answer's text. The log keeps the address without its query.
+ */
+export interface AnswerReport {
+  url: string;
+  /** The status code; null when there was no answer. */
+  status: number | null;
+  /** The code's standard reason ("Forbidden"), when it has one. */
+  reason: string | null;
+  retryAfter: string | null;
+  /** The answer was a page that asks to confirm the reader is a person. */
+  personCheck: boolean;
+  /** Why there was no answer. */
+  networkError: string | null;
+  /** The rule that decided, with where it came from, in words. */
+  rule: string;
+  /** What came next: asked again after `waitMs`, the page skipped, or the session stopped. */
+  next: 'again' | 'skip' | 'stop';
+  waitMs: number;
+  /** Which try this answer was, from 1. */
+  attempt: number;
+}
+
 /** How an import ended, for the activity log. Never page data. */
 export interface ImportReport {
   importerId: string | null;
@@ -275,7 +300,9 @@ export interface ImportReport {
     /** A game page or a list of games gave no usable list. */
     | 'listing-failed'
     /** Reading game pages to update games started. */
-    | 'update-started';
+    | 'update-started'
+    /** A site answered a request with an error code or not at all: `answer` says what came back. */
+    | 'answer';
   packId?: string;
   mapId?: string;
   message?: string;
@@ -292,6 +319,8 @@ export interface ImportReport {
   games?: number;
   /** How the map's picture was sized, when the importer could measure it. */
   picture?: PictureSummary;
+  /** What a site answered, when it was an error code or no answer, and the rule that decided what came next. */
+  answer?: AnswerReport;
   /** A run's figures. */
   run?: {
     added?: number;
@@ -2327,7 +2356,24 @@ export interface DesktopBridge {
       includeTypePictures?: boolean,
       includeVideos?: boolean,
       includeLook?: boolean,
+      /**
+       * The day it is written, as `YYYY-MM-DD` on this computer: the name
+       * offered is then `<Game> - <Site> - <day>.atlaspack`.
+       */
+      day?: string,
     ): Promise<PackFileExported | null>;
+    /**
+     * In an app with downloads: writes the game's pack file into the packs
+     * folder without asking where (a job that is done), named
+     * `<Game> - <Site> - <day>.atlaspack`, with the wiki's own look when the
+     * game keeps one.
+     */
+    exportToPacks(
+      packId: string,
+      detail: Detail,
+      day: string,
+      includeVideos?: boolean,
+    ): Promise<PackFileExported>;
     /** Asks for a file to import and reads its description. Null when the dialog was closed. */
     pick(): Promise<PackFileInfo | null>;
     /** Reads the description of the file at a path the app has (for example from Android's picker). */
@@ -2782,6 +2828,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
         includeTypePictures,
         includeVideos,
         includeLook,
+        day,
       ) =>
         call('packfile_export', {
           id,
@@ -2793,6 +2840,14 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           smallerPictures: smallerPictures ?? false,
           includeVideos: includeVideos ?? false,
           includeLook: includeLook ?? false,
+          ...(day ? { day } : {}),
+        }),
+      exportToPacks: (id, detail, day, includeVideos) =>
+        call('packfile_export_to_packs', {
+          id,
+          detail,
+          day,
+          includeVideos: includeVideos ?? false,
         }),
       pick: () => call('packfile_pick'),
       inspect: (path) => call('packfile_inspect', { path }),

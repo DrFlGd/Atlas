@@ -3,7 +3,9 @@ import type { Page, Route } from '@playwright/test';
 import {
   collectErrors,
   libraryMore,
+  openAdd,
   openGuidesSection,
+  openLibrary,
   openLibraryGame,
   putSetting,
   storedSetting,
@@ -228,6 +230,10 @@ async function reloadShown(page: Page): Promise<void> {
 /** Games › the demo world › Show with another game…: chooses `other` and names the title. */
 async function showWithAnother(page: Page, other: string, title?: string): Promise<void> {
   await page.getByTestId('section-games').click();
+  // The cards: each game with what can be done with it in view (covers keep it under More).
+  const cards = page.getByTestId('games-view-cards');
+  await expect(page.getByTestId('games-screen')).toBeVisible();
+  if (await cards.isVisible()) await cards.click();
   await gameRow(page, 'demo').getByTestId('show-with-another').click();
   const form = page.getByTestId('title-form');
   await form.getByTestId('title-choice').filter({ hasText: other }).click();
@@ -498,13 +504,11 @@ test.describe('in Games', () => {
 });
 
 test.describe('in the Library', () => {
-  test('a title is one row, opens its source, and a game of it still opens in the classic layout', async ({
-    page,
-  }) => {
+  test('a title is one row, and opens its source', async ({ page }) => {
     const errors = collectErrors(page);
     await serveGames(page, [SECOND], 'First map site');
     await setUp(page);
-    await page.getByTestId('maps-button').click();
+    await page.getByTestId('section-library').click();
     const library = page.getByTestId('library');
     await library.locator('[data-testid="library-game"][data-pack="demo"]').click();
     const pane = page.getByTestId('library-game-pane');
@@ -531,11 +535,10 @@ test.describe('in the Library', () => {
       .getByTestId('title-source-open')
       .click();
     await expect(pane).toHaveAttribute('data-pack', 'isles-two');
-    await page.keyboard.press('Escape');
+    await pane.getByTestId('library-show').click();
     await expect(library).toBeHidden();
-    // The classic layout has no title row: the game is there under its own title, and opens.
-    await page.getByLabel('Game').selectOption('isles-two');
     await expect(page.getByTestId('marker-count')).toHaveText('5,000');
+    await expect(page.getByTestId('map-chip')).toContainText('Second map site');
     expect(realErrors(errors)).toEqual([]);
   });
 
@@ -625,7 +628,8 @@ test.describe('in the Library', () => {
     await page.getByTestId('add-map-start').click();
     await expect(page.getByTestId('library-flow')).toHaveAttribute('data-phase', 'done');
     expect((await mock(page)).reports.map((r) => r.outcome)).toEqual(['added']);
-    const offer = page.getByTestId('title-offer');
+    // The offer is under the result, in the steps of adding.
+    const offer = page.getByTestId('library-flow').getByTestId('title-offer');
     if (!DOWNLOADS_BUILD) {
       // The viewer has no Importer: it never offers.
       await expect(offer).toHaveCount(0);
@@ -641,6 +645,7 @@ test.describe('in the Library', () => {
     await expect(offer).toHaveCount(0);
     await stored(page, { 'Test hills': ['hills-before', 'test-hills'] });
     await page.getByTestId('add-map-done').click();
+    await openLibrary(page);
     await expect(
       page.getByTestId('library').getByTestId('library-title').filter({ hasText: 'Test hills' }),
     ).toHaveCount(1);
@@ -671,12 +676,10 @@ test.describe('a wiki under one title, in the Library', () => {
 
   /** Reads the tarn's page by itself, after the question of how it is read. */
   async function readTarn(page: Page) {
-    if (!(await page.getByTestId('library').isVisible())) {
-      await page.getByTestId('maps-button').click();
-    }
     const flow = page.getByTestId('library-flow');
     // The question of how a site is read the first time, a default setting of adding.
     await putSetting(page, 'addingDefaults', { askFirst: true });
+    await openAdd(page);
     await page.getByTestId('add-map-url').fill(`${TARN_WIKI}/Stones`);
     await page.getByTestId('add-map-url').press('Enter');
     await expect(flow).toHaveAttribute('data-phase', 'how');
@@ -755,6 +758,8 @@ test.describe('a wiki under one title, in the Library', () => {
       .check();
     await page.getByTestId('add-map-choose-confirm').click();
     await expect(flow).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });
+    // The steps of adding are a screen of the Import workspace: the Library is one switch away.
+    await openLibrary(page);
     const title = library.getByTestId('library-title');
     await expect(title).toHaveCount(1);
     await expect(title).toContainText('Valley');

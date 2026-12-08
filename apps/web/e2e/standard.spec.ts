@@ -11,10 +11,9 @@ import { expect, test } from './layout';
 import { choosePlace, expectFound, mapSettled, screenPoint } from './touch';
 
 /**
- * The standard layout on a computer: the default in the desktop app and a
- * browser, made for a mouse and keyboard. (On a touch screen and in the
- * Android app it is made for fingers: see touch.spec.ts and android.spec.ts.)
- * The classic layout stays a setting away.
+ * The layout on a computer, in the desktop app and a browser: made for a
+ * mouse and keyboard. (On a touch screen and in the Android app it is made
+ * for fingers: see touch.spec.ts and android.spec.ts.)
  */
 
 // The setting decides, as for a person who has never asked for a layout.
@@ -36,50 +35,164 @@ async function goToPlace(page: Page, place: PackLocation): Promise<{ x: number; 
   return screenPoint(page, place);
 }
 
-test('opens in the standard layout, and the classic one is a setting away', async ({ page }) => {
+test('opens made for a mouse; the address can ask for fingers, and an earlier layout’s name still opens the app', async ({
+  page,
+}) => {
   const errors = collectErrors(page);
   await openMap(page);
   await expect(root(page)).toHaveAttribute('data-input', 'mouse');
   await expect(root(page)).toHaveAttribute('data-arrangement', 'wide');
-  await expect(page.locator('.topbar')).toHaveCount(0);
-
-  // Games › Settings › Layout: Classic. It stays after a reload, like the theme.
+  // One layout: the Library's settings offer the theme and the controls, and no layout.
   await page.getByTestId('section-games').click();
-  const setting = page.getByTestId('layout-setting');
-  await expect(setting.getByTestId('layout-standard')).toHaveAttribute('aria-pressed', 'true');
-  await setting.getByTestId('layout-classic').click();
-  await expect(page.locator('.topbar')).toBeVisible();
-  await expect(page.locator('html')).not.toHaveAttribute('data-ui', 'touch');
-  await reloadSaved(page);
-  await expect(page.getByTestId('marker-count')).toHaveText('5,000');
-  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.getByTestId('games-screen')).toBeVisible();
+  await expect(page.getByTestId('layout-setting')).toHaveCount(0);
 
-  // And back, from the classic top bar.
-  await page.getByTestId('use-standard-layout').click();
-  await expect(root(page)).toBeVisible();
-  await reloadSaved(page);
-  await expect(page.getByTestId('marker-count')).toHaveText('5,000');
-  await expect(root(page)).toBeVisible();
-
-  // The address can ask for either for the rest of the session (previews, tests).
-  await openMap(page, './?ui=classic');
-  await expect(page.locator('.topbar')).toBeVisible();
-  await openMap(page, './');
-  await expect(page.locator('.topbar')).toBeVisible();
-  await openMap(page, './?ui=desktop');
-  await expect(page.locator('.topbar')).toBeVisible();
-  // Choosing in the settings wins over what the address asked for.
-  await page.getByTestId('use-standard-layout').click();
-  await expect(root(page)).toHaveAttribute('data-input', 'mouse');
-  expect(new URL(page.url()).searchParams.get('ui')).toBeNull();
-  await openMap(page, './');
-  await expect(root(page)).toBeVisible();
-  // ?ui=touch is the Android app's interface: made for fingers.
+  // ?ui=touch is the Android app's interface, made for fingers, for the rest of the session.
   await openMap(page, './?ui=touch');
+  await expect(root(page)).toHaveAttribute('data-input', 'touch');
+  await openMap(page, './');
   await expect(root(page)).toHaveAttribute('data-input', 'touch');
   await openMap(page, './?ui=standard');
   await expect(root(page)).toHaveAttribute('data-input', 'mouse');
+  // An address kept from when there was a second layout shows the app as ?ui=standard does.
+  for (const name of ['classic', 'desktop']) {
+    await openMap(page, `./?ui=${name}`);
+    await expect(root(page)).toHaveAttribute('data-input', 'mouse');
+    await expect(root(page)).toHaveAttribute('data-arrangement', 'wide');
+  }
   expect(errors).toEqual([]);
+});
+
+/** A tiny second pack, served by the test, whose tiles were never downloaded. */
+function tinyPack(): Record<string, unknown> {
+  const id = (kind: string, local: string) => `tiny:${kind}:${local}`;
+  return {
+    'manifest.json': {
+      schemaVersion: 1,
+      gameId: 'tiny',
+      title: 'Tiny test pack',
+      packVersion: '1.0.0',
+      gamePatch: '1',
+      attribution: [],
+      idMigrations: {},
+    },
+    'maps.json': [{ id: id('map', 'm'), name: 'Small map', width: 512, height: 512 }],
+    'layers.json': [
+      {
+        id: id('layer', 'l'),
+        mapId: id('map', 'm'),
+        name: 'Ground',
+        tiles: { type: 'xyz', url: 'tiles/{z}/{x}/{y}.webp' },
+        minZoom: 0,
+        maxZoom: 1,
+        tileSize: 256,
+      },
+    ],
+    'categoryGroups.json': [{ id: id('catgroup', 'g'), name: 'Things', order: 0 }],
+    'categories.json': [
+      {
+        id: id('cat', 'c'),
+        groupId: id('catgroup', 'g'),
+        name: 'Thing',
+        icon: 'crown',
+        color: '#c080ff',
+        trackable: true,
+        defaultVisible: true,
+      },
+    ],
+    'locations.json': Array.from({ length: 12 }, (_, i) => ({
+      id: id('loc', String(i + 1)),
+      mapId: id('map', 'm'),
+      layerId: id('layer', 'l'),
+      x: 40 + (i % 4) * 120,
+      y: 60 + Math.floor(i / 4) * 150,
+      categoryId: id('cat', 'c'),
+      regionId: null,
+      name: `Tiny thing ${i + 1}`,
+      entityIds: [],
+      guideId: null,
+      since: '1.0.0',
+    })),
+    // Optional files are present but empty, so the only 404 is the tile probe.
+    ...Object.fromEntries(
+      [
+        'regions',
+        'entities',
+        'checklists',
+        'checklistItems',
+        'guides',
+        'links',
+        'presets',
+        'routes',
+      ].map((name) => [`${name}.json`, []]),
+    ),
+  };
+}
+
+test('another game with no map images opens from the switcher; each game keeps its own found marks, also after a reload', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  const files = tinyPack();
+  await page.route('**/packs/index.json', (route) =>
+    route.fulfill({
+      json: {
+        packs: [
+          { id: 'demo', url: 'packs/demo/', title: 'Atlas demo world' },
+          { id: 'tiny', url: 'packs/tiny/', title: 'Tiny test pack' },
+        ],
+      },
+    }),
+  );
+  await page.route('**/packs/tiny/**', (route) => {
+    const name = new URL(route.request().url()).pathname.split('/packs/tiny/')[1] ?? '';
+    const body = files[name];
+    return body === undefined
+      ? route.fulfill({ status: 404, body: 'not found' })
+      : route.fulfill({ json: body });
+  });
+  /** Goes to a game by its name, with Ctrl K. */
+  const goTo = async (name: string) => {
+    await page.keyboard.press('Control+k');
+    await page.getByTestId('game-switcher-field').fill(name);
+    await page
+      .locator('[data-testid="game-switcher-result"][data-kind="game"]')
+      .filter({ hasText: name })
+      .first()
+      .click();
+    await expect(page.getByTestId('game-switcher')).toBeHidden();
+  };
+
+  await openMap(page);
+  await goTo('Tiny test pack');
+  await expect(page.getByTestId('marker-count')).toHaveText('12');
+  await expect(page.getByTestId('tile-notice')).toBeVisible();
+  await expect(page.locator('.atlas-tiles')).toHaveCount(0);
+  await expect(page.locator('.atlas-marker-canvas')).not.toHaveAttribute('data-drawn-markers', '0');
+  await choosePlace(page, 'Tiny thing 3');
+  await page.keyboard.press('f');
+  await expectFound(page, 1);
+  await page.keyboard.press('Escape');
+
+  // Each game has its own progress.
+  await goTo('Atlas demo world');
+  await expect(page.getByTestId('marker-count')).toHaveText('5,000');
+  await expectFound(page, 0);
+  // A filter of this game, to find again after the reload.
+  await page.locator('.touch-panel').getByTestId('hide-all-kinds').click();
+  await expect(page.getByTestId('marker-count')).toHaveText('0');
+  await goTo('Tiny test pack');
+  await expectFound(page, 1);
+
+  // A reload opens the game shown last, with its found mark; the other game kept its filters.
+  await reloadSaved(page);
+  await expect(page.getByTestId('marker-count')).toHaveText('12');
+  await expectFound(page, 1);
+  await goTo('Atlas demo world');
+  await expect(page.getByTestId('marker-count')).toHaveText('0');
+
+  // Only the probe for the missing map images may show up, as a failed resource load.
+  expect(errors.filter((e) => !/Failed to load resource.*404/.test(e))).toEqual([]);
 });
 
 test('a place shows its name on hover; a right click marks it found, with Undo', async ({
@@ -144,7 +257,7 @@ test('zooms with the wheel and with the zoom buttons', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('the classic keys work and are shown, and Esc closes what is on top', async ({ page }) => {
+test('the keys work and are shown, and Esc closes what is on top', async ({ page }) => {
   const errors = collectErrors(page);
   await openMap(page);
   const input = page.getByTestId('search-input');
@@ -213,7 +326,7 @@ test('the classic keys work and are shown, and Esc closes what is on top', async
     ...['[', ']', 'H', 'B'],
     ...['N', 'F'],
     ...['\u2191', '\u2193', '\u2190', '\u2192', 'Enter', 'Page Up', 'Page Down'],
-    ...['Esc', 'Q', 'E', '/', 'Z', 'C', '?'],
+    ...['Esc', 'Q', 'E', '/', 'Ctrl K', 'Z', 'C', '?'],
   ]);
   await expect(keys).toContainText('Right-click a location');
   await page.keyboard.press('Escape');
@@ -286,7 +399,9 @@ test('follows the window from a large screen to a narrow one', async ({ page }) 
   expect(errors).toEqual([]);
 });
 
-test('the filters and lists do all the classic panes did', async ({ page }) => {
+test('the filters and lists: hide all, reset, a long list searched and filtered', async ({
+  page,
+}) => {
   const errors = collectErrors(page);
   await openMap(page);
   const panel = page.locator('.touch-panel');

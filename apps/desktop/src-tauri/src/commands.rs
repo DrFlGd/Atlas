@@ -1946,6 +1946,113 @@ fn progress_file_beside(pack_file: &std::path::Path) -> PathBuf {
     pack_file.with_file_name(format!("{stem}.progress.json"))
 }
 
+/// Writes the pack file of game `id` into the packs folder without asking
+/// where (a job's "Make the .atlaspack file when it is done"): at `detail`,
+/// with the wiki's own look when it keeps one, and its videos with
+/// `include_videos`; named `<Game> - <Site> - <day>.atlaspack`, a free name
+/// in the folder. Only in a build with downloads, where jobs read sites.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn packfile_export_to_packs<R: Runtime>(
+    app: AppHandle<R>,
+    library: LibraryState<'_>,
+    downloads: DownloadsState<'_>,
+    jobs: PackFileJobsState<'_>,
+    id: String,
+    detail: Detail,
+    day: String,
+    include_videos: Option<bool>,
+) -> Result<PackFileExported, String> {
+    desktop_only()?;
+    listed(&library, &id)?;
+    if !packfile::names::is_day(&day) {
+        return Err("The day of the pack file is not a date.".to_owned());
+    }
+    if downloads.is_active(&id) {
+        return Err(
+            "Map images of this game are downloading. The pack file is made once they are done."
+                .to_owned(),
+        );
+    }
+    let source = packfile::shell::source_for(&library, &downloads, &id)?;
+    let group = crate::gamegroups::carried(&library.maps_folder(), &id)
+        .ok()
+        .flatten();
+    let stem = packfile::names::dated_stem(
+        &packfile::names::stem_of_game(&source.root, &id, source.comes_with_app, group.as_deref()),
+        &day,
+    );
+    let look = source.root.join(crate::wikilook::LOOK_FILE).is_file();
+    let folder = library.ensure_packs_folder()?;
+    let destination = packfile::names::free_path(&folder, &stem).ok_or_else(|| {
+        "No free name was found for the pack file in the packs folder.".to_owned()
+    })?;
+    let title = library
+        .scan()
+        .packs
+        .iter()
+        .find(|pack| pack.id == id)
+        .map_or_else(|| id.clone(), |pack| pack.title.clone());
+    let turn = jobs.begin("export", &id, &title)?;
+    let library = Arc::clone(&library);
+    let downloads = downloads.inner().clone();
+    let app_info = app_info(&app);
+    blocking(move || {
+        activity::info(
+            Area::Library,
+            format!(
+                "A job is done: writing the pack file of {} at {} detail to {}",
+                short(&id),
+                packfile::detail_name(detail),
+                destination.display()
+            ),
+        );
+        let exported = packfile::shell::export_pack_with_mine(
+            &library,
+            &downloads,
+            &id,
+            &app_info,
+            detail,
+            &destination,
+            false,
+            false,
+            false,
+            false,
+            include_videos.unwrap_or(false),
+            look,
+            &mut |done| turn.update(done),
+            &|| turn.cancelled(),
+        )
+        .map_err(|stop| {
+            let message = stop.message();
+            activity::warn(
+                Area::Library,
+                format!("Could not write the pack file of {}: {message}", short(&id)),
+            );
+            message
+        })?;
+        activity::info(
+            Area::Library,
+            format!(
+                "Wrote the pack file of {} to {}: {}",
+                short(&id),
+                exported.path.display(),
+                packfile::space::describe(exported.size)
+            ),
+        );
+        Ok(PackFileExported {
+            file_name: file_name(&exported.path),
+            path: exported.path.display().to_string(),
+            size: exported.size,
+            header: exported.header,
+            progress_file: None,
+            progress_error: None,
+        })
+    })
+    .await
+}
+
 /// Asks where to save a pack file of a pack at `detail` and writes it.
 /// With `progress` (the text of a progress export, as "Export all
 /// profiles" writes it), that is saved beside it too. With `include_mine`,
@@ -1981,6 +2088,7 @@ pub async fn packfile_export<R: Runtime>(
     smaller_pictures: Option<bool>,
     include_videos: Option<bool>,
     include_look: Option<bool>,
+    day: Option<String>,
 ) -> Result<Option<PackFileExported>, String> {
     desktop_only()?;
     listed(&library, &id)?;
@@ -1990,8 +2098,29 @@ pub async fn packfile_export<R: Runtime>(
                 .to_owned(),
         );
     }
+    // `<Game> - <Site> - <day>.atlaspack`, the day as the person's computer gives it.
+    let suggested = match day.as_deref().filter(|day| packfile::names::is_day(day)) {
+        Some(day) => {
+            let source = packfile::shell::source_for(&library, &downloads, &id)?;
+            let group = crate::gamegroups::carried(&library.maps_folder(), &id)
+                .ok()
+                .flatten();
+            let stem = packfile::names::stem_of_game(
+                &source.root,
+                &id,
+                source.comes_with_app,
+                group.as_deref(),
+            );
+            format!(
+                "{}.{}",
+                packfile::names::dated_stem(&stem, day),
+                packfile::EXTENSION
+            )
+        }
+        None => packfile::default_file_name(&id, detail),
+    };
     let dialog = file_dialog(&window, "Export pack file")
-        .set_file_name(packfile::default_file_name(&id, detail))
+        .set_file_name(suggested)
         .add_filter("Atlas pack file", &[packfile::EXTENSION]);
     let Some(mut destination) = chosen_path(|done| dialog.save_file(done)).await? else {
         return Ok(None);
@@ -2752,7 +2881,7 @@ pub async fn import_open<R: Runtime>(
     desktop_only()?;
     #[cfg(feature = "downloads")]
     crate::keep::reading();
-    *lock_poll() = None;
+    lock_poll().remove(&slot);
     let keep = keep.unwrap_or(false);
     let browse = browse.unwrap_or(false);
     // Only for the log: what is read from the page. Nothing about the window changes.
@@ -2823,7 +2952,7 @@ pub async fn import_navigate<R: Runtime>(
     desktop_only()?;
     #[cfg(feature = "downloads")]
     crate::keep::reading();
-    *lock_poll() = None;
+    lock_poll().remove(&slot);
     let importer = importer_id
         .as_deref()
         .map(short)
@@ -2889,9 +3018,13 @@ pub(crate) fn short(text: &str) -> String {
     }
 }
 
-/// The state of the last poll that was logged, so each change is logged once.
-fn lock_poll() -> std::sync::MutexGuard<'static, Option<&'static str>> {
-    static LAST_POLL: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+/// The state of the last poll that was logged for each import window (its
+/// slot: none for the import window, a number for each window of a session
+/// that reads several pages at once), so each change is logged once.
+fn lock_poll(
+) -> std::sync::MutexGuard<'static, std::collections::BTreeMap<Option<u32>, &'static str>> {
+    static LAST_POLL: std::sync::Mutex<std::collections::BTreeMap<Option<u32>, &'static str>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
     LAST_POLL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2964,8 +3097,8 @@ pub async fn import_poll<R: Runtime>(
         PollResult::Failed { message } => ("failed", Some((true, short(message)))),
     };
     let mut last = lock_poll();
-    if *last != Some(state) {
-        *last = Some(state);
+    if last.get(&slot) != Some(&state) {
+        last.insert(slot, state);
         match line {
             Some((true, line)) => activity::warn(Area::Import, line),
             Some((false, line)) => activity::info(Area::Import, line),
@@ -3031,6 +3164,30 @@ pub struct ImportReport {
     games: Option<u64>,
     /// How the map's picture was sized, when the importer could measure it.
     picture: Option<PictureReport>,
+    /// What a site answered, when it was an error code or no answer.
+    answer: Option<AnswerReport>,
+}
+
+/// One answer of a site that was an error code or no answer, and the rule
+/// that decided what came next (see `answers.ts` in the importer contract).
+/// Never the answer's text.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerReport {
+    url: String,
+    status: Option<u16>,
+    reason: Option<String>,
+    retry_after: Option<String>,
+    #[serde(default)]
+    person_check: bool,
+    network_error: Option<String>,
+    rule: String,
+    /// `again`, `skip` or `stop`.
+    next: String,
+    #[serde(default)]
+    wait_ms: u64,
+    #[serde(default)]
+    attempt: u32,
 }
 
 /// Whether an import measured the map's picture (see `tiles::measure`).
@@ -3081,6 +3238,8 @@ pub enum ImportOutcome {
     ListingFailed,
     /// Reading game pages to update games started.
     UpdateStarted,
+    /// A site answered with an error code or not at all.
+    Answer,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3259,6 +3418,57 @@ fn run_report_line(report: &ImportReport) -> (bool, String) {
     }
 }
 
+/// The line a site's answer that was an error code or no answer becomes:
+/// the code and its reason, the address without its query, `Retry-After`,
+/// a check page, why there was no answer, the rule and what came next.
+fn answer_report_line(report: &ImportReport) -> (bool, String) {
+    let importer = report
+        .importer_id
+        .as_deref()
+        .map_or_else(|| "none".to_owned(), short);
+    let Some(answer) = &report.answer else {
+        return (
+            true,
+            format!("A site's answer for importer {importer} was not an error"),
+        );
+    };
+    let page = page_address(&answer.url);
+    let mut line = match answer.status {
+        Some(status) => {
+            let reason = answer
+                .reason
+                .as_deref()
+                .filter(|reason| !reason.is_empty())
+                .map_or_else(String::new, |reason| format!(" {}", short(reason)));
+            format!("The site answered {status}{reason} for {page}")
+        }
+        None => format!(
+            "No answer from {page}: {}",
+            answer
+                .network_error
+                .as_deref()
+                .map_or_else(|| "no reason given".to_owned(), short)
+        ),
+    };
+    line.push_str(&format!(" (try {})", answer.attempt.max(1)));
+    if let Some(retry_after) = &answer.retry_after {
+        line.push_str(&format!(" | Retry-After: {}", short(retry_after)));
+    }
+    line.push_str(if answer.person_check {
+        " | a page that asks to confirm the reader is a person"
+    } else {
+        " | not a check page"
+    });
+    line.push_str(&format!(" | rule: {}", short(&answer.rule)));
+    line.push_str(&match answer.next.as_str() {
+        "again" => format!(" | asking again in {} ms", answer.wait_ms),
+        "stop" => " | the session stopped".to_owned(),
+        _ => " | the page was not read".to_owned(),
+    });
+    line.push_str(&format!(" | importer {importer}"));
+    (true, line)
+}
+
 /// The line an import report becomes.
 fn import_report_line(report: &ImportReport) -> (bool, String) {
     let importer = report
@@ -3279,6 +3489,7 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
         | ImportOutcome::CatalogueListed
         | ImportOutcome::ListingFailed
         | ImportOutcome::UpdateStarted => return listing_report_line(report),
+        ImportOutcome::Answer => return answer_report_line(report),
     };
     let mut line = format!("Import with importer {importer} {what}");
     if let Some(pack) = &report.pack_id {
@@ -3432,6 +3643,47 @@ mod tests {
         assert!(warn);
         assert!(line.ends_with("timed out | The page did not provide the map data"));
         assert!(serde_json::from_str::<ImportReport>(r#"{"outcome":"pwned"}"#).is_err());
+    }
+
+    #[test]
+    fn logs_a_sites_answer_with_its_code_and_rule_without_the_query() {
+        let report: ImportReport = serde_json::from_str(
+            r#"{"importerId":"demo-wiki","outcome":"answer","message":"The site answered 429",
+                "answer":{"url":"https://wiki.example.org/w/Page?token=secret","status":429,
+                  "reason":"Too Many Requests","retryAfter":"120","personCheck":false,
+                  "networkError":null,"rule":"429 Too Many Requests in Settings, as shipped: pause the session",
+                  "next":"again","waitMs":120000,"attempt":1}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            import_report_line(&report),
+            (
+                true,
+                "The site answered 429 Too Many Requests for https://wiki.example.org/w/Page (try 1) | Retry-After: 120 | not a check page | rule: 429 Too Many Requests in Settings, as shipped: pause the session | asking again in 120000 ms | importer demo-wiki".to_owned()
+            )
+        );
+        let report: ImportReport = serde_json::from_str(
+            r#"{"importerId":"demo-wiki","outcome":"answer",
+                "answer":{"url":"https://wiki.example.org/w/Other","status":null,"reason":null,
+                  "retryAfter":null,"personCheck":false,"networkError":"The site did not answer in time.",
+                  "rule":"No answer in Settings: try again","next":"skip","waitMs":0,"attempt":3}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            import_report_line(&report).1,
+            "No answer from https://wiki.example.org/w/Other: The site did not answer in time. (try 3) | not a check page | rule: No answer in Settings: try again | the page was not read | importer demo-wiki"
+        );
+        let report: ImportReport = serde_json::from_str(
+            r#"{"importerId":null,"outcome":"answer",
+                "answer":{"url":"https://wiki.example.org/","status":403,"reason":"Forbidden",
+                  "retryAfter":null,"personCheck":true,"networkError":null,
+                  "rule":"a page that asks to confirm you are a person, fixed in this app: stop the session",
+                  "next":"stop","waitMs":0,"attempt":1}}"#,
+        )
+        .unwrap();
+        assert!(import_report_line(&report).1.ends_with(
+            "| a page that asks to confirm the reader is a person | rule: a page that asks to confirm you are a person, fixed in this app: stop the session | the session stopped | importer none"
+        ));
     }
 
     #[test]

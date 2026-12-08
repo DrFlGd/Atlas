@@ -6,6 +6,7 @@ import {
   type FollowLinks,
 } from '../state/followLinks';
 import {
+  JOBS_AT_ONCE_LABELS,
   LICENCE_DEFAULT_LABELS,
   LOOK_DEFAULT_LABELS,
   PICTURES_DEFAULT_LABELS,
@@ -17,8 +18,6 @@ import {
   WAY_DEFAULT_LABELS,
   captionLanguagesOf,
   clearThisTime,
-  setAdvancedOpen,
-  setThisTime,
   useAdding,
   useUsedAdding,
   usedDefaultsLine,
@@ -28,17 +27,23 @@ import {
 /**
  * The default settings of adding where the person adds: the line that says
  * which are used ({@link UsedDefaults}), and the choices that change them
- * for this time only ({@link ThisTimeChoices}), under Advanced. Settings,
+ * for this time only (step 3 of adding, `importer/AddScreen.tsx`). Settings,
  * "Adding", changes them for good (`library/AddingSettings.tsx`).
  */
 
-/** The line that says which default settings are used, with the way to change them for this time. */
+/**
+ * The line that says which default settings are used. With `change`, the
+ * way to the choices for this time (step 3 of adding); they are beside the
+ * line where it is left out.
+ */
 export function UsedDefaults({
-  part,
   testId = 'adding-defaults-line',
+  change = true,
 }: {
-  part: string;
+  /** Kept for the callers that named a part to open. */
+  part?: string;
   testId?: string;
+  change?: boolean;
 }) {
   const used = useUsedAdding();
   const thisTime = useAdding((s) => s.thisTime);
@@ -48,17 +53,21 @@ export function UsedDefaults({
       <span data-testid={`${testId}-text`}>
         {usedDefaultsLine(used, thisTime, { downloads: __ATLAS_DOWNLOADS__ })}
       </span>{' '}
-      <button
-        type="button"
-        className="link-button"
-        data-testid={`${testId}-change`}
-        onClick={() => {
-          setAdvancedOpen(part, true);
-        }}
-      >
-        Change them for this time
-      </button>
-      {changed ? (
+      {change ? (
+        <button
+          type="button"
+          className="link-button"
+          data-testid={`${testId}-change`}
+          onClick={() => {
+            const step = document.querySelector<HTMLElement>('[data-testid="add-step-after"]');
+            step?.scrollIntoView({ block: 'center' });
+            step?.querySelector<HTMLElement>('input, button, select')?.focus();
+          }}
+        >
+          Change them for this time
+        </button>
+      ) : null}
+      {change && changed ? (
         <>
           {' '}
           <button
@@ -443,39 +452,35 @@ export function AddingForm({
           {say('videoCaptionLanguages')}
         </div>
       ) : null}
-    </div>
-  );
-}
-
-/** The settings of adding for this time only, under Advanced where the person adds. */
-export function ThisTimeChoices() {
-  const used = useUsedAdding();
-  return (
-    <div className="adding-this-time" data-testid="adding-this-time">
-      <p className="muted small">
-        Changed here, a setting counts for what you add until you press Done. Settings, Adding,
-        changes them for good.
-      </p>
-      <AddingForm
-        values={used}
-        testPrefix="this-time"
-        // Measuring has its own tick box below, for the addresses in the box.
-        only={[
-          'way',
-          'follow',
-          'pictures',
-          'licence',
-          'downloadImages',
-          'oneTitle',
-          'look',
-          'take',
-          'videoSize',
-          'videoRate',
-        ]}
-        change={(key, value) => {
-          setThisTime(key, value);
-        }}
-      />
+      {__ATLAS_DOWNLOADS__ && shows('jobsAtOnce') ? (
+        <div className="adding-setting">
+          <div className="settings-grid">
+            <Choice
+              label="Jobs at once, on different sites"
+              value={values.jobsAtOnce}
+              labels={JOBS_AT_ONCE_LABELS}
+              testId={`${testPrefix}-jobsAtOnce`}
+              onChange={(value) => {
+                change('jobsAtOnce', value);
+              }}
+            />
+          </div>
+          {say('jobsAtOnce')}
+        </div>
+      ) : null}
+      {__ATLAS_DOWNLOADS__ && shows('autoPack') ? (
+        <div className="adding-setting">
+          <Tick
+            label="Make the .atlaspack file when a job is done"
+            checked={values.autoPack}
+            testId={`${testPrefix}-autoPack`}
+            onChange={(value) => {
+              change('autoPack', value);
+            }}
+          />
+          {say('autoPack')}
+        </div>
+      ) : null}
     </div>
   );
 }

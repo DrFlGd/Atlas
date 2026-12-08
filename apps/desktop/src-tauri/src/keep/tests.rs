@@ -320,6 +320,47 @@ fn the_look_knows_packs_by_their_id_wherever_they_lie() {
 }
 
 #[test]
+fn exports_and_job_packs_carry_the_day_they_were_written() {
+    use crate::packfile::names::{dated_stem, is_day};
+    assert!(is_day("2026-12-07"));
+    for not in [
+        "2026-12-7",
+        "26-12-07",
+        "2026/12/07",
+        "2026-13-07",
+        "2026-12-00",
+        "1999-01-01",
+    ] {
+        assert!(!is_day(not), "{not}");
+    }
+    assert_eq!(
+        dated_stem("Test Valley - Example Wiki", "2026-12-07"),
+        "Test Valley - Example Wiki - 2026-12-07"
+    );
+    // Not a day: the name as before.
+    assert_eq!(dated_stem("Test Valley", "today"), "Test Valley");
+    // A long title is cut so that the day always fits.
+    let long = dated_stem(&"Valley ".repeat(40), "2026-12-07");
+    assert!(long.chars().count() <= folder::MAX_STEM_CHARS);
+    assert!(long.ends_with(" - 2026-12-07"));
+    // Names of one game sort by the day they were written.
+    let mut names = vec![
+        dated_stem("Test Valley", "2026-12-07"),
+        dated_stem("Test Valley", "2025-01-30"),
+        dated_stem("Test Valley", "2026-02-01"),
+    ];
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "Test Valley - 2025-01-30",
+            "Test Valley - 2026-02-01",
+            "Test Valley - 2026-12-07"
+        ]
+    );
+}
+
+#[test]
 fn new_file_names_are_safe_on_windows() {
     use folder::stem_from;
     assert_eq!(

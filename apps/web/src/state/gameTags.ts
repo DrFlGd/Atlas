@@ -71,7 +71,7 @@ export type TagsByGroup = Readonly<Record<string, readonly string[]>>;
 export type TagChoices = Readonly<Record<string, TagsByGroup>>;
 
 /** How the games are listed: as cards with their state, or one short row each. */
-export type GamesView = 'cards' | 'compact';
+export type GamesView = 'covers' | 'cards' | 'compact';
 
 /** A tag a game's pack suggests, in a group. */
 export interface SuggestedTag {
@@ -498,7 +498,7 @@ export const useGameTags = create<GameTagsState>()(() => ({
   ready: false,
   groups: [],
   choices: {},
-  view: 'cards',
+  view: 'covers',
   groupBy: 'none',
   folded: [],
   listChosen: false,
@@ -547,7 +547,7 @@ export function parseGameTags(value: unknown): {
 export function parseGamesList(value: unknown): Pick<GameTagsState, 'view' | 'groupBy' | 'folded'> {
   const kept = isRecord(value) ? value : {};
   return {
-    view: kept.view === 'compact' ? 'compact' : 'cards',
+    view: kept.view === 'compact' ? 'compact' : kept.view === 'cards' ? 'cards' : 'covers',
     groupBy: typeof kept.groupBy === 'string' && kept.groupBy !== '' ? kept.groupBy : 'none',
     folded: Array.isArray(kept.folded)
       ? kept.folded.filter((key): key is string => typeof key === 'string').slice(0, 500)
@@ -569,7 +569,7 @@ export function loadGameTags(): Promise<void> {
         store.getSetting(SETTINGS.gamesList),
       ]);
     } catch {
-      // As at first: no tags, the cards.
+      // As at first: no tags, the covers.
     }
     const read = parseGameTags(tags);
     // Tags set meanwhile are kept, over what was read.
@@ -588,7 +588,7 @@ function saveList(): void {
   saveSetting(SETTINGS.gamesList, { view, groupBy, folded });
 }
 
-/** Shows the games as cards or compact rows, and keeps it for the next time. */
+/** Shows the games as covers, cards or compact rows, and keeps it for the next time. */
 export function setGamesView(view: GamesView): void {
   set({ view, listChosen: true });
   saveList();

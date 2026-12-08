@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collectErrors } from './helpers';
+import { collectErrors, showSettingsTopic } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, realErrors, setUp } from './fakeShell';
 
@@ -36,6 +36,7 @@ function status(more: Record<string, unknown> = {}) {
 async function openGroup(page: Page) {
   await page.getByTestId('section-settings').click();
   await expect(page.getByTestId('settings-screen')).toBeVisible();
+  await showSettingsTopic(page, 'background');
   const group = page.getByTestId('settings-steam');
   await expect(group).toBeVisible();
   await expect(group.getByRole('heading')).toHaveText('Atlas in Steam');
@@ -54,6 +55,7 @@ test('is not offered where the shell does not say so', async ({ page }) => {
   const errors = collectErrors(page);
   await setUp(page, false);
   await page.getByTestId('section-settings').click();
+  await showSettingsTopic(page, 'folders');
   await expect(page.getByTestId('settings-maps-folder')).toBeVisible();
   await expect(page.getByTestId('settings-steam')).toHaveCount(0);
   expect(realErrors(errors)).toEqual([]);

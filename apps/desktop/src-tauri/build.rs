@@ -192,6 +192,7 @@ const DOWNLOAD_COMMANDS: &[&str] = &[
     "kept_packs_write_again",
     "kept_packs_cancel",
     "kept_packs_reveal",
+    "packfile_export_to_packs",
     "video_tools_status",
     "video_tools_get",
     "video_inspect",

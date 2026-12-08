@@ -1,0 +1,671 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { create } from 'zustand';
+import {
+  AddKept,
+  AddPhaseBody,
+  AddressBox,
+  BrowseGames,
+  ImporterNames,
+} from '../components/AddFlow';
+import { useAddingBusy, useAddressTyped } from '../state/addingNow';
+import { AddingForm, UsedDefaults } from '../components/AddingChoices';
+import { GameFilesButton } from '../components/GameFilesFlow';
+import { SaveAsJob } from '../components/ImportJobs';
+import { MeasureFromPage } from '../components/MeasureFromPage';
+import { UiIcon } from '../components/icons';
+import { downloadsOffered, sitesOffered } from '../features';
+import {
+  PICTURES_DEFAULT_LABELS,
+  clearThisTime,
+  loadAddingDefaults,
+  setThisTime,
+  useAdding,
+  useUsedAdding,
+} from '../state/addingDefaults';
+import { closeAdding, useImport, type ImportPhase } from '../state/importing';
+import { saveAddressesAsJob, useImportJobs } from '../state/importJobs';
+import { openSiteRules } from '../state/libraryView';
+import {
+  WAY_WORDS,
+  atOnceWords,
+  hostOf,
+  pauseWords,
+  siteFactsOf,
+  useSiteFacts,
+  type SiteFacts,
+} from '../state/siteFacts';
+import { useGameFiles } from '../state/gameFiles';
+import { openSiteSetup } from '../state/siteSetup';
+import { localDay, pickPackFile } from '../state/packFile';
+import { useAtlas } from '../state/store';
+import { BulkAddresses, SiteList } from './BulkAdd';
+import { Card, Chip, Heading, InfoTip, StageLine, Switch, Tabs, type Stage } from './ui';
+
+/** The four ways to add, as the tabs of the Add screen. */
+export type AddWay = 'one' | 'several' | 'list' | 'file';
+
+const useAddWay = create<{ way: AddWay; listReading: boolean }>(() => ({
+  way: 'one',
+  listReading: false,
+}));
+
+/** Shows a way to add (the steps of one address take over when an import starts). */
+function showAddWay(way: AddWay): void {
+  useAddWay.setState({ way });
+}
+
+/**
+ * Add, in the Import workspace: one address in three steps (the address,
+ * what to read, when the pages are read) with what will happen and the
+ * site's limits beside them; several addresses, checked and sorted by site;
+ * a site's whole list; and a file. Nothing is read until the person
+ * presses a button that says so.
+ */
+export function AddScreen() {
+  const phase = useImport((s) => s.phase);
+  const chosen = useAddWay((s) => s.way);
+  const downloads = useAtlas((s) => __ATLAS_DOWNLOADS__ && downloadsOffered(s));
+  const gameFiles = useGameFiles((s) => s.step.kind !== 'off');
+  // A site's list read from its own tab stays there: its reading is no import yet.
+  const listReading = useAddWay((s) => s.listReading);
+  const under = phase.kind !== 'idle' && !(listReading && chosen === 'list');
+  // An import under way shows its steps, whichever tab was open.
+  const way = under || gameFiles ? 'one' : chosen;
+  const loaded = useAdding((s) => s.loaded);
+  useEffect(() => {
+    if (!loaded) void loadAddingDefaults();
+  }, [loaded]);
+  // Its steps are those of one address: once they end, what was kept for later is offered there.
+  useEffect(() => {
+    if (under) showAddWay('one');
+  }, [under]);
+  const tabs = [
+    { id: 'one' as const, label: 'One address', icon: 'link' as const },
+    ...(downloads
+      ? [{ id: 'several' as const, label: 'Several addresses', icon: 'bullets' as const }]
+      : []),
+    { id: 'list' as const, label: 'A site’s whole list', icon: 'grid' as const },
+    { id: 'file' as const, label: 'From a file', icon: 'folder' as const },
+  ];
+  return (
+    <section
+      className="add-screen"
+      aria-label="Adding"
+      data-testid="library-flow"
+      data-way={way}
+      data-phase={phase.kind}
+      data-run={phase.kind === 'run' || phase.kind === 'listing' ? phase.run.status : undefined}
+    >
+      <header className="page-head">
+        <Heading
+          level={1}
+          line="Nothing is read until you press a button that says so."
+          infoLabel="How adding works"
+          infoTestId="add-info"
+          info={
+            <>
+              <span className="imp-pop-line">
+                A map page opens in a window of its own; if it asks you to sign in or to confirm you
+                are a person, do that there. This app reads the map data once the page shows it, and
+                then closes the window.
+              </span>
+              <span className="imp-pop-line">
+                A game’s own page, where the site lists its maps, or a wiki’s start page lists its
+                pages for you to choose from. Each page is read once, at the pace the site’s rules
+                file sets.
+              </span>
+              <ImporterNames />
+            </>
+          }
+        >
+          Add a map, wiki or guide for a game
+        </Heading>
+        <span className="page-head-actions">
+          {phase.kind !== 'idle' ? (
+            <button
+              type="button"
+              className="button"
+              data-testid="library-flow-close"
+              disabled={phase.kind === 'converting'}
+              title="Leaves the steps of adding; pages being read go on, and Downloads shows them"
+              onClick={closeAdding}
+            >
+              Done
+            </button>
+          ) : null}
+        </span>
+      </header>
+      <Tabs
+        label="Ways to add"
+        testId="add-way"
+        tabs={tabs}
+        value={way}
+        onChange={(next) => {
+          if (phase.kind === 'idle') showAddWay(next);
+        }}
+      />
+      {way === 'one' ? <OneAddress /> : null}
+      {way === 'several' && __ATLAS_DOWNLOADS__ ? <BulkAddresses /> : null}
+      {way === 'list' ? (
+        __ATLAS_DOWNLOADS__ && downloads ? (
+          <SiteList
+            browse={<BrowseGames />}
+            reading={phase.kind !== 'idle' ? <AddPhaseBody /> : null}
+            onReading={(on) => {
+              useAddWay.setState({ listReading: on });
+            }}
+          />
+        ) : (
+          <div className="page-body touch-scroll" data-scroll-root>
+            <div className="sitelist-browse" data-testid="add-site-list">
+              <p className="imp-note-line">
+                A site’s list of games opens in a window of its own the first time. You tick the
+                games to add, and each game’s pages are read one at a time.
+              </p>
+              <BrowseGames />
+            </div>
+          </div>
+        )
+      ) : null}
+      {way === 'file' ? <FromAFile /> : null}
+    </section>
+  );
+}
+
+/** A step of adding: its number (a tick once done), its title and what it holds. */
+function Step({
+  n,
+  title,
+  line,
+  state,
+  children,
+  testId,
+}: {
+  n: number;
+  title: string;
+  line?: ReactNode;
+  state: 'done' | 'now' | 'todo';
+  children: ReactNode;
+  testId: string;
+}) {
+  return (
+    <section className="add-step imp-card" data-state={state} data-testid={testId}>
+      <span className="add-step-mark" aria-hidden="true">
+        {state === 'done' ? <UiIcon name="check" size={16} /> : n}
+      </span>
+      <div className="add-step-body">
+        <div className="imp-heading imp-heading-2">
+          <h2>
+            <span className="visually-hidden">Step {n}: </span>
+            {title}
+          </h2>
+          {line ? <span className="imp-heading-line">{line}</span> : null}
+        </div>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/** The pages a phase reads or would read, and how many are read: for "What will happen". */
+function pagesOf(phase: ImportPhase): { total: number; done: number } | null {
+  if (phase.kind === 'choose') {
+    const ticked = phase.choice.games.reduce(
+      (sum, game) => sum + game.pages.filter((page) => page.checked && page.supported).length,
+      0,
+    );
+    return { total: ticked, done: 0 };
+  }
+  if (phase.kind === 'run' || phase.kind === 'listing') {
+    const pages = phase.run.pages;
+    const done = pages.filter(
+      (page) =>
+        page.state.kind !== 'waiting' &&
+        page.state.kind !== 'open' &&
+        page.state.kind !== 'converting',
+    ).length;
+    return { total: pages.length, done };
+  }
+  return null;
+}
+
+const plural = (count: number, one: string, many: string) =>
+  `${count.toLocaleString('en')} ${count === 1 ? one : many}`;
+
+/** "About 3 minutes", from the pause and how many pages are read at a time. */
+function aboutHowLong(pages: number, facts: SiteFacts | null): string | null {
+  if (!facts || pages === 0) return null;
+  // The pause, and a few seconds for each page to load and be read.
+  const seconds = (pages * (facts.pauseMs + 2000)) / 1000 / Math.max(1, facts.atOnce);
+  if (seconds < 50) return 'Less than a minute';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 90) return `About ${plural(minutes, 'minute', 'minutes')}`;
+  return `About ${plural(Math.round(minutes / 60), 'hour', 'hours')}`;
+}
+
+/** One address: the three steps, with what will happen and the site's limits beside them. */
+function OneAddress() {
+  const phase = useImport((s) => s.phase);
+  const draft = useImport((s) => s.draft);
+  const { typed, addresses } = useAddressTyped();
+  const busy = useAddingBusy();
+  const downloads = useAtlas((s) => __ATLAS_DOWNLOADS__ && downloadsOffered(s));
+  const first = typed === 'address' ? (addresses[0] ?? null) : null;
+  const facts = useSiteFacts(first);
+  const gameFiles = useGameFiles((s) => s.step.kind !== 'off');
+  const idle = phase.kind === 'idle' && !gameFiles;
+  const reading = phase.kind === 'run' || phase.kind === 'done' || phase.kind === 'converting';
+  const ended = phase.kind === 'done' || (phase.kind === 'run' && phase.run.status !== 'running');
+  return (
+    <div className="add-one" data-testid="library-add-box" data-typed={typed}>
+      <div className="page-body add-columns touch-scroll" data-scroll-root>
+        <div className="add-main">
+          <Step n={1} title="The address" state={idle ? 'now' : 'done'} testId="add-step-address">
+            <AddressBox />
+            {first ? <SiteLine url={first} facts={facts} count={addresses.length} /> : null}
+          </Step>
+          <Step
+            n={2}
+            title="What to read"
+            line={idle ? 'Atlas lists what the address has, and you tick what to read.' : undefined}
+            state={idle ? 'todo' : reading ? 'done' : 'now'}
+            testId="add-step-what"
+          >
+            {idle ? <AddKept /> : <AddPhaseBody />}
+          </Step>
+          <Step
+            n={3}
+            title="When the pages are read"
+            state={idle ? 'todo' : ended ? 'done' : 'now'}
+            testId="add-step-after"
+          >
+            <AfterChoices urls={typed === 'address' ? addresses : []} />
+          </Step>
+        </div>
+        <aside className="add-side" aria-label="What will happen">
+          <WhatWillHappen phase={phase} facts={facts} downloads={downloads} />
+          {facts ? <SiteLimits facts={facts} /> : null}
+        </aside>
+      </div>
+      {idle ? (
+        <footer className="page-foot" data-testid="add-foot">
+          <span className="page-foot-line" data-testid="add-foot-line">
+            {typed === 'name'
+              ? 'Find asks nothing of a site until you press its button.'
+              : typed === 'address'
+                ? `${plural(addresses.length, 'address', 'addresses')}${facts ? ` on ${facts.title}` : ''}.`
+                : 'Type a game’s name or paste an address to start.'}
+          </span>
+          <SaveAsJob
+            testId="add-map-save-job"
+            disabled={typed !== 'address' || busy}
+            onSave={() => saveAddressesAsJob(draft)}
+          />
+        </footer>
+      ) : null}
+    </div>
+  );
+}
+
+/** Under the address: whether a rules file covers its site, and the way to make one. */
+function SiteLine({ url, facts, count }: { url: string; facts: SiteFacts | null; count: number }) {
+  const sites = useAtlas((s) => __ATLAS_DOWNLOADS__ && sitesOffered(s));
+  const [checked, setChecked] = useState<string | null>(null);
+  // "Not seen" only once the site was looked up, not while it is.
+  useEffect(() => {
+    let live = true;
+    void siteFactsOf(url).then(() => {
+      if (live) setChecked(url);
+    });
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  if (facts) {
+    return (
+      <p className="add-site-line" data-testid="add-site-line" data-known="true">
+        <Chip tone="ok">
+          <UiIcon name="check" size={14} />
+          Atlas knows this site
+        </Chip>
+        <span>
+          <strong>{facts.title}</strong>
+          {count > 1 ? `, and ${plural(count - 1, 'more address', 'more addresses')}` : ''}.{' '}
+          {WAY_WORDS[facts.way]}, {atOnceWords(facts)}.
+        </span>
+      </p>
+    );
+  }
+  if (checked !== url) return null;
+  return (
+    <p className="add-site-line" data-testid="add-site-line" data-known="false">
+      <Chip tone="need">Atlas has not seen this site</Chip>
+      <span>No rules file covers {hostOf(url)} yet.</span>
+      {sites ? (
+        <button
+          type="button"
+          className="button button-small button-need"
+          data-testid="add-site-set-up"
+          onClick={() => void openSiteSetup(url)}
+        >
+          Set up this site
+        </button>
+      ) : null}
+    </p>
+  );
+}
+
+/**
+ * Step 3: what happens once the pages are read, as switches, and the
+ * other settings of adding for this time. Settings, Adding, changes them
+ * for good.
+ */
+function AfterChoices({ urls }: { urls: readonly string[] }) {
+  const used = useUsedAdding();
+  const changed = useAdding((s) => Object.keys(s.thisTime).length > 0);
+  const downloads = useAtlas((s) => __ATLAS_DOWNLOADS__ && downloadsOffered(s));
+  const [more, setMore] = useState(false);
+  return (
+    <div className="add-after" data-testid="add-advanced" data-open="true">
+      {downloads ? (
+        <>
+          <div className="add-after-row">
+            <Switch
+              checked={used.downloadImages}
+              testId="this-time-downloadImages"
+              onChange={(on) => {
+                setThisTime('downloadImages', on);
+              }}
+            >
+              <strong>Download a map’s images</strong>
+              <small>As soon as the map is added, for your own use.</small>
+            </Switch>
+            <InfoTip label="About downloading a map’s images">
+              Off, a map is added without its images, and its card in Imports offers to download
+              them. A wiki’s pictures are chosen under Pictures of its import.
+            </InfoTip>
+          </div>
+          <div className="add-after-row">
+            <Switch
+              checked={used.autoPack}
+              testId="this-time-autoPack"
+              onChange={(on) => {
+                setThisTime('autoPack', on);
+              }}
+            >
+              <strong>Make a pack file</strong>
+              <small>
+                <span className="imp-mono">{`Game - Site - ${localDay()}.atlaspack`}</span> in the
+                packs folder, when a job from Downloads is done and its pictures are here.
+              </small>
+            </Switch>
+            <InfoTip label="About the pack file" testId="add-pack-info">
+              A pack file (.atlaspack) holds one map, wiki or guide for a game, to read in Atlas on
+              another computer or on Android. This switch counts for what you add to Downloads for
+              later. An import started here is kept in the Library; its Overview makes its pack file
+              when you ask.
+            </InfoTip>
+          </div>
+        </>
+      ) : null}
+      <div className="add-after-row add-after-used">
+        <UsedDefaults part="add" change={false} />
+        <button
+          type="button"
+          className="button button-small"
+          aria-expanded={more}
+          data-testid="add-more-choices"
+          onClick={() => {
+            setMore(!more);
+          }}
+        >
+          {more ? 'Fewer choices' : 'All choices for this time'}
+        </button>
+        {changed ? (
+          <button
+            type="button"
+            className="button button-small"
+            data-testid="this-time-reset"
+            onClick={clearThisTime}
+          >
+            Back to the defaults
+          </button>
+        ) : null}
+      </div>
+      {more ? (
+        <div className="adding-this-time" data-testid="adding-this-time">
+          <AddingForm
+            values={used}
+            testPrefix="this-time"
+            only={[
+              'way',
+              'follow',
+              'pictures',
+              'licence',
+              'oneTitle',
+              'look',
+              'take',
+              'videoSize',
+              'videoRate',
+            ]}
+            change={(key, value) => {
+              setThisTime(key, value);
+            }}
+          />
+          <p className="imp-note-line">
+            A setting changed here counts for what you add until you press Done. Settings, Adding,
+            changes it for good. Pictures now:{' '}
+            {PICTURES_DEFAULT_LABELS[used.pictures].toLowerCase()}.
+          </p>
+        </div>
+      ) : null}
+      {__ATLAS_DOWNLOADS__ ? <MeasureFromPage urls={urls} /> : null}
+    </div>
+  );
+}
+
+/** "What will happen": the stages of this import, with how far each is. */
+function WhatWillHappen({
+  phase,
+  facts,
+  downloads,
+}: {
+  phase: ImportPhase;
+  facts: SiteFacts | null;
+  downloads: boolean;
+}) {
+  const queue = useImportJobs((s) => s.queue);
+  const pages = pagesOf(phase);
+  const used = useUsedAdding();
+  const stages = useMemo((): Stage[] => {
+    const finding =
+      phase.kind === 'find' ||
+      phase.kind === 'how' ||
+      phase.kind === 'check' ||
+      phase.kind === 'waiting' ||
+      phase.kind === 'listing' ||
+      phase.kind === 'catalogue' ||
+      phase.kind === 'failed';
+    const found =
+      phase.kind === 'choose' ||
+      phase.kind === 'run' ||
+      phase.kind === 'converting' ||
+      phase.kind === 'done' ||
+      phase.kind === 'games';
+    const running = phase.kind === 'run' && phase.run.status === 'running';
+    const read = phase.kind === 'done' || (phase.kind === 'run' && phase.run.status !== 'running');
+    const pace = facts ? `${atOnceWords(facts)}, ${pauseWords(facts.pauseMs)}.` : null;
+    const long = pages ? aboutHowLong(pages.total - pages.done, facts) : null;
+    const list: Stage[] = [
+      {
+        id: 'find',
+        title: 'Find the pages',
+        note: found
+          ? 'Done: the address was read.'
+          : finding
+            ? phase.kind === 'failed'
+              ? 'The address could not be read.'
+              : 'Reading the address now.'
+            : 'Atlas reads the address and lists what it has.',
+        state: found ? 'done' : finding ? 'now' : 'todo',
+        icon: 'search',
+      },
+      {
+        id: 'read',
+        title:
+          pages && pages.total > 0
+            ? read || running
+              ? `Reading ${plural(pages.total, 'page', 'pages')}`
+              : `Read ${plural(pages.total, 'page', 'pages')}`
+            : 'Read the pages you tick',
+        note: read
+          ? `Done: ${plural(pages?.done ?? 0, 'page', 'pages')} read.`
+          : running
+            ? `${pages?.done ?? 0} of ${pages?.total ?? 0} read. ${pace ?? ''}`
+            : [pace ?? 'At the pace the site’s rules file sets.', long ? `${long}.` : '']
+                .filter(Boolean)
+                .join(' '),
+        state: read ? 'done' : running || phase.kind === 'converting' ? 'now' : 'todo',
+        icon: 'book',
+      },
+    ];
+    if (downloads) {
+      list.push({
+        id: 'pictures',
+        title: 'Download the pictures',
+        note: used.downloadImages
+          ? 'A map’s images follow as soon as it is added. A wiki’s pictures wait for you to choose them.'
+          : 'Not now: its import offers them afterwards.',
+        state: 'todo',
+        icon: 'image',
+      });
+      list.push({
+        id: 'pack',
+        title: 'Make the pack file',
+        note: used.autoPack
+          ? 'For a job from Downloads: when it is done.'
+          : 'Not now: its import makes one when you ask.',
+        state: 'todo',
+        icon: 'cube',
+      });
+    }
+    return list;
+  }, [phase, facts, pages, downloads, used.downloadImages, used.autoPack]);
+  // Whether another job reads the same site now: then a job added waits its turn.
+  const sameSite = facts
+    ? queue.find(
+        (entry) =>
+          (entry.status === 'running' || entry.status === 'pausing') &&
+          (entry.site === facts.key || entry.site === facts.host),
+      )
+    : undefined;
+  return (
+    <Card label="What will happen" testId="add-what-will-happen">
+      <Heading level={2}>What will happen</Heading>
+      <StageLine upright stages={stages} testId="add-stages" />
+      {/* Before a session starts: once pages are read, the steps above say how far they are. */}
+      {facts && (phase.kind === 'idle' || phase.kind === 'choose') ? (
+        <p className="imp-note imp-note-accent" data-testid="add-can-start">
+          <UiIcon name="sparkle" size={16} />
+          {sameSite
+            ? `A job is reading ${facts.title} now. Added to Downloads, this one waits its turn; jobs on one site run one after another.`
+            : `It can start now: no other job is reading ${facts.title}.`}
+        </p>
+      ) : null}
+    </Card>
+  );
+}
+
+/** "This site's limits": the three numbers its rules file sets, and the way to its settings. */
+function SiteLimits({ facts }: { facts: SiteFacts }) {
+  const sites = useAtlas((s) => __ATLAS_DOWNLOADS__ && sitesOffered(s));
+  return (
+    <Card label="This site’s limits" testId="add-site-limits">
+      <Heading
+        level={2}
+        infoLabel="About a site’s limits"
+        info="A site’s rules file sets how its pages are read, how many at a time, and the pause between them. Atlas keeps to them for every import from the site. A file you add wins over a shipped file."
+      >
+        This site’s limits
+      </Heading>
+      <div className="imp-stats">
+        <span className="imp-stat" data-testid="add-limit-at-once">
+          <strong>{facts.atOnce}</strong>
+          <small>{facts.way === 'window' ? 'windows' : 'pages'} at a time</small>
+        </span>
+        <span className="imp-stat" data-testid="add-limit-pause">
+          <strong>{facts.pauseMs.toLocaleString('en')} ms</strong>
+          <small>between pages</small>
+        </span>
+        <span className="imp-stat" data-testid="add-limit-way">
+          <strong>{WAY_WORDS[facts.way]}</strong>
+          <small>way of reading</small>
+        </span>
+      </div>
+      <p className="add-limits-foot">
+        <span>From the rules file for {facts.title}.</span>
+        {sites ? (
+          <button
+            type="button"
+            className="link-button"
+            data-testid="add-site-settings"
+            onClick={() => {
+              openSiteRules(facts.host);
+            }}
+          >
+            <UiIcon name="filters" size={14} /> Site settings
+          </button>
+        ) : null}
+      </p>
+    </Card>
+  );
+}
+
+/** From a file: a pack file, a list of addresses, or a game's own files. */
+function FromAFile() {
+  const downloads = useAtlas((s) => __ATLAS_DOWNLOADS__ && downloadsOffered(s));
+  return (
+    <div className="page-body touch-scroll" data-scroll-root>
+      <div className="add-files" data-testid="add-from-file">
+        <Card label="A pack file">
+          <Heading level={2} line="One map, wiki or guide for a game, in one file.">
+            A pack file
+          </Heading>
+          <p className="imp-note-line">
+            Atlas copies the file (.atlaspack) into its folders and lists its game in the Library.
+            Nothing is read from a site.
+          </p>
+          <button
+            type="button"
+            className="button button-primary"
+            data-testid="add-pack-file"
+            onClick={() => void pickPackFile()}
+          >
+            <UiIcon name="folder" size={16} /> Choose a pack file…
+          </button>
+        </Card>
+        {downloads ? (
+          <Card label="A list of addresses">
+            <Heading level={2} line="A text file with one address on each line.">
+              A list of addresses
+            </Heading>
+            <p className="imp-note-line">
+              Atlas sorts the addresses by site and shows what it can add before anything is read.
+            </p>
+            <button
+              type="button"
+              className="button"
+              data-testid="add-list-file"
+              onClick={() => {
+                showAddWay('several');
+              }}
+            >
+              <UiIcon name="bullets" size={16} /> Go to Several addresses
+            </button>
+          </Card>
+        ) : null}
+        {__ATLAS_DOWNLOADS__ ? <GameFilesButton /> : null}
+      </div>
+    </div>
+  );
+}

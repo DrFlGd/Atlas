@@ -116,8 +116,3 @@
     width: auto;
   }
 }
-
-/* Give an open page list room in the Maps dialog's scrolling pack list. */
-.pack-list:has(.map-page-details[open]) {
-  max-height: min(460px, 60vh);
-}

@@ -82,7 +82,7 @@ test('selects a marker on click and shows its name on hover', async ({ page, req
   );
 
   await openMap(page, `./#@${target.x},${target.y},5`);
-  await expect(page.getByTestId('details-empty')).toBeVisible();
+  await expect(page.getByTestId('selected-name')).toHaveCount(0);
   const map = (await page.getByTestId('map').boundingBox())!;
   await page.mouse.move(map.x + map.width / 2, map.y + map.height / 2);
   await expect(page.getByRole('tooltip')).toHaveText(target.name);
@@ -93,6 +93,6 @@ test('selects a marker on click and shows its name on hover', async ({ page, req
   await page.goto('about:blank');
   await openMap(page, './#@300,300,5');
   await page.mouse.click(map.x + map.width / 2, map.y + map.height / 2);
-  await expect(page.getByTestId('details-empty')).toBeVisible();
+  await expect(page.getByTestId('selected-name')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

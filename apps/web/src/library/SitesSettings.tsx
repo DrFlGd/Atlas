@@ -12,6 +12,7 @@ import {
   addSiteFile,
   askSwitchOn,
   closeTrial,
+  httpsAddress,
   loadSites,
   removeSiteFile,
   saveSiteRulesFile,
@@ -25,26 +26,29 @@ import {
   type SiteTrying,
 } from '../state/siteRules';
 import { useAtlas } from '../state/store';
+import { UiIcon } from '../components/icons';
+import { Heading } from '../importer/ui';
+import { useLibrary } from '../state/libraryView';
+import { rulesFileFor } from '../state/siteFacts';
+import { openSiteSetup } from '../state/siteSetup';
 import { RulesEditor } from './RulesEditor';
 import { RevertConfirm } from './RulesForm';
 import { AddedFile } from './SiteSwitchOn';
-import { FindingSites } from './AddingSettings';
 
 /**
- * Settings, "Sites", in Atlas Importer: the site rules files the importers
- * read sites by (`state/siteRules.ts`). Each file with its site's name,
- * the types of its parts, the hosts it names and the ways of reading it
- * offers, a switch, and what is wrong with it; "Add a rules file…" for a
- * file of the person's, which is off until they have seen its hosts and
- * what it widens and switched it on; "Try on a saved page…" on every file,
- * which says at once why a file no importer can try cannot be; the rules
- * file editor (`RulesEditor.tsx`), on a file of the person's ("Edit…"), a
- * copy of a shipped file ("Edit a copy…") or a new file from a template or
- * a copy of any file listed ("New rules file…"); "Settings…", the same
- * editor on the file's settings as ordinary controls (on a copy, for a
- * shipped file); "Revert to defaults" on a file of the person's that takes
- * the place of a shipped file, which removes it once they confirm; and the
- * guide and the schema to save for writing one.
+ * Site rules, in the Import workspace of Atlas Importer: the site rules
+ * files the importers read sites by (`state/siteRules.ts`). Each file with
+ * its site's name, the types of its parts, the hosts it names and the ways
+ * of reading it offers, a switch, and what is wrong with it; "Set up a new
+ * site…", which asks a few questions and makes a file; "Add a rules file…"
+ * for a file of the person's, which is off until they have seen its hosts
+ * and what it widens and switched it on; "Try on a saved page…" on every
+ * file; the rules file editor (`RulesEditor.tsx`), on a file of the
+ * person's ("Edit…"), a copy of a shipped file ("Edit a copy…") or a new
+ * file ("New rules file…"); "Settings…", the same editor on the file's
+ * settings as ordinary controls; "Back to the shipped file" on a file of
+ * the person's that takes the place of a shipped file; and the guide and
+ * the schema to save for writing one.
  */
 export function SitesSettings() {
   const offered = useAtlas(sitesOffered);
@@ -53,119 +57,248 @@ export function SitesSettings() {
   const error = useSites((s) => s.error);
   const folder = useSites((s) => s.folder);
   const editorError = useRulesEditor((s) => s.error);
+  const focus = useLibrary((s) => s.siteFocus);
+  const [query, setQuery] = useState('');
   useEffect(() => {
     if (__ATLAS_DOWNLOADS__ && offered) void loadImporters().then(loadSites);
   }, [offered]);
+  // The file of the site asked for (the shortcut of an import or of Add) comes into view.
+  const focused = focus ? rulesFileFor(focus, entries) : null;
+  const focusKey = focused?.key ?? null;
+  useEffect(() => {
+    if (!focusKey) return;
+    document
+      .querySelector(`[data-testid="site-row"][data-key="${CSS.escape(focusKey)}"]`)
+      ?.scrollIntoView({ block: 'center' });
+  }, [focusKey]);
   if (!__ATLAS_DOWNLOADS__ || !offered) return null;
-  const own = entries.filter((entry) => entry.own);
-  const builtIn = entries.filter((entry) => !entry.own);
+  const words = query.trim().toLowerCase();
+  const matches = (entry: SiteEntry) =>
+    !words ||
+    entry.title.toLowerCase().includes(words) ||
+    entry.name.toLowerCase().includes(words) ||
+    entry.hosts.some((host) => host.includes(words));
+  const own = entries.filter((entry) => entry.own && matches(entry));
+  const builtIn = entries.filter((entry) => !entry.own && matches(entry));
   return (
     <>
-      <section className="settings-group" aria-label="Sites" data-testid="settings-sites">
-        <h2 className="settings-group-title">Sites</h2>
-        <p className="muted small">
-          The sites the importers read, each described by a site rules file: its name, its
-          addresses, the ways its pages can be read and its licence. Files come with the importers,
-          and you can add your own. A file only describes a site: it holds no program. The limits of
-          reading a site are held in its file, so that they can change when the site or a guide’s
-          author gives permission, and you check each file before you switch it on. A file of yours
-          that reads more than a file of the importers, or reads a site they refuse, says so before
-          it is on. Some things no file changes: the app always says who it is, follows a site’s
-          robots.txt when it reads by itself, pauses between pages, stops at the first refusal and
-          never answers a check that you are a person.
-        </p>
-        {folder ? (
-          <p className="muted small">
-            Your files are kept in <span className="path-inline">{folder}</span>.
-          </p>
-        ) : null}
-        <AddedFile />
-        {editorError ? (
-          <p className="small" role="alert" data-testid="sites-editor-error">
-            {editorError}
-          </p>
-        ) : null}
-        {phase === 'failed' ? (
-          <p className="small" role="alert">
-            Could not read the Sites folder: {error}
-          </p>
-        ) : null}
-        {own.length > 0 ? (
-          <>
-            <h3 className="settings-subtitle">Your files</h3>
-            <SiteList entries={own} />
-          </>
-        ) : null}
-        {builtIn.length > 0 ? (
-          <>
-            <h3 className="settings-subtitle">Files that come with the importers</h3>
-            <SiteList entries={builtIn} />
-          </>
-        ) : phase === 'ready' && own.length === 0 ? (
-          <p className="muted small">No importer of this app reads sites by site rules files.</p>
-        ) : null}
-        <div className="row-actions wrap">
-          <button
-            type="button"
-            className="button"
-            data-testid="sites-add"
-            onClick={() => void addSiteFile()}
+      <section className="site-rules" aria-label="Site rules" data-testid="settings-sites">
+        <header className="page-head">
+          <Heading
+            level={1}
+            line="How each site is read: one rules file for each site."
+            infoLabel="About site rules files"
+            infoTestId="sites-info"
+            info={
+              <>
+                <span className="imp-pop-line">
+                  A site rules file describes a site: its name, its addresses, the ways its pages
+                  can be read, the pause between pages, how many at a time and its licence. A file
+                  only describes a site: it holds no program.
+                </span>
+                <span className="imp-pop-line">
+                  Shipped files come with the importers, and you can add your own. A file you add
+                  wins over a shipped file while it is on, and says so. A file of yours that reads
+                  more than a shipped file, or reads a site they refuse, says so before it is on.
+                </span>
+                <span className="imp-pop-line">
+                  Some things no file changes: the app always says who it is, follows a site’s
+                  robots.txt when it reads by itself, pauses between pages, stops when a site keeps
+                  asking it to slow down and never answers a check that you are a person.
+                </span>
+                <span className="imp-pop-line">
+                  The guide tells you, or anyone helping you, how to write a site rules file, and
+                  the schema describes its fields for a program that checks one.
+                </span>
+              </>
+            }
           >
-            Add a rules file…
-          </button>
-          <button
-            type="button"
-            className="button"
-            data-testid="sites-new"
-            onClick={() => {
-              newRulesFile();
-            }}
-          >
-            New rules file…
-          </button>
-          <button
-            type="button"
-            className="button"
-            data-testid="sites-save-guide"
-            onClick={() => void saveSiteRulesFile('guide')}
-          >
-            Save the guide…
-          </button>
-          <button
-            type="button"
-            className="button"
-            data-testid="sites-save-schema"
-            onClick={() => void saveSiteRulesFile('schema')}
-          >
-            Save the schema…
-          </button>
+            Site rules
+          </Heading>
+          <span className="page-head-actions">
+            <NewSite />
+            <button
+              type="button"
+              className="button"
+              data-testid="sites-add"
+              title="Adds a rules file you have. It is checked first and stays off until you switch it on."
+              onClick={() => void addSiteFile()}
+            >
+              Add a rules file…
+            </button>
+            <button
+              type="button"
+              className="button"
+              data-testid="sites-new"
+              title="Opens the editor on a new file, beside what the importer reads from a page you saved"
+              onClick={() => {
+                newRulesFile();
+              }}
+            >
+              New rules file…
+            </button>
+          </span>
+        </header>
+        <div className="page-body touch-scroll" data-scroll-root>
+          <div className="site-rules-tools">
+            <label className="imp-find">
+              <UiIcon name="search" size={16} />
+              <span className="visually-hidden">Find a site</span>
+              <input
+                type="search"
+                placeholder="Find a site by its name or address"
+                data-testid="sites-find"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                }}
+              />
+            </label>
+            <span className="imp-grow" />
+            <button
+              type="button"
+              className="button button-small"
+              data-testid="sites-save-guide"
+              onClick={() => void saveSiteRulesFile('guide')}
+            >
+              Save the guide…
+            </button>
+            <button
+              type="button"
+              className="button button-small"
+              data-testid="sites-save-schema"
+              onClick={() => void saveSiteRulesFile('schema')}
+            >
+              Save the schema…
+            </button>
+          </div>
+          {folder ? (
+            <p className="imp-note-line">
+              Your files are kept in <span className="path-inline">{folder}</span>.
+            </p>
+          ) : null}
+          <AddedFile />
+          {editorError ? (
+            <p className="small" role="alert" data-testid="sites-editor-error">
+              {editorError}
+            </p>
+          ) : null}
+          {phase === 'failed' ? (
+            <p className="small" role="alert">
+              Could not read the Sites folder: {error}
+            </p>
+          ) : null}
+          {own.length > 0 ? (
+            <>
+              <h2 className="imp-cap site-rules-title">Your files</h2>
+              <SiteList entries={own} focus={focusKey} />
+            </>
+          ) : null}
+          {builtIn.length > 0 ? (
+            <>
+              <h2 className="imp-cap site-rules-title">Shipped files</h2>
+              <SiteList entries={builtIn} focus={focusKey} />
+            </>
+          ) : phase === 'ready' && own.length === 0 ? (
+            <p className="imp-empty">
+              {words
+                ? 'No rules file matches.'
+                : 'No importer of this app reads sites by site rules files.'}
+            </p>
+          ) : null}
         </div>
-        <p className="muted small">
-          The guide tells you, or anyone helping you, how to write a site rules file, and the schema
-          describes its fields for a program that checks one. A file you add is checked first and
-          stays switched off until you have seen the sites it names and switched it on. A file of
-          yours for a site a file of the importers also describes takes that file’s place while it
-          is on. “New rules file…” and “Edit…” open the file beside what the importer reads from a
-          page you saved, so that you see each change at work.
-        </p>
-        <FindingSites />
       </section>
       <RulesEditor />
     </>
   );
 }
 
-function SiteList({ entries }: { entries: readonly SiteEntry[] }) {
+/** "Set up a new site…": asks for an address of the site, then opens the set-up with it. */
+function NewSite() {
+  const [open, setOpen] = useState(false);
+  const [address, setAddress] = useState('');
+  const good = httpsAddress(address) !== null;
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="button button-primary"
+        data-testid="sites-set-up"
+        title="A few short questions make a rules file for a site Atlas has not seen"
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        <UiIcon name="sparkle" size={16} /> Set up a new site…
+      </button>
+    );
+  }
   return (
-    <ul className="profile-list" data-testid="sites-list">
+    <form
+      className="site-rules-new"
+      data-testid="sites-set-up-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const url = httpsAddress(address);
+        if (!url) return;
+        setOpen(false);
+        setAddress('');
+        void openSiteSetup(url);
+      }}
+    >
+      <label className="visually-hidden" htmlFor="sites-set-up-address">
+        An address of a page on the site
+      </label>
+      <input
+        id="sites-set-up-address"
+        className="text-input"
+        type="url"
+        autoFocus
+        placeholder="An address of a page on the site"
+        data-testid="sites-set-up-address"
+        value={address}
+        onChange={(event) => {
+          setAddress(event.target.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            setOpen(false);
+          }
+        }}
+      />
+      <button
+        type="submit"
+        className="button button-primary"
+        data-testid="sites-set-up-start"
+        disabled={!good}
+      >
+        Set up
+      </button>
+      <button
+        type="button"
+        className="button"
+        onClick={() => {
+          setOpen(false);
+        }}
+      >
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+function SiteList({ entries, focus }: { entries: readonly SiteEntry[]; focus: string | null }) {
+  return (
+    <ul className="profile-list site-rules-list" data-testid="sites-list">
       {entries.map((entry) => (
-        <SiteRow key={entry.key} entry={entry} />
+        <SiteRow key={entry.key} entry={entry} focused={entry.key === focus} />
       ))}
     </ul>
   );
 }
 
-function SiteRow({ entry }: { entry: SiteEntry }) {
+function SiteRow({ entry, focused }: { entry: SiteEntry; focused: boolean }) {
   const trying = useSites((s) => (s.trying?.key === entry.key ? s.trying : null));
   const [reverting, setReverting] = useState<'ask' | 'working' | null>(null);
   // A file whose form is right, with simple choices: a site file or a reader's defaults.
@@ -187,12 +320,13 @@ function SiteRow({ entry }: { entry: SiteEntry }) {
       data-testid="site-row"
       data-key={entry.key}
       data-on={entry.on}
+      data-focused={focused ? 'true' : undefined}
     >
       <div className="pack-info">
         <span>
           <strong>{entry.title}</strong>{' '}
           {entry.replacedBy ? <span className="badge">Your file is used</span> : null}
-          {entry.replaces ? <span className="badge">In place of the importer’s</span> : null}
+          {entry.replaces ? <span className="badge">In place of the shipped file</span> : null}
         </span>
         <span className="muted small">
           {entry.name}
@@ -218,7 +352,7 @@ function SiteRow({ entry }: { entry: SiteEntry }) {
         ) : null}
         {entry.widens.length > 0 ? (
           <div className="small" data-testid="site-widens">
-            It widens the limits of the importers’ shipped files, or takes the place of one of their
+            It widens the limits of the shipped files, or takes the place of one of the importers’
             readers:
             <ul className="sites-widens">
               {entry.widens.map((widening) => (
@@ -299,7 +433,7 @@ function SiteRow({ entry }: { entry: SiteEntry }) {
                 setReverting('ask');
               }}
             >
-              Revert to defaults
+              Back to the shipped file
             </button>
           ) : null}
         </div>

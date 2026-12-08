@@ -24,6 +24,12 @@
   --atlas-danger: #ff7b72;
   --atlas-danger-soft: rgba(255, 123, 114, 0.14);
   --atlas-focus: #ffd479;
+  /* Atlas's own term colours, for the coloured words of a page (see textColour.ts). */
+  --atlas-term-1: #e6c36a;
+  --atlas-term-2: #7fd27a;
+  --atlas-term-3: #ffa24a;
+  --atlas-term-4: #8aa8ff;
+  --atlas-term-5: #d79bff;
   --atlas-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
   --atlas-radius: 10px;
   --atlas-radius-small: 6px;
@@ -60,6 +66,11 @@
   --atlas-complete: #3d7d1f;
   --atlas-danger: #c0362c;
   --atlas-danger-soft: rgba(192, 54, 44, 0.1);
+  --atlas-term-1: #7a5800;
+  --atlas-term-2: #256b22;
+  --atlas-term-3: #994700;
+  --atlas-term-4: #2c50bd;
+  --atlas-term-5: #843cba;
   --atlas-focus: #b25e00;
   --atlas-shadow: 0 8px 28px rgba(20, 24, 32, 0.18);
 

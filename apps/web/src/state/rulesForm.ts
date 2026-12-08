@@ -1,4 +1,5 @@
 import {
+  ANSWER_ACTIONS,
   KNOWN_LICENCE_NAMES,
   LAYOUT_HIDDEN,
   LAYOUT_LONG_LINES,
@@ -11,8 +12,13 @@ import {
   READING_WAYS,
   RULES_READER,
   SITE_RULES_SUFFIX,
+  SLOW_DOWN_ACTIONS,
+  SLOW_DOWN_CODES,
+  answerKeyMeaning,
+  answerKeyName,
   fieldPath,
   licenceFormOf,
+  type AnswerAction,
   type LayoutPictures,
   type LayoutRead,
   type LicenceBlockForm,
@@ -97,6 +103,27 @@ export interface SettingSet {
   hint: string;
 }
 
+/**
+ * The answers the settings view offers a rule for (`reading.answers`):
+ * the common ones; any other code, and the tries and waits, are in the
+ * JSON view.
+ */
+export const ANSWER_FORM_KEYS = ['403', '404', '429', '503', '5xx', 'network'] as const;
+
+/** Each action of an answer's rule, in words. */
+export const ANSWER_ACTION_WORDS: Record<AnswerAction, string> = {
+  skip: 'Skip the page',
+  retry: 'Try again, then skip the page',
+  pause: 'Pause the session, try again, then stop',
+  stop: 'Stop the session',
+};
+
+/** The settings of what the app does when the site answers with an error (`reading.answers`). */
+export const ANSWERS_SET: SettingSet = {
+  title: 'When the site answers with an error',
+  hint: 'What this app does for this site when it answers with one of these codes, or does not answer. A code left unset follows Settings, “When a site answers with an error”. Tries and waits, and other codes, are set in the JSON view.',
+};
+
 /** The settings of the permission a site gave (`reading.permission`), in a file of the person's. */
 export const PERMISSION_SET: SettingSet = {
   title: 'Permission from the site',
@@ -163,6 +190,7 @@ const MENU_FROM_WORDS: Record<MenuFrom, string> = {
   side: 'The side menu only',
   both: 'The main part of the home page, then the side menu',
   main: 'The main part of the home page only',
+  top: 'The bar across the top of the pages; Atlas shows it across the top too (the Guide layout)',
 };
 
 const LAYOUT_READ_WORDS: Record<LayoutRead, string> = {
@@ -247,6 +275,7 @@ const ALSO_WORDS: Record<string, string> = {
   'layout.headings': 'the size and length of lines made headings',
   'menu.headings': 'which elements are the titles of the home page’s blocks',
   'licence.stated': 'where a page states its licence',
+  answers: 'what this app does for other answers, or how often and how long it tries again',
 };
 
 /** The fields the settings show, by the group's kind; anything else is listed as set elsewhere. */
@@ -322,8 +351,21 @@ function alsoOf(kind: FormGroup['kind'], value: Record<string, unknown>): string
       'pauseMs',
       'concurrency',
       'keepOff',
+      'answers',
       ...(kind === 'part' ? ['permission'] : []),
     ];
+    // Rules the settings do not show: another code, or a rule's tries and wait.
+    if (isObject(reading) && isObject(reading.answers)) {
+      const shownAnswers: readonly string[] = ANSWER_FORM_KEYS;
+      for (const [key, rule] of Object.entries(reading.answers)) {
+        if (
+          !shownAnswers.includes(key) ||
+          (isObject(rule) && Object.keys(rule).some((k) => k !== 'do'))
+        ) {
+          add('answers');
+        }
+      }
+    }
     if (isObject(reading) && Object.keys(reading).some((k) => !shownReading.includes(k))) {
       other = true;
     }
@@ -402,7 +444,7 @@ function readingSettings(
     {
       ...at('reading', 'concurrency'),
       label: 'Pages read at once',
-      hint: 'A whole number, one or more. Leave empty to use the reader’s defaults.',
+      hint: 'A whole number, one or more. Read in a window, each page at once has a window of its own. Leave empty to use the reader’s defaults.',
       control: {
         type: 'number',
         min: 1,
@@ -417,6 +459,19 @@ function readingSettings(
       hint: 'The beginnings of addresses of the site, such as /private/ or /tools/list.php. The app does not open an address that begins with one, by itself or in its window, whatever the site’s robots.txt allows. A page you open as you browse is still kept.',
       control: { type: 'list', add: 'Add an address', placeholder: '/private/' },
     },
+    ...ANSWER_FORM_KEYS.map((key): Omit<Setting, 'value'> => ({
+      ...at('reading', 'answers', key, 'do'),
+      label: answerKeyName(key),
+      hint: answerKeyMeaning(key),
+      control: {
+        type: 'choice',
+        options: (SLOW_DOWN_CODES.includes(key) ? SLOW_DOWN_ACTIONS : ANSWER_ACTIONS).map(
+          (action) => ({ value: action, label: ANSWER_ACTION_WORDS[action] }),
+        ),
+        unset: 'Not set: as Settings say',
+      },
+      within: ANSWERS_SET,
+    })),
   ];
   if (options_.permission) {
     settings.push(

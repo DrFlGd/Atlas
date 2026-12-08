@@ -142,6 +142,11 @@ export interface PageWaiting {
   measuring?: boolean;
   /** The kept window has loaded the page and asked for the person's attention: it waits for them. */
   attention?: boolean;
+  /**
+   * Read by itself: the site answered with an error and this app waits to
+   * ask again; `note` says what the site answered and how long it waits.
+   */
+  asking?: boolean;
 }
 
 /** The import window's commands. */

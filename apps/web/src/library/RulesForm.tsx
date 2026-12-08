@@ -1,5 +1,6 @@
 import type { LicenceBlockForm, ReadingWay } from '@atlas/importer-api';
 import { useEffect, useId, useRef, useState } from 'react';
+import { InfoTip } from '../importer/ui';
 import { LICENCE_FIELD_LABELS } from '../state/licenceWords';
 import type { EditorProblem } from '../state/rulesEditor';
 import {
@@ -50,6 +51,7 @@ export function RulesForm({
   shipped,
   savedCopy,
   reverted,
+  rows = false,
   onChange,
   onOpenJson,
   onRevert,
@@ -63,6 +65,11 @@ export function RulesForm({
   savedCopy: string | null;
   /** The file was just reverted to the shipped file, and whether the person's file was removed. */
   reverted: { removed: boolean } | null;
+  /**
+   * Each setting as one row: its name, its control, and what it is for
+   * behind an "i". For the Site settings tab of an import.
+   */
+  rows?: boolean;
   onChange: (text: string) => void;
   onOpenJson: () => void;
   onRevert: () => Promise<void>;
@@ -93,7 +100,7 @@ export function RulesForm({
   const now = parsed(text);
   const differs = shipped !== null && (now === undefined || !sameValue(now, shipped.value));
   return (
-    <div className="rules-form" data-testid="rules-form">
+    <div className={rows ? 'rules-form rules-form-rows' : 'rules-form'} data-testid="rules-form">
       {shipped ? (
         <div className="rules-form-head" data-testid="rules-form-head">
           <p className="small" data-testid="rules-form-compared" aria-live="polite">
@@ -151,6 +158,7 @@ export function RulesForm({
           group={group}
           problems={problems}
           compared={compared}
+          rows={rows}
           onChange={onChange}
           onOpenJson={onOpenJson}
         />
@@ -229,6 +237,7 @@ function GroupSettings({
   group,
   problems,
   compared,
+  rows,
   onChange,
   onOpenJson,
 }: {
@@ -236,6 +245,7 @@ function GroupSettings({
   group: FormGroup;
   problems: readonly EditorProblem[];
   compared: ReadonlyMap<string, ShippedSetting>;
+  rows: boolean;
   onChange: (text: string) => void;
   onOpenJson: () => void;
 }) {
@@ -254,6 +264,7 @@ function GroupSettings({
       setting={setting}
       problems={problems.filter((problem) => problemIsFor(setting, problem.field))}
       shipped={compared.get(setting.field) ?? null}
+      rows={rows}
       noWays={
         setting.control.type === 'pause' &&
         ways?.control.type === 'ways' &&
@@ -273,7 +284,7 @@ function GroupSettings({
       <legend>{group.title}</legend>
       {settingRuns(group.settings).map((run) =>
         run.within ? (
-          <SettingSetBox key={run.settings[0]!.field} set={run.within}>
+          <SettingSetBox key={run.settings[0]!.field} set={run.within} rows={rows}>
             {run.settings.map(row)}
           </SettingSetBox>
         ) : (
@@ -307,8 +318,27 @@ function settingRuns(
 }
 
 /** A set of settings shown together, under its title, with what they are for. */
-function SettingSetBox({ set, children }: { set: SettingSet; children: React.ReactNode }) {
+function SettingSetBox({
+  set,
+  rows,
+  children,
+}: {
+  set: SettingSet;
+  rows: boolean;
+  children: React.ReactNode;
+}) {
   const hintId = useId();
+  if (rows) {
+    return (
+      <fieldset className="rules-form-set" data-testid="rules-form-set">
+        <legend className="rules-form-label">
+          {set.title}
+          <InfoTip label={`About ${set.title.toLowerCase()}`}>{set.hint}</InfoTip>
+        </legend>
+        {children}
+      </fieldset>
+    );
+  }
   return (
     <fieldset className="rules-form-set" data-testid="rules-form-set" aria-describedby={hintId}>
       <legend className="rules-form-label">{set.title}</legend>
@@ -325,6 +355,7 @@ function SettingRow({
   setting,
   problems,
   shipped,
+  rows,
   noWays,
   set,
   putBack,
@@ -332,6 +363,8 @@ function SettingRow({
   setting: Setting;
   problems: readonly EditorProblem[];
   shipped: ShippedSetting | null;
+  /** The row form: what the setting is for is behind an "i". */
+  rows: boolean;
   /** For the pause: no ways are set, so the reader's defaults hold, pause and all. */
   noWays: boolean;
   set: (value: unknown) => void;
@@ -346,7 +379,7 @@ function SettingRow({
     ? 'Tick a way of reading first: until then, the reader’s defaults hold for the pause too.'
     : setting.hint;
   const describedBy =
-    [hint ? hintId : '', problems.length > 0 ? problemId : '', changed ? shippedId : '']
+    [hint && !rows ? hintId : '', problems.length > 0 ? problemId : '', changed ? shippedId : '']
       .filter(Boolean)
       .join(' ') || undefined;
   const mark = changed ? (
@@ -552,7 +585,11 @@ function SettingRow({
       data-changed={changed}
     >
       {body}
-      {hint ? (
+      {hint && rows ? (
+        <span className="rules-form-info">
+          <InfoTip label={`About ${setting.label.toLowerCase()}`}>{hint}</InfoTip>
+        </span>
+      ) : hint ? (
         <p id={hintId} className="muted small rules-form-hint">
           {hint}
         </p>

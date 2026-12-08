@@ -50,10 +50,12 @@ import { useSourceNames, useTitleOf } from '../state/gameGroups';
 import {
   focusAddBox,
   leaveLibrary,
+  openImport,
   openLibraryGame,
   setMoreOpen,
   showGame,
   useLibrary,
+  workspacesOffered,
 } from '../state/libraryView';
 import { canOpenForEditing, editingText, madePacksOffered } from '../state/madePacks';
 import { ownGamesOffered } from '../state/ownGames';
@@ -114,6 +116,7 @@ export function GamePane({ id, updatable }: { id: string; updatable: boolean }) 
   const downloads = useAtlas(downloadsOffered);
   const facts = useGameFacts((s) => s.byId[id]);
   const more = useLibrary((s) => s.more);
+  const workspaces = useAtlas(workspacesOffered);
   const [confirming, setConfirming] = useState<MoreConfirm | null>(null);
   const canMake = useAtlas(ownGamesOffered);
   const madePacks = useAtlas(madePacksOffered);
@@ -217,6 +220,20 @@ export function GamePane({ id, updatable }: { id: string; updatable: boolean }) 
                 ? 'Read the guidebooks'
                 : 'Show the map'}
           </button>
+          {workspaces && listed?.imported ? (
+            <button
+              type="button"
+              className="button"
+              data-testid="library-import-details"
+              title="Opens this import in the Import workspace: its pages, its pictures, its site’s settings and its activity"
+              onClick={() => {
+                openImport(id);
+              }}
+            >
+              <UiIcon name="layers" size={16} />
+              Import details
+            </button>
+          ) : null}
           <button
             type="button"
             className="button"
@@ -453,7 +470,7 @@ function Bar({ done, total, label }: { done: number; total: number; label: strin
 }
 
 /** "Maps and locations", or "Pages" for a wiki: what the game holds, and where it came from. */
-function ContentsCard({
+export function ContentsCard({
   id,
   kind,
   listed,
@@ -581,7 +598,7 @@ function jobText(job: DownloadSnapshot, noun: string): string {
 }
 
 /** "Map images": how much detail is on this computer, the download going, and changing the detail. */
-function ImagesCard({
+export function ImagesCard({
   id,
   facts,
   shown,
@@ -911,7 +928,7 @@ function DetailChooser({
 }
 
 /** "Location photos" (or "Pictures" of a wiki): the photos the pack lists, fetched only when asked. */
-function PhotosCard({ id, facts, kind }: { id: string; facts: GameFacts; kind: GameKind }) {
+export function PhotosCard({ id, facts, kind }: { id: string; facts: GameFacts; kind: GameKind }) {
   const [pending, setPending] = useState(false);
   const shown = useAtlas((s) => s.game?.entry.id === id);
   // The size location photos are kept at, from the download settings.
@@ -1066,7 +1083,7 @@ function PhotosCard({ id, facts, kind }: { id: string; facts: GameFacts; kind: G
  * this map's icons" downloads those not here yet, as the photos are, for a
  * game read before they were.
  */
-function MapIconsCard({ id, facts }: { id: string; facts: GameFacts | undefined }) {
+export function MapIconsCard({ id, facts }: { id: string; facts: GameFacts | undefined }) {
   const shownGame = useAtlas((s) => (s.game?.entry.id === id ? s.game : null));
   const downloads = useAtlas(downloadsOffered);
   const shownOn = useTypePictures((s) => (s.gameId === id ? s.on : null));
@@ -1195,7 +1212,7 @@ function WikiCard() {
       <p className="library-card-note">
         {others.length === 0
           ? imports && importers > 0
-            ? 'Add a wiki: paste the wiki’s start page in the box on the left and choose the pages to read. Then choose it in Guides, under “Add guides from another game”, to read its pages beside this map.'
+            ? 'Add a wiki: paste the wiki’s start page in the address box of Add and choose the pages to read. Then choose it in Guides, under “Add guides from another game”, to read its pages beside this map.'
             : 'A game of pages on this computer can be read beside this map: choose it in Guides, under “Add guides from another game”.'
           : 'Open Guides shows their pages beside this map. The wiki stays a game of its own.'}
       </p>

@@ -310,6 +310,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         keep::commands::kept_packs_write_again,
         keep::commands::kept_packs_cancel,
         keep::commands::kept_packs_reveal,
+        commands::packfile_export_to_packs,
         videos::commands::video_tools_status,
         videos::commands::video_tools_get,
         videos::commands::video_inspect,

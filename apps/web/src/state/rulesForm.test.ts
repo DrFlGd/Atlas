@@ -100,7 +100,7 @@ describe('reading a file into settings', () => {
     const { setting } = settingOf(SHIPPED_TEXT, 'parts[0].menu.from');
     expect(
       setting.control.type === 'choice' && setting.control.options.map((o) => o.value),
-    ).toEqual(['both', 'main', 'side']);
+    ).toEqual(['both', 'main', 'side', 'top']);
     const width = settingOf(SHIPPED_TEXT, 'parts[0].layout.pageWidth').setting;
     expect(width.control.type === 'choice' && width.control.options.map((o) => o.value)).toEqual([
       'reading',

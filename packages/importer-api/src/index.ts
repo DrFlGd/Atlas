@@ -66,10 +66,12 @@ import {
   type SiteTrial,
   type SiteTrialRequest,
 } from './siteTrial';
+import type { SetupPage, SiteSuggestions } from './siteSetup';
 import type { SiteInfo, SiteLicence } from './sites';
 import type { SiteFinder } from './finding';
 import { GAME_FILES_KIND_PATTERN, type GameFilesImport } from './gameFiles';
 
+export * from './answers';
 export * from './fetching';
 export * from './finding';
 export * from './findRules';
@@ -79,6 +81,7 @@ export * from './layoutNotes';
 export * from './pageValues';
 export * from './sitePatterns';
 export * from './siteRules';
+export * from './siteSetup';
 export * from './siteTrial';
 export * from './sites';
 export * from './styles';
@@ -283,6 +286,15 @@ export interface ImportContext {
    */
   keepsPageWidth?: boolean;
   /**
+   * Optional: true when the app keeps the manifest's `pageLayout`, the
+   * layout the pages of the site are shown in (see `pageLayout.ts` in
+   * `@atlas/schema`): `guide` for a site whose rules file takes its menu
+   * from the bar across the top of its pages (`menu.from` is `top`). An
+   * app that does not say so refuses a pack that has it, as any field it
+   * does not know, so an importer writes it only when this is true.
+   */
+  keepsPageLayout?: boolean;
+  /**
    * Optional: true when the app keeps a wiki's own look, the pack's
    * `look.json` (see `wikiLook.ts` in `@atlas/schema` and in this package):
    * `look` of {@link PackData}. An app that does not say so refuses a pack
@@ -409,10 +421,13 @@ export interface ImportContext {
    * itself in a go: never an address the site's rules file keeps it off,
    * the site's live `robots.txt` first, its own pause before the request,
    * its own name (`Atlas/<version>`), no cookies, and redirects on the same
-   * site only. A refusal (see {@link refusalOf}), or an address `robots.txt`
+   * site only. Its answer follows the rule of its code (see `answers.ts`):
+   * an answer whose rule stops the session, or an address `robots.txt`
    * does not allow that no permission covers, ends the answer with
    * `stop`: the importer then stops too, with a failure that has `stop`,
-   * and the app reads no more of the go. One picture at a time; it never
+   * and the app reads no more of the go. An answer its rule skips ends it
+   * as `missing` or `failed`, saying what the site answered. One picture
+   * at a time; it never
    * rejects. Nothing is written into a pack until the importer names the
    * cut in {@link ImportSuccess.cutPictures} and the pack is saved; a cut
    * no saved pack names is thrown away.
@@ -2024,6 +2039,18 @@ export interface ImporterSites {
    * that reader. Must not throw.
    */
   cannotTry?(rules: SiteRules): string | null;
+  /**
+   * Optional: what a page of a site no file covers suggests for the
+   * questions of "Set up this site" (see `siteSetup.ts`): whether one of
+   * the importer's own readers reads such pages, where the text, the
+   * title and the menu are, the sitemap, the picture hosts, the licence
+   * the page states and the pace of the reader that would read it. The
+   * page is a copy of what the app's window showed, with the selectors of
+   * what the person pressed when they picked the text there. The app
+   * checks the answer (`checkSuggestions`). Pure: nothing is kept or
+   * fetched. Must not throw.
+   */
+  suggest?(page: SetupPage): SiteSuggestions | Promise<SiteSuggestions>;
 }
 
 /** Built-in site rules files one importer may come with. */
@@ -2145,6 +2172,7 @@ export const importerSchema = z
         widens: z.custom<NonNullable<ImporterSites['widens']>>(isFunction).optional(),
         tryPage: z.custom<NonNullable<ImporterSites['tryPage']>>(isFunction).optional(),
         cannotTry: z.custom<NonNullable<ImporterSites['cannotTry']>>(isFunction).optional(),
+        suggest: z.custom<NonNullable<ImporterSites['suggest']>>(isFunction).optional(),
       })
       .optional(),
   })

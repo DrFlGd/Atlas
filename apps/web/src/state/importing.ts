@@ -26,8 +26,18 @@ import {
   readsInWindow,
   pageMeasureStep,
   pageTilesFit,
+  readsAsGeneral,
+  RULES_READER,
+  setupPageOf,
+  siteLookReader,
+  type SetupPageData,
   refusalFor,
-  refusalOf,
+  DISALLOW_ALL,
+  statusReason,
+  statusText,
+  type AnswerDecision,
+  type AnswerFacts,
+  type AnswerRuleLayers,
   rulesFromAnswer,
   sameSite,
   siteInfoOf,
@@ -90,12 +100,16 @@ import {
   type ShellFetchedPage,
   type StoredPage,
 } from '../desktop';
-import { downloadsOffered } from '../features';
+import { downloadsOffered, sitesOffered } from '../features';
 import { AnchoredPages } from './anchoredPages';
+import { askFollowingRules } from './answerLoop';
+import { loadAnswerRules, settingsLayers, useAnswerRules } from './answerRules';
 import { clearThisTime, followFor, loadAddingDefaults, usedAdding } from './addingDefaults';
 import { loadGame, notify } from './actions';
 import {
   ImportRun,
+  RUN_PAUSE_MS,
+  WINDOW_PAGE_PAUSE_MS,
   checkAddresses,
   parseAddresses,
   runCounts,
@@ -235,6 +249,8 @@ export type ImportPhase =
       note: string | null;
       /** The data has been read and the map picture is being measured from the page. */
       measuring?: boolean;
+      /** Read by itself: the site answered with an error, and this app waits to ask again; `note` says why. */
+      asking?: boolean;
     }
   | {
       kind: 'converting';
@@ -284,7 +300,18 @@ export type ImportPhase =
    * for the person to choose it. `declined`: the person did not confirm the
    * site's licence; a run stops.
    */
-  | { kind: 'failed'; message: string; refused?: boolean; how?: string; declined?: boolean }
+  | {
+      kind: 'failed';
+      message: string;
+      refused?: boolean;
+      how?: string;
+      declined?: boolean;
+      /**
+       * The address added, when no site rules file covers its site and the
+       * person may set one up ("Set up this site", see `siteSetup.ts`).
+       */
+      setUp?: string;
+    }
   /**
    * Before reading a site whose importer offers more than one way to read
    * it, or says something about it: the ways, the importer's notice, and
@@ -546,6 +573,22 @@ function windowFor(shell: NonNullable<typeof desktop>, slot: number): ImportWind
   };
 }
 
+/**
+ * The windows of sessions that read several pages at once, and of jobs
+ * running beside one another, each a slot of its own (`import-<slot>` in
+ * the shell): a slot is used by one session at a time, until its window
+ * is closed.
+ */
+const slotsInUse = new Set<number>();
+
+/** The lowest slot no session uses, now taken. */
+export function takeSlot(used: Set<number> = slotsInUse): number {
+  let slot = 1;
+  while (used.has(slot)) slot++;
+  used.add(slot);
+  return slot;
+}
+
 /** What is left of the pause after the page window last let go of a page (closed it, or read a kept window's page). */
 const pauseLeft = (pauseMs: number) => Math.max(0, pageWindows.releasedAt + pauseMs - Date.now());
 
@@ -555,6 +598,44 @@ const closeWindow = (shell: NonNullable<typeof desktop>) => pageWindows.close(sh
 // Waiting for the page
 
 let session = 0;
+
+/**
+ * What a job running beside the session shown hears of its session (see
+ * `importJobs.ts`). A job's session has an id of its own (below zero, so
+ * never the session shown): it is current until it ends or the job is
+ * removed, whatever the person adds meanwhile, and it shows nothing in the
+ * dialog of adding.
+ */
+export interface JobSessionHooks {
+  /** Every new state of the session. */
+  onChange?(run: RunState): void;
+  /** The session's run, once it starts, to stop it after its pages being read. */
+  onRun?(run: ImportRun): void;
+  /** A site answered a request of the session with this status. */
+  onAnswer?(status: number): void;
+  /** How many windows the session has open now. */
+  onWindows?(count: number): void;
+}
+
+const jobSessions = new Map<number, JobSessionHooks>();
+let lastJobSession = 0;
+
+/** Whether session `id` still goes on: the session shown, or a job's. */
+const live = (id: number) => id === session || jobSessions.has(id);
+
+/** The runs of jobs' sessions going on now. */
+const jobRuns = new Map<number, ImportRun>();
+
+/** Ends a job's session at once: its pages being read are let go, its windows closed. */
+export function cancelJobSession(run: ImportRun): void {
+  for (const [id, one] of jobRuns) {
+    if (one === run) {
+      jobSessions.delete(id);
+      jobRuns.delete(id);
+    }
+  }
+  run.cancel();
+}
 
 /**
  * The reader and wait for a page: a map page (with the importer's reader
@@ -611,7 +692,23 @@ async function readPage(
   // A site read only as the person browses it: nothing is opened or fetched by itself.
   if (way === 'browse') return { state: 'failed', message: BROWSE_ONLY };
   const fetcher = fetcherFor(importer, reading, url, way);
-  if (fetcher) return fetchPage(shell, url, fetcher, importer, id, reading, pace);
+  if (fetcher) {
+    // While it waits to ask the site again after an error, the page says so.
+    const startedAt = Date.now();
+    const asking = (note: string | null) => {
+      if (note !== null) {
+        onWaiting({
+          startedAt,
+          now: Date.now(),
+          waitSeconds: 0,
+          loading: false,
+          note,
+          asking: true,
+        });
+      }
+    };
+    return fetchPage(shell, url, fetcher, importer, id, reading, pace, asking);
+  }
   const { pageReader, waitSeconds } = readerFor(importer, reading, url);
   return (window?.pages ?? pageWindows).read(
     window?.bridge ?? shell.importWindow,
@@ -628,7 +725,7 @@ async function readPage(
       keepOff: limitsOf(importer, url).keepOff ?? [],
       ...(afterRead ? { afterRead } : {}),
     },
-    () => id === session,
+    () => live(id),
   );
 }
 
@@ -689,8 +786,23 @@ function withWindowHint(message: string, site: SiteReading | undefined): string 
 interface FetchPace {
   lastFetchAt: number;
 }
-let lastFetchAt = 0;
-let rateStopped: { session: number; message: string } | null = null;
+/** When the app last asked each site (origin) for something. */
+const lastFetchAt = new Map<string, number>();
+const originOf = (address: string): string => {
+  try {
+    return new URL(address).origin;
+  } catch {
+    return '';
+  }
+};
+/** The sessions an answer stopped, by session id, with what the site answered. */
+const rateStopped = new Map<number, string>();
+/**
+ * Until when the session pauses on a site, by origin: after an answer
+ * whose rule pauses the session (429 and 503 by default), every address
+ * of the site waits until then.
+ */
+const siteHeld = new Map<string, number>();
 const crawlTurns = new Map<string, Promise<void>>();
 
 /** The robots.txt rules of each site, read once in a go (`session`), or in a session held. */
@@ -727,9 +839,10 @@ const limitsByOrigin = new Map<string, SiteLimits>();
 function limitsOf(importer: AtlasImporter, address: string): SiteLimits {
   const info = siteInfoOf(importer, address);
   const limits: SiteLimits = {
-    pauseMs: info.pauseMs ?? (info.pause === undefined ? 1000 : info.pause * 1000),
+    pauseMs: info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000),
     ...(info.keepOff ? { keepOff: info.keepOff } : {}),
     ...(info.permission ? { permission: info.permission } : {}),
+    ...(info.answers ? { answers: info.answers } : {}),
   };
   try {
     limitsByOrigin.set(new URL(address).origin, limits);
@@ -739,10 +852,32 @@ function limitsOf(importer: AtlasImporter, address: string): SiteLimits {
   return limits;
 }
 
+/** The run of session `id`: a job's, or the run of the session shown. */
+const runOf = (id: number): ImportRun | null =>
+  jobRuns.get(id) ?? (id === session ? currentRun : null);
+
 /**
- * Asks for one address as the app, after the pause between pages and at
- * least the pause after the last request; null when another go or a cancel
- * took over meanwhile.
+ * Waits `ms`, a short while at a time, while session `id` goes on: false
+ * when the session ended (another took over from it, a cancel, or its job
+ * was removed), or Stop was pressed for its run, meanwhile.
+ */
+async function waitInSession(ms: number, id: number): Promise<boolean> {
+  const until = Date.now() + ms;
+  for (;;) {
+    if (!live(id) || rateStopped.has(id)) return false;
+    if (runOf(id)?.state.stopRequested) return false;
+    const left = until - Date.now();
+    if (left <= 0) return true;
+    await sleep(Math.min(left, 500));
+  }
+}
+
+/**
+ * Asks for one address as the app, after the pause between pages, at
+ * least the pause after the last request, and while its site's session
+ * pauses (see {@link askWithRules}) until that pause is over; null when
+ * another go or a cancel took over meanwhile, or Stop was pressed during a
+ * pause of the site. Throws when there was no answer.
  */
 async function fetchAsApp<T = ShellFetchedPage>(
   shell: NonNullable<typeof desktop>,
@@ -754,67 +889,207 @@ async function fetchAsApp<T = ShellFetchedPage>(
   pauseMs = 0,
   pace?: FetchPace,
 ): Promise<T | null> {
-  const wait = Math.max(0, (pace?.lastFetchAt ?? lastFetchAt) + pauseMs - Date.now());
+  const origin = originOf(address);
+  const wait = Math.max(
+    0,
+    (pace?.lastFetchAt ?? lastFetchAt.get(origin) ?? 0) + pauseMs - Date.now(),
+  );
   if (wait > 0) await sleep(wait);
-  if (id !== session || rateStopped?.session === id) return null;
+  // The site's session pauses: every page of it waits until the pause is over.
+  for (let held = siteHeldFor(origin); held > 0; held = siteHeldFor(origin)) {
+    if (!(await waitInSession(held, id))) return null;
+  }
+  if (!live(id) || rateStopped.has(id)) return null;
   try {
     const answer = await ask(address);
+    // A job's diagnostics hear every status, also those whose rule retries, pauses or skips.
     if (
-      id === session &&
       typeof answer === 'object' &&
       answer !== null &&
       'status' in answer &&
       typeof answer.status === 'number'
     ) {
-      const retryAfter =
-        'retryAfter' in answer && typeof answer.retryAfter === 'string' ? answer.retryAfter : null;
-      const message = refusalOf(answer.status, retryAfter);
-      if (message) {
-        rateStopped = { session: id, message };
-        currentRun?.stop();
-      }
+      jobSessions.get(id)?.onAnswer?.(answer.status);
     }
     return answer;
   } finally {
-    lastFetchAt = Date.now();
-    if (pace) pace.lastFetchAt = lastFetchAt;
+    const now = Date.now();
+    lastFetchAt.set(origin, now);
+    if (pace) pace.lastFetchAt = now;
   }
+}
+
+/** How long the session of the site of `origin` still pauses, in milliseconds. */
+const siteHeldFor = (origin: string): number => (siteHeld.get(origin) ?? 0) - Date.now();
+
+/** What the person sees and the log keeps of the answers of one address (see {@link askWithRules}). */
+interface AnswerWatch {
+  /** The importer whose page it is, for the log. */
+  importerId?: string | null;
+  /** Shown on the page while it waits to ask again; null when it asks again. */
+  note?: (text: string | null) => void;
+  /** The answer is a page: one that asks to confirm the reader is a person stops the session. */
+  page?: boolean;
+}
+
+/** How asking for one address, with the rules of its answers, ended. */
+type RuledAsk<T> =
+  /** An answer to use: a success, or an error code its rule skips (`skipped` says so, in words). */
+  | { kind: 'answer'; answer: T; skipped: string | null }
+  /** No answer, after the tries its rule allows, or Stop was pressed while it waited. */
+  | { kind: 'failed'; message: string }
+  /** Its rule stopped the session. */
+  | { kind: 'refused'; refusal: string }
+  | { kind: 'cancelled' };
+
+/** The rules the answers of a site's addresses follow: its rules file's, then Settings'. */
+const answerLayers = (limits: SiteLimits): AnswerRuleLayers => ({
+  site: limits.answers,
+  ...settingsLayers(),
+});
+
+/**
+ * Asks for one address as the app, and follows the rule of its answer
+ * ({@link askFollowingRules}): every answer that is an error code, no
+ * answer or a check page goes to the activity log with its code and
+ * reason, its address, `Retry-After`, whether it was a check page, why
+ * there was no answer and the rule that decided. A rule that pauses makes
+ * every address of the site wait as long ({@link siteHeld}); one that
+ * stops ends the session.
+ */
+async function askWithRules<T>(
+  address: string,
+  id: number,
+  once: () => Promise<T | null>,
+  layers: AnswerRuleLayers,
+  watch: AnswerWatch = {},
+): Promise<RuledAsk<T>> {
+  const origin = originOf(address);
+  const end = await askFollowingRules<T>({
+    once,
+    layers,
+    page: watch.page === true,
+    wait: (ms) => waitInSession(ms, id),
+    holdSite: (ms) => {
+      siteHeld.set(origin, Math.max(siteHeld.get(origin) ?? 0, Date.now() + ms));
+    },
+    log: (facts, decision) => {
+      reportAnswer(watch.importerId ?? null, address, facts, decision);
+    },
+    ...(watch.note ? { note: watch.note } : {}),
+    current: () => live(id),
+  });
+  switch (end.kind) {
+    case 'answer':
+    case 'failed':
+      return end;
+    case 'stop':
+      // Only this session stops: other sessions and jobs go on.
+      if (live(id)) {
+        if (!rateStopped.has(id)) rateStopped.set(id, end.message);
+        runOf(id)?.stop();
+      }
+      return { kind: 'refused', refusal: end.message };
+    case 'ended':
+      return rateStopped.has(id)
+        ? { kind: 'refused', refusal: rateStopped.get(id)! }
+        : live(id) && runOf(id)?.state.stopRequested
+          ? { kind: 'failed', message: STOPPED_WAITING }
+          : { kind: 'cancelled' };
+  }
+}
+
+/** Said of a page whose site this app was waiting for when Stop was pressed. */
+const STOPPED_WAITING = 'You stopped the session while this app waited to ask the site again.';
+
+/** Keeps one answer that was not a success in the activity log, with the rule that decided. */
+function reportAnswer(
+  importerId: string | null,
+  address: string,
+  facts: AnswerFacts,
+  decision: AnswerDecision,
+): void {
+  report({
+    importerId,
+    outcome: 'answer',
+    message: decision.message,
+    answer: {
+      url: address,
+      status: facts.status,
+      reason: facts.status === null ? null : statusReason(facts.status) || null,
+      retryAfter: facts.retryAfter,
+      personCheck: facts.personCheck,
+      networkError: facts.networkError,
+      rule: decision.ruleText,
+      next: decision.next,
+      waitMs: decision.waitMs,
+      attempt: decision.attempt,
+    },
+  });
 }
 
 /**
  * The robots.txt rules of the site of `origin` in go `id`, asked for once
- * in a go; a refusal when the site refused that, null when another go or a
- * cancel took over.
+ * in a go; a refusal when an answer for it stopped the session, null when
+ * another go or a cancel took over. Its answers follow their rules, as
+ * every address's do; one with no answer at all, after its tries, throws.
  */
 async function robotsFor(
   shell: NonNullable<typeof desktop>,
   origin: string,
   id: number,
+  layers: AnswerRuleLayers,
+  /** The importer that asks, for the log. */
+  importerId: string | null = null,
 ): Promise<RobotsRules | { refusal: string } | null> {
   const owner = anchoredPages.keptFor(id);
   const robots = robotsOf.get(origin);
   if (robots?.session === owner) return robots.rules;
   const rules = (async () => {
-    const answer = await fetchAsApp(shell, `${origin}/robots.txt`, id);
-    if (!answer) return null;
-    const refusal = refusalOf(answer.status, answer.retryAfter);
-    if (refusal) return { refusal };
-    return [401, 403, 407, 451].includes(answer.status)
+    const address = `${origin}/robots.txt`;
+    const asked = await askWithRules<ShellFetchedPage>(
+      address,
+      id,
+      () => fetchAsApp(shell, address, id),
+      layers,
+      { importerId },
+    );
+    if (asked.kind === 'cancelled') return null;
+    if (asked.kind === 'refused') return { refusal: asked.refusal };
+    if (asked.kind === 'failed') throw new Error(asked.message);
+    const answer = asked.answer;
+    const rules = [401, 403, 407, 451].includes(answer.status)
       ? rulesFromAnswer(null)
       : rulesFromAnswer(answer);
+    // Not read: nothing is allowed, and a page says why, not that robots.txt said so.
+    if (rules === DISALLOW_ALL) {
+      const unread: RobotsRules = { ...DISALLOW_ALL };
+      unreadRobots.set(
+        unread,
+        `This app could not read ${address}: the site answered ${statusText(answer.status)}. A robots.txt that cannot be read allows nothing, so this app reads nothing of the site by itself.`,
+      );
+      return unread;
+    }
+    return rules;
   })();
   robotsOf.set(origin, { session: owner, rules });
   return rules;
 }
 
+/** Why a site's robots.txt could not be read, for the rules that allow nothing in its place. */
+const unreadRobots = new WeakMap<RobotsRules, string>();
+
 /** How asking for one address as the app ended (see {@link askAsApp}). */
 type AppAsk<T = ShellFetchedPage> =
-  | { kind: 'answer'; answer: T }
+  /** An answer: a success, or an error code its rule skips (`skipped` says so, in words). */
+  | { kind: 'answer'; answer: T; skipped: string | null }
   | { kind: 'cancelled' }
   /** The site's rules file keeps the app off it: nothing was asked. */
   | { kind: 'kept-off' }
-  /** The site refused robots.txt itself. */
+  /** An answer stopped the session (`refusal` says what the site answered). */
   | { kind: 'refused'; refusal: string }
+  /** No answer after the tries its rule allows, or Stop was pressed while it waited. */
+  | { kind: 'failed'; message: string }
   /** robots.txt does not allow it, and no permission covers it. */
   | { kind: 'robots' };
 
@@ -824,7 +1099,8 @@ type AppAsk<T = ShellFetchedPage> =
  * the app off is never asked for (nor its robots.txt); otherwise robots.txt
  * first (once per site in a go), and an address it does not allow is asked
  * for only where the site's permission the file records covers it. Then
- * the address, after the pause.
+ * the address, after the pause, following the rule of its answer
+ * ({@link askWithRules}).
  */
 async function askAsApp<T = ShellFetchedPage>(
   shell: NonNullable<typeof desktop>,
@@ -834,17 +1110,30 @@ async function askAsApp<T = ShellFetchedPage>(
   /** How the address is asked for, and the site's own pause (see {@link fetchAsApp}). */
   how?: { ask: (address: string) => Promise<T>; pauseMs: number },
   pace?: FetchPace,
+  watch?: AnswerWatch,
 ): Promise<AppAsk<T>> {
   if (keptOff(limits, address)) return { kind: 'kept-off' };
-  const robots = await robotsFor(shell, new URL(address).origin, id);
+  // What Settings say of the answers, read once; Settings keeps it current after that.
+  if (!useAnswerRules.getState().loaded) await loadAnswerRules();
+  const layers = answerLayers(limits);
+  const robots = await robotsFor(
+    shell,
+    new URL(address).origin,
+    id,
+    layers,
+    watch?.importerId ?? null,
+  );
   if (!robots)
-    return rateStopped?.session === id
-      ? { kind: 'refused', refusal: rateStopped.message }
+    return rateStopped.has(id)
+      ? { kind: 'refused', refusal: rateStopped.get(id)! }
       : { kind: 'cancelled' };
   if ('refusal' in robots) return { kind: 'refused', refusal: robots.refusal };
   const verdict = fetchVerdict(robots, limits, address).verdict;
   if (verdict === 'kept-off') return { kind: 'kept-off' };
-  if (verdict === 'robots') return { kind: 'robots' };
+  if (verdict === 'robots') {
+    const unread = unreadRobots.get(robots);
+    return unread ? { kind: 'failed', message: unread } : { kind: 'robots' };
+  }
   const pauseMs = Math.max(how?.pauseMs ?? limits.pauseMs ?? 1000, (robots.crawlDelay ?? 0) * 1000);
   const pacing = (robots.crawlDelay ?? 0) > 0 ? undefined : pace;
   const ask = () =>
@@ -853,8 +1142,8 @@ async function askAsApp<T = ShellFetchedPage>(
       : fetchAsApp<T>(shell, address, id, undefined, pauseMs, pacing);
   // A positive Crawl-delay applies across all workers of the origin, not just one.
   const origin = new URL(address).origin;
-  let answer: T | null;
-  if ((robots.crawlDelay ?? 0) > 0) {
+  const once = async (): Promise<T | null> => {
+    if ((robots.crawlDelay ?? 0) <= 0) return ask();
     const previous = crawlTurns.get(origin) ?? Promise.resolve();
     let release: () => void = () => undefined;
     const turn = new Promise<void>((resolve) => {
@@ -863,18 +1152,13 @@ async function askAsApp<T = ShellFetchedPage>(
     crawlTurns.set(origin, turn);
     await previous;
     try {
-      answer = await ask();
+      return await ask();
     } finally {
       release();
       if (crawlTurns.get(origin) === turn) crawlTurns.delete(origin);
     }
-  } else {
-    answer = await ask();
-  }
-  if (answer) return { kind: 'answer', answer };
-  return rateStopped?.session === id
-    ? { kind: 'refused', refusal: rateStopped.message }
-    : { kind: 'cancelled' };
+  };
+  return askWithRules(address, id, once, layers, watch);
 }
 
 // ---------------------------------------------------------------------------
@@ -909,26 +1193,31 @@ function wholePictures(
     const limits = limitsOf(importer, pageUrl);
     const pauseMs = sitePauseMs(importer, pageUrl);
     try {
-      const asked = await askAsApp(shell, url, id, limits, {
-        ask: (at) => shell.tiles.fetchPicture(at),
-        pauseMs,
-      });
+      const asked = await askAsApp(
+        shell,
+        url,
+        id,
+        limits,
+        { ask: (at) => shell.tiles.fetchPicture(at), pauseMs },
+        undefined,
+        { importerId: importer.id },
+      );
       if (asked.kind === 'cancelled') return failed('cancelled', 'The session was stopped.');
       if (asked.kind === 'kept-off') return failed('kept-off', keptOffMessage(url));
-      if (asked.kind === 'refused') {
-        return failed('stop', `${asked.refusal} This app stopped and read no more pages.`);
-      }
+      if (asked.kind === 'refused') return failed('stop', asked.refusal);
+      if (asked.kind === 'failed') return failed('failed', asked.message);
       if (asked.kind === 'robots') return failed('stop', robotsStopMessage(url, limits));
       const answer = asked.answer;
-      const refusal = refusalOf(answer.status, answer.retryAfter);
-      if (refusal) return failed('stop', `${refusal} This app stopped and read no more pages.`);
+      if (asked.skipped) {
+        return failed([404, 410].includes(answer.status) ? 'missing' : 'failed', asked.skipped);
+      }
       if (answer.picture === null) {
         return answer.tooLarge
           ? failed('size', 'Its file is larger than this app keeps.')
           : failed('missing', 'The site has no picture at its address.');
       }
       cuts.push(answer.picture);
-      if (id !== session) return failed('cancelled', 'The session was stopped.');
+      if (!live(id)) return failed('cancelled', 'The session was stopped.');
       const cut = await shell.tiles.cutPicture(answer.picture);
       if (!cut.ok) {
         const problem = (['format', 'size', 'missing'] as const).find((p) => p === cut.problem);
@@ -947,7 +1236,7 @@ function wholePictures(
         extension: cut.extension === 'png' ? 'png' : 'jpg',
       };
     } catch (error) {
-      if (id !== session) return failed('cancelled', 'The session was stopped.');
+      if (!live(id)) return failed('cancelled', 'The session was stopped.');
       return failed('failed', `It could not be read: ${errorText(error)}`);
     }
   };
@@ -996,19 +1285,24 @@ function sceneModels(
     let build: string | null = null;
     try {
       for (const url of addresses) {
-        const asked = await askAsApp(shell, url, id, limits, {
-          ask: (at) => shell.tiles.fetchModel(at, build, field),
-          pauseMs,
-        });
+        const asked = await askAsApp(
+          shell,
+          url,
+          id,
+          limits,
+          { ask: (at) => shell.tiles.fetchModel(at, build, field), pauseMs },
+          undefined,
+          { importerId: importer.id },
+        );
         if (asked.kind === 'cancelled') return failed('cancelled', 'The session was stopped.');
         if (asked.kind === 'kept-off') return failed('kept-off', keptOffMessage(url));
-        if (asked.kind === 'refused') {
-          return failed('stop', `${asked.refusal} This app stopped and read no more pages.`);
-        }
+        if (asked.kind === 'refused') return failed('stop', asked.refusal);
+        if (asked.kind === 'failed') return failed('failed', asked.message);
         if (asked.kind === 'robots') return failed('stop', robotsStopMessage(url, limits));
         const answer = asked.answer;
-        const refusal = refusalOf(answer.status, answer.retryAfter);
-        if (refusal) return failed('stop', `${refusal} This app stopped and read no more pages.`);
+        if (asked.skipped) {
+          return failed([404, 410].includes(answer.status) ? 'missing' : 'failed', asked.skipped);
+        }
         if (answer.build === null) {
           if (answer.tooLarge) return failed('size', 'Its model is larger than this app keeps.');
           return answer.noField
@@ -1017,13 +1311,13 @@ function sceneModels(
         }
         if (build === null) builds.push(answer.build);
         build = answer.build;
-        if (id !== session) return failed('cancelled', 'The session was stopped.');
+        if (!live(id)) return failed('cancelled', 'The session was stopped.');
       }
       if (build === null) return failed('missing', 'The site has no model at its address.');
       // The original model is kept with the game once saved, to build it again without a download.
       return await builtScene(shell.tiles, build, request);
     } catch (error) {
-      if (id !== session) return failed('cancelled', 'The session was stopped.');
+      if (!live(id)) return failed('cancelled', 'The session was stopped.');
       return failed('failed', `It could not be read: ${errorText(error)}`);
     }
   };
@@ -1124,10 +1418,13 @@ export function keptSceneModels(
 /**
  * Fetches the addresses an importer names for `url`, as the app, one at a
  * time ({@link askAsApp}): robots.txt first (once per site in a go), then
- * each address after the pause. An answer that refuses stops here, and so
- * does an address robots.txt does not allow that no permission covers. A
- * page whose address, or an address it needs, the site's rules file keeps
- * the app off is not read, and the go goes on.
+ * each address after the pause. Each answer follows its rule (see
+ * `answers.ts`): an answer whose rule stops the session stops here, and
+ * so does an address robots.txt does not allow that no permission covers.
+ * A page that is skipped is not read (401, 403, 407 and 451 here, saying
+ * what the site answered; any other code is handed to the importer, which
+ * says it), and the go goes on. So is a page whose address, or an address
+ * it needs, the site's rules file keeps the app off.
  */
 async function fetchPage(
   shell: NonNullable<typeof desktop>,
@@ -1137,6 +1434,8 @@ async function fetchPage(
   id: number,
   reading: Reading,
   pace?: FetchPace,
+  /** Called with what the site answered while this app waits to ask it again. */
+  note?: (text: string | null) => void,
 ): Promise<PageRead> {
   if (keptOff(limitsOf(importer, url), url)) {
     return { state: 'failed', message: keptOffMessage(url) };
@@ -1157,40 +1456,31 @@ async function fetchPage(
         continue;
       }
       const limits = limitsOf(importer, address);
-      const asked = await askAsApp(shell, address, id, limits, undefined, pace);
+      const asked = await askAsApp(shell, address, id, limits, undefined, pace, {
+        importerId: importer.id,
+        page: true,
+        ...(note ? { note } : {}),
+      });
       if (asked.kind === 'cancelled') return { state: 'cancelled' };
       if (asked.kind === 'kept-off') return { state: 'failed', message: keptOffMessage(address) };
-      if (asked.kind === 'refused') {
-        return stop(`${asked.refusal} This app stopped and read no more pages.`);
-      }
+      if (asked.kind === 'refused') return stop(asked.refusal);
+      if (asked.kind === 'failed') return { state: 'failed', message: asked.message };
       if (asked.kind === 'robots')
-        return { state: 'failed', message: robotsStopMessage(address, limits) };
+        return { state: 'failed', message: robotsStopMessage(address, limits, false) };
       const answer = asked.answer;
-      const refusal = refusalOf(answer.status, answer.retryAfter);
-      if (refusal) return stop(`${refusal} This app stopped and read no more pages.`);
-      if ([401, 403, 407, 451].includes(answer.status)) {
-        // A check page can use an ordinary refusal status. Let the reader recognise it.
-        if (
-          !/<title[^>]*>\s*(?:just a moment|attention required|verify you are human|are you a robot|ddos-guard)|\bid=["'](?:challenge-form|challenge-running|cf-wrapper)["']/iu.test(
-            answer.text,
-          )
-        ) {
-          return {
-            state: 'failed',
-            message: `The site refused to serve this page (${answer.status}).`,
-          };
-        }
+      if (asked.skipped && [401, 403, 407, 451].includes(answer.status)) {
+        return { state: 'failed', message: asked.skipped };
       }
       const { retryAfter: _, ...page } = answer;
       fetched.push(page);
-      if (id === session) anchoredPages.keep(id, url, address, page);
+      if (live(id)) anchoredPages.keep(id, url, address, page);
     }
   } catch (error) {
-    if (id !== session) return { state: 'cancelled' };
+    if (!live(id)) return { state: 'cancelled' };
     const message = `The ${reading === 'map' ? 'page' : 'list of pages'} could not be read: ${errorText(error)}`;
     return { state: 'failed', message };
   }
-  if (id !== session) return { state: 'cancelled' };
+  if (!live(id)) return { state: 'cancelled' };
   const data = JSON.stringify({ fetched });
   if (data.length > MAX_PAGE_DATA_CHARS) {
     return { state: 'failed', message: 'The page provided more data than this app accepts.' };
@@ -1316,7 +1606,7 @@ function queueLookFiles(
   queueStyles(async () => {
     const next = lookWaiting.get(packId);
     lookWaiting.delete(packId);
-    if (!next || !fetchesSheets() || id !== session) return;
+    if (!next || !fetchesSheets() || !live(id)) return;
     const here = await shell.library.look(packId).catch(() => null);
     if (!here) return;
     if (lookTried.session !== id) lookTried = { session: id, byGame: new Map() };
@@ -1324,7 +1614,7 @@ function queueLookFiles(
     lookTried.byGame.set(packId, tried);
     const info = siteInfoOf(next.importer, next.pageUrl);
     const limits = limitsOf(next.importer, next.pageUrl);
-    const pauseMs = info.pauseMs ?? (info.pause === undefined ? 1000 : info.pause * 1000);
+    const pauseMs = info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
     const kept = await fetchLookFiles(
       next.look,
       next.pageUrl,
@@ -1333,14 +1623,18 @@ function queueLookFiles(
       tried,
       async (file, most) => {
         try {
-          const asked = await askAsApp(shell, file.remote, id, limits, {
-            ask: (at) => shell.tiles.fetchLookFile(packId, at, file.file, most),
-            pauseMs,
-          });
+          const asked = await askAsApp(
+            shell,
+            file.remote,
+            id,
+            limits,
+            { ask: (at) => shell.tiles.fetchLookFile(packId, at, file.file, most), pauseMs },
+            undefined,
+            { importerId: next.importer.id },
+          );
           if (asked.kind === 'cancelled' || asked.kind === 'refused') return { kind: 'stop' };
           if (asked.kind !== 'answer') return { kind: 'not' };
           const answer = asked.answer;
-          if (refusalOf(answer.status, answer.retryAfter)) return { kind: 'stop' };
           return answer.kept !== null ? { kind: 'kept', bytes: answer.kept } : { kind: 'not' };
         } catch {
           return { kind: 'not' };
@@ -1449,9 +1743,9 @@ async function fetchSheet(
     if (asked.kind === 'cancelled') return { kind: 'cancelled' };
     if (asked.kind === 'kept-off') return { kind: 'not', reason: 'kept-off' };
     if (asked.kind === 'refused') return { kind: 'not', reason: 'refused', stop: true };
+    if (asked.kind === 'failed') return { kind: 'not', reason: 'failed' };
     if (asked.kind === 'robots') return { kind: 'not', reason: 'robots' };
-    const answer = asked.answer;
-    return sheetFromAnswer({ ...answer, refusal: refusalOf(answer.status, answer.retryAfter) });
+    return sheetFromAnswer({ ...asked.answer, refusal: null });
   } catch {
     return { kind: 'not', reason: 'failed' };
   }
@@ -1542,7 +1836,11 @@ async function importOne(text: string): Promise<void> {
       importers.map((i) => i.title),
     );
     report({ importerId: null, outcome: 'failed', message });
-    setPhase({ kind: 'failed', message });
+    setPhase({
+      kind: 'failed',
+      message,
+      ...(isAllowedPageUrl(url) && canSetUp(importers) ? { setUp: url } : {}),
+    });
     return;
   }
   currentImporter = importer.id;
@@ -1830,6 +2128,117 @@ async function addAddress(url: string, importers: readonly AtlasImporter[]): Pro
   ) {
     setPhase({ ...phase, how: url });
   }
+  // A site no rules file covers, tried only by a general reader: the person may set it up.
+  const after = useImport.getState().phase;
+  if (
+    reader &&
+    after.kind === 'failed' &&
+    !after.declined &&
+    !after.setUp &&
+    session - started <= 1 &&
+    readsAsGeneral(reader.importer, url) &&
+    canSetUp(importers)
+  ) {
+    setPhase({ ...after, setUp: url });
+  }
+}
+
+/**
+ * Whether the person may set up a site no rules file covers ("Set up this
+ * site", `siteSetup.ts`): where Sites is offered, and an importer reads
+ * files with the general reader.
+ */
+export function canSetUp(importers: readonly AtlasImporter[]): boolean {
+  return (
+    __ATLAS_DOWNLOADS__ &&
+    sitesOffered(useAtlas.getState()) &&
+    importers.some((importer) => importer.sites?.readers.includes(RULES_READER) === true)
+  );
+}
+
+// ---------------------------------------------------------------------------
+// "Set up this site": the page, in a window of its own
+
+/**
+ * The slot of the window "Set up this site" opens the page in, while it is
+ * open: taken from the slots of the whole app ({@link takeSlot}), so no
+ * session's window uses it meanwhile.
+ */
+let setupSlot: number | null = null;
+let setupWindowsMade: PageWindows | null = null;
+/** Made on first use: `sleep`, which it needs, is defined further down this module. */
+const setupWindows = (): PageWindows => (setupWindowsMade ??= newPageWindows());
+let setupRead = 0;
+
+/** How reading the page for "Set up this site" ended. */
+export type SetupRead =
+  | { state: 'ready'; page: SetupPageData }
+  | { state: 'failed'; message: string }
+  | { state: 'cancelled' };
+
+/**
+ * Opens `url` in a window of the app for "Set up this site", for the
+ * importer that would read the file, and waits until the page has loaded
+ * (and, with `pick`, until the person has pressed on the part that holds
+ * the text): a copy of the page, kept in memory only. Nothing is fetched by
+ * the app: the window loads the page as a browser does, and the person
+ * answers any check in it. The window is closed after.
+ */
+export async function readSetupPage(
+  url: string,
+  importer: AtlasImporter,
+  pick: boolean,
+  onWaiting: (waiting: PageWaiting) => void,
+): Promise<SetupRead> {
+  const shell = desktop;
+  if (!shell) return { state: 'failed', message: 'Only the desktop app opens pages in a window.' };
+  const id = ++setupRead;
+  const slot = (setupSlot ??= takeSlot());
+  const read = await setupWindows().read(
+    windowFor(shell, slot),
+    {
+      url,
+      importer: { id: importer.id },
+      pageReader: siteLookReader(pick),
+      waitSeconds: importer.waitSeconds ?? DEFAULT_WAIT_SECONDS,
+      reading: 'map',
+      measure: null,
+      keepFor: null,
+      keepOff: limitsOf(importer, url).keepOff ?? [],
+      onWaiting,
+    },
+    () => id === setupRead,
+  );
+  // Read or not, its window is closed now; a cancel lets go of the slot itself.
+  if (read.state !== 'cancelled' && setupSlot === slot) {
+    setupSlot = null;
+    slotsInUse.delete(slot);
+  }
+  if (read.state === 'cancelled') return read;
+  if (read.state !== 'ready') return { state: 'failed', message: read.message };
+  let value: unknown;
+  try {
+    value = JSON.parse(read.data);
+  } catch {
+    value = null;
+  }
+  const page = setupPageOf(value);
+  return page
+    ? { state: 'ready', page }
+    : { state: 'failed', message: 'The page’s copy was not in the expected shape.' };
+}
+
+/** Stops waiting for the page of "Set up this site" and closes its window. */
+export async function cancelSetupPage(): Promise<void> {
+  setupRead++;
+  const slot = setupSlot;
+  if (slot === null) return;
+  setupSlot = null;
+  try {
+    if (desktop && setupWindowsMade) await setupWindowsMade.close(windowFor(desktop, slot));
+  } finally {
+    slotsInUse.delete(slot);
+  }
 }
 
 /**
@@ -1944,19 +2353,17 @@ function startRun(...args: Parameters<typeof runPages>): ReturnType<typeof runPa
 async function runPages(
   checked: readonly CheckedAddress<AtlasImporter>[],
   leftOut: number,
-  {
-    update = false,
-    firstPauseMs = 0,
-    follow,
-    show = true,
-  }: {
+  options: {
     update?: boolean;
     firstPauseMs?: number;
     follow?: ReadonlyMap<string, FollowLinks>;
     /** Show the game of the last map added at the end (not between games added one after another). */
     show?: boolean;
+    /** A job's session, beside the session shown (see {@link JobSessionHooks}). */
+    job?: JobSessionHooks;
   } = {},
 ): Promise<RunState | null> {
+  const { update = false, firstPauseMs = 0, follow, show = true, job } = options;
   const shell = desktop;
   if (!shell) return null;
   const pages: {
@@ -1972,7 +2379,9 @@ async function runPages(
   const depths = pages.map(() => 0);
   const inGo = new Set(pages.map((page) => pageKey(page.url)));
   const following = follow !== undefined && pages.every((page) => page.importer.fetch);
-  const id = ++session;
+  // A job's session goes on beside the session shown; any other takes over from it.
+  const id = job ? -++lastJobSession : ++session;
+  if (job) jobSessions.set(id, job);
   const concurrency = (index: number) => {
     const page = pages[index]!;
     const site = sites[index];
@@ -1983,8 +2392,24 @@ async function runPages(
       count: way === 'browse' ? 1 : (info.concurrency ?? 1),
     };
   };
-  const workerWindows = new Map<number, { pages: PageWindows; bridge: ImportWindowBridge }>();
+  // Each worker's window has a slot no other session uses while it is open.
+  const workerWindows = new Map<
+    number,
+    { pages: PageWindows; bridge: ImportWindowBridge; slot: number }
+  >();
   const workerPaces = new Map<number, FetchPace>();
+  /** The worker that read each page, for the pause after it. */
+  const readBy = new Map<number, number>();
+  const closeWorkerWindows = async () => {
+    const open = [...workerWindows.values()];
+    workerWindows.clear();
+    job?.onWindows?.(0);
+    await Promise.all(open.map(({ pages, bridge }) => pages.close(bridge)));
+    for (const { pages, slot } of open) {
+      pageWindows.releasedAt = Math.max(pageWindows.releasedAt, pages.releasedAt);
+      slotsInUse.delete(slot);
+    }
+  };
   // Only the page reads overlap; licence prompts, conversion and saving remain ordered.
   let saveTail = Promise.resolve();
   const run = new ImportRun(
@@ -1994,14 +2419,10 @@ async function runPages(
       sleep,
       onChange: (state) => {
         if (id === session) setPhase({ kind: 'run', run: state, shownPackId: null, update });
+        job?.onChange?.(state);
       },
       async groupEnded() {
-        await Promise.all(
-          [...workerWindows.values()].map(({ pages, bridge }) => pages.close(bridge)),
-        );
-        for (const { pages } of workerWindows.values())
-          pageWindows.releasedAt = Math.max(pageWindows.releasedAt, pages.releasedAt);
-        workerWindows.clear();
+        await closeWorkerWindows();
         workerPaces.clear();
       },
       async importPage(index, url, update, worker) {
@@ -2009,6 +2430,7 @@ async function runPages(
         const site = sites[index];
         currentImporter = importer.id;
         const kept = keptInWindow(importer, url, site?.way);
+        if (worker !== undefined) readBy.set(index, worker);
         let window = worker === undefined ? undefined : workerWindows.get(worker);
         if (
           worker !== undefined &&
@@ -2016,8 +2438,10 @@ async function runPages(
           site?.way !== 'browse' &&
           !fetcherFor(importer, 'map', url, site?.way)
         ) {
-          window = { pages: newPageWindows(), bridge: windowFor(shell, worker) };
+          const slot = takeSlot();
+          window = { pages: newPageWindows(), bridge: windowFor(shell, slot), slot };
           workerWindows.set(worker, window);
+          job?.onWindows?.(workerWindows.size);
         }
         let pace = worker === undefined ? undefined : workerPaces.get(worker);
         if (worker !== undefined && !pace) {
@@ -2059,7 +2483,7 @@ async function runPages(
         });
         await previousSave;
         try {
-          if (id !== session) return { kind: 'cancelled', message: 'The session was stopped.' };
+          if (!live(id)) return { kind: 'cancelled', message: 'The session was stopped.' };
           // A page of a wiki is written into a game of pages: no map is built.
           const of = importer.fetch ? ({ of: 'pages' } as const) : {};
           update({ kind: 'converting', ...of });
@@ -2088,6 +2512,7 @@ async function runPages(
               },
               layouts,
             },
+            id,
           );
           layouts?.close();
           if (outcome.kind === 'done') noteUnlaid(id, outcome.packId, layouts?.tally() ?? null);
@@ -2150,9 +2575,21 @@ async function runPages(
         }
       },
     },
+    // The pause after page `index`: the one its site's rules file sets. Without one, a page
+    // read next in the window kept from this one follows after the kept window's shorter pause,
+    // and any other after the usual pause.
     (index) => {
       const info = sites[index]?.info;
-      return info?.pauseMs ?? (info?.pause === undefined ? 1000 : info.pause * 1000);
+      const set = info?.pauseMs ?? (info?.pause === undefined ? null : info.pause * 1000);
+      if (set !== null) return set;
+      const next = pages[index + 1];
+      const worker = readBy.get(index);
+      const windows = (worker === undefined ? undefined : workerWindows.get(worker))?.pages;
+      return next &&
+        keptInWindow(next.importer, next.url, sites[index + 1]?.way) &&
+        (windows ?? pageWindows).continues(id, next.importer.id, next.url)
+        ? WINDOW_PAGE_PAUSE_MS
+        : RUN_PAUSE_MS;
     },
     Math.max(firstPauseMs, pages[0] ? pauseLeft(sitePauseMs(pages[0].importer, pages[0].url)) : 0),
     concurrency,
@@ -2176,7 +2613,7 @@ async function runPages(
       leftOut: new Set(notes?.leftOut ?? []),
       ...(notes ? { otherNames: notes.otherNames } : {}),
     });
-    if (add.length === 0 || id !== session || run.state.stopRequested) return;
+    if (add.length === 0 || !live(id) || run.state.stopRequested) return;
     // A page the wiki's contents list is filed under its heading there.
     const listedPages = new Map(
       Object.values(notes?.contents ?? {}).flatMap((contents) =>
@@ -2198,7 +2635,10 @@ async function runPages(
     }
     run.add(add.map((found) => ({ url: found, foundOn: url })));
   }
-  currentRun = run;
+  if (job) {
+    jobRuns.set(id, run);
+    job.onRun?.(run);
+  } else currentRun = run;
   // The pages of an importer that names addresses to fetch become guides.
   if (pages.length > 0 && pages.every((page) => page.importer.fetch)) {
     run.state = { ...run.state, guidePages: true };
@@ -2210,11 +2650,15 @@ async function runPages(
     run: { leftOut },
     ...(update ? { update } : {}),
   });
-  const final = await run.run();
+  // A job's session stays current after its run, as the session shown does,
+  // for what follows its pages (style sheets); removing the job ends it.
+  const final = await run.run().finally(() => {
+    jobRuns.delete(id);
+  });
   if (currentRun === run) currentRun = null;
   // The window kept for the go's pages closes with it, however it ended.
   await pageWindows.release(shell.importWindow, id);
-  await Promise.all([...workerWindows.values()].map(({ pages, bridge }) => pages.close(bridge)));
+  await closeWorkerWindows();
   // The style sheets its pages named, once its pages are all read.
   afterSessionStyles(shell, id, final.stopReason !== null);
   // The links of the pages read, written every few seconds during the go, are all written now.
@@ -2268,6 +2712,7 @@ async function runPages(
     run: { ...counts, leftOut },
     ...(update ? { update } : {}),
   });
+  rateStopped.delete(id);
   if (id !== session) return final;
 
   // Show the game of the last map added, as after a single import.
@@ -2449,6 +2894,7 @@ export function importContext(
     keepsHomePage: true,
     // And the width the site's pages are shown at.
     keepsPageWidth: true,
+    keepsPageLayout: true,
     // And the width of the site’s own pages, and the page width that shows them at it.
     keepsSiteWidth: true,
     // A wiki's own look (`look.json`): kept, its files fetched after the pack is saved.
@@ -2580,6 +3026,8 @@ async function convertAndSave(
   show = true,
   onMeasuring?: () => void,
   turn: Parameters<typeof convertPage>[5] = {},
+  /** The session the page is read in: the session shown, unless a job's. */
+  go: number = session,
 ): Promise<ImportPhase> {
   const shell = desktop;
   if (!shell) return { kind: 'idle' };
@@ -2587,16 +3035,13 @@ async function convertAndSave(
   const builds: string[] = [];
   const saved = new Set<string>();
   const fetching = __ATLAS_DOWNLOADS__ && downloadsOffered(useAtlas.getState()) && !rebuilt;
-  const wholePicture = fetching
-    ? wholePictures(shell, importer, page.url, session, cuts)
-    : undefined;
+  const wholePicture = fetching ? wholePictures(shell, importer, page.url, go, cuts) : undefined;
   // A game built again builds its 3D maps from the models it keeps; nothing is fetched.
-  const go = session;
   const keptIn = rebuilt && __ATLAS_DOWNLOADS__ && downloadsOffered(useAtlas.getState());
   const sceneModel = fetching
-    ? sceneModels(shell, importer, page.url, session, builds)
+    ? sceneModels(shell, importer, page.url, go, builds)
     : keptIn && turn.held
-      ? keptSceneModels(shell.tiles, turn.held, () => go === session, builds)
+      ? keptSceneModels(shell.tiles, turn.held, () => live(go), builds)
       : undefined;
   try {
     return await convertPage(importer, page, rebuilt, show, onMeasuring, turn, {
@@ -3349,6 +3794,7 @@ export async function rebuildPack(
  * bottom of the Library shows it, with Stop).
  */
 export function closeAdding(): void {
+  const added = packAddedBy(useImport.getState().phase);
   closeVideos();
   resetImport();
   setDraft('');
@@ -3358,7 +3804,17 @@ export function closeAdding(): void {
   closeListeners.forEach((listener) => {
     listener();
   });
-  showLibraryGame();
+  showLibraryGame(added);
+}
+
+/** The game the steps of adding added to, when they did: the import to show after "Done". */
+export function packAddedBy(phase: ImportPhase): string | null {
+  if (phase.kind === 'done') return phase.packId;
+  if (phase.kind !== 'run') return null;
+  for (const page of phase.run.pages) {
+    if (page.state.kind === 'added') return page.state.packId;
+  }
+  return phase.shownPackId;
 }
 
 /** Called when the steps of adding close (see {@link onCloseAdding}). */
@@ -4092,7 +4548,7 @@ export function showGamesStep(step: 'plan' | 'going' | 'done'): void {
 export function sitePauseMs(importer: AtlasImporter, url: string): number {
   try {
     const info = siteInfoOf(importer, url);
-    return info.pauseMs ?? (info.pause === undefined ? 1000 : info.pause * 1000);
+    return info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
   } catch {
     return 0;
   }
@@ -4209,42 +4665,69 @@ export function pagesOfChoice(): JobPage[] {
 }
 
 /**
- * Why a page cannot be read without the person, or null when it can: a
- * site the person chose to read only as they browse it, or one that shows
- * its pages only to a person, who confirms it in the app's window.
+ * Why a page cannot be read as a job, or null when it can: a site the
+ * person chose to read only as they browse it, where this app never opens
+ * a page by itself. A site that shows its pages only to a person is read
+ * as a job in a window of this app: when a page waits for the person to
+ * answer a check there, the job shows "Needs you" (see `importJobs.ts`).
  */
 export async function needsPerson(
   importer: AtlasImporter,
   url: string,
-  reading: 'map' | 'game' = 'map',
+  _reading: 'map' | 'game' = 'map',
 ): Promise<string | null> {
   const way = (await readingOf(importer, url))?.way;
   if (way === 'browse') {
     return 'You chose to read its site only as you browse it, so this app never opens its pages by itself.';
   }
-  const fetch = reading === 'game' ? importer.games?.fetch : importer.fetch;
-  if (fetch && (way === 'window' || (way === undefined && readsInWindow(fetch, url)))) {
-    return 'Its site shows its pages only to a person, who confirms it in the window of this app, so it cannot run by itself.';
-  }
   return null;
 }
 
-/** Reads the pages of a job as one go, without showing a game at the end. */
-export async function runJobPages(pages: readonly JobPage[]): Promise<RunState | null> {
+/** Whether a page is read in a window of this app, where the person may be asked to answer a check. */
+export async function readsInAWindow(
+  importer: AtlasImporter,
+  url: string,
+  reading: 'map' | 'game' = 'map',
+): Promise<boolean> {
+  const way = (await readingOf(importer, url))?.way;
+  if (way === 'window') return true;
+  if (way === 'fetch' || way === 'browse') return false;
+  const fetch = reading === 'game' ? importer.games?.fetch : importer.fetch;
+  return !fetch || readsInWindow(fetch, url);
+}
+
+/**
+ * Reads the pages of a job as one go, without showing a game at the end.
+ * With `job`, beside the session shown (see {@link JobSessionHooks}), from
+ * Downloads: `follow` says how far the links of its pages are followed.
+ */
+export async function runJobPages(
+  pages: readonly JobPage[],
+  options: { job?: JobSessionHooks; follow?: FollowLinks; firstPauseMs?: number } = {},
+): Promise<RunState | null> {
   const importers = await loadImporters();
-  return startRun(
-    pages.map((page) => {
-      const importer = importers.find((one) => one.id === page.importerId) ?? null;
-      return {
-        url: page.url,
-        importer,
-        problem: importer ? null : 'The importer that read this page is not in this app now.',
-        listed: { title: page.title },
-      };
-    }),
-    0,
-    { show: false },
-  );
+  const checked = pages.map((page) => {
+    const importer = importers.find((one) => one.id === page.importerId) ?? null;
+    return {
+      url: page.url,
+      importer,
+      problem: importer ? null : 'The importer that read this page is not in this app now.',
+      listed: { title: page.title },
+    };
+  });
+  const follow =
+    options.follow && options.follow !== 'ticked'
+      ? new Map(pages.map((page) => [page.importerId, options.follow!] as const))
+      : undefined;
+  const settings = {
+    show: false,
+    ...(follow ? { follow } : {}),
+    ...(options.firstPauseMs ? { firstPauseMs: options.firstPauseMs } : {}),
+  };
+  // A job's session runs beside others: it is not counted among what the steps of adding wait for.
+  return options.job
+    ? runPages(checked, 0, { ...settings, job: options.job })
+    : startRun(checked, 0, settings);
 }
 
 // ---------------------------------------------------------------------------

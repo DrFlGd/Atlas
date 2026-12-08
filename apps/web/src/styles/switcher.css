@@ -1,0 +1,526 @@
+/*
+ * Switching game, map, wiki or guide (src/touch/GameSwitcher.tsx): the
+ * two-part chip, the switcher's panel, and a game's cover
+ * (src/components/GameCover.tsx). Colours come from the theme tokens.
+ */
+
+/* A game's cover: a picture of its own data, or a drawn one with its first letter. */
+.game-cover {
+  display: grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  background-color: var(--atlas-map-backdrop);
+  background-position: center;
+  background-size: cover;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.game-cover-letter {
+  font-size: 1.1em;
+  font-weight: 800;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+/* The chip: the game, then the map or the wiki or guide. */
+.game-duo {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--atlas-border);
+  border-radius: 24px;
+  background: var(--touch-float);
+  box-shadow: var(--touch-float-shadow);
+}
+
+.game-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 12px 0 8px;
+  border: 0;
+  background: none;
+  color: var(--atlas-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.game-chip[aria-expanded='true'] {
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-accent);
+}
+
+.game-chip-cover {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.game-chip-name {
+  min-width: 0;
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.game-chip .ui-icon:last-child,
+.game-duo .touch-map-chip .ui-icon:last-child {
+  flex: none;
+  color: var(--atlas-muted);
+}
+
+/* The second part, inside the chip: no frame of its own. */
+.game-duo .touch-map-chip {
+  height: auto;
+  border: 0;
+  border-left: 1px solid var(--atlas-border-strong);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  .game-chip:hover,
+  .game-duo .touch-map-chip:hover {
+    background: var(--atlas-surface-hover);
+  }
+}
+
+/*
+ * On a phone the map's name is shown whole, and the game's takes the room
+ * that is left: the game is told by its cover too, and named in the panel.
+ */
+.touch-map-bottom .game-duo .game-chip {
+  flex: 0 1 auto;
+  min-width: 78px;
+}
+
+.touch-map-bottom .game-duo .touch-map-chip {
+  flex: 0 0 auto;
+  max-width: calc(100% - 78px);
+}
+
+/* In Guides: the game, then the wiki or guide shown where there are several. */
+.guides-chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.guides-chips-side {
+  padding: 10px 10px 0;
+}
+
+.guides-chips-top {
+  padding: 4px 12px 6px;
+}
+
+.guides-chips .game-chip,
+.guides-head-game {
+  flex: 0 1 auto;
+  min-height: 44px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 22px;
+  background: var(--atlas-surface-raised);
+}
+
+.guides-chips .game-chip[aria-expanded='true'],
+.guides-head-game[aria-expanded='true'] {
+  border-color: var(--atlas-accent);
+}
+
+.guides-head-game .game-chip-name {
+  max-width: 10em;
+}
+
+.guides-chips > .guides-sources {
+  flex: 1 1 8em;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.guides-compact > .guides-chips {
+  flex: none;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+}
+
+.guides-compact .guides-chips .game-chip {
+  min-height: 40px;
+}
+
+.guides-head .guides-chips {
+  flex: none;
+}
+
+/* The switcher. Wide: a panel under the chip. A phone: a sheet from the foot. */
+.game-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.game-switcher-wide {
+  position: fixed;
+  z-index: 1300;
+  top: calc(var(--atlas-inset-top) + 72px);
+  left: calc(var(--touch-rail) + 16px);
+  width: min(720px, calc(100vw - 16px));
+  max-height: calc(100vh - var(--atlas-inset-top) - var(--atlas-inset-bottom) - 96px);
+  padding: 14px 16px 16px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 14px;
+  background: var(--atlas-surface);
+  box-shadow: var(--atlas-shadow);
+}
+
+.game-switcher-middle {
+  top: calc(var(--atlas-inset-top) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.game-switcher.touch-sheet {
+  z-index: 1300;
+  max-height: 86%;
+  padding: 0 16px calc(12px + var(--atlas-inset-bottom));
+}
+
+.game-switcher-scrim {
+  z-index: 1299;
+}
+
+.game-switcher-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.game-switcher-game {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+  padding: 6px 10px 6px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--atlas-text);
+  font: inherit;
+  text-align: left;
+}
+
+.game-switcher-game .ui-icon {
+  flex: none;
+  color: var(--atlas-muted);
+}
+
+.game-switcher-cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  font-size: 18px;
+}
+
+.game-switcher-game-words,
+.game-switcher-other-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.game-switcher-game-name {
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-switcher-facts {
+  overflow: hidden;
+  color: var(--atlas-muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-switcher-field {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 10px;
+  background: var(--atlas-bg);
+  color: var(--atlas-muted);
+}
+
+.game-switcher-field:focus-within {
+  border-color: var(--atlas-accent);
+}
+
+.game-switcher-field:focus-within {
+  outline: 2px solid var(--atlas-focus);
+  outline-offset: 1px;
+}
+
+.game-switcher-field input,
+.game-switcher-field input:focus-visible {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: none;
+  color: var(--atlas-text);
+  font: inherit;
+  font-size: 15px;
+}
+
+.game-switcher-field input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.game-switcher-kbd {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 5px;
+  color: var(--atlas-muted);
+  font: inherit;
+  font-size: 12px;
+}
+
+.game-switcher-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.game-switcher-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px 18px;
+}
+
+.game-switcher .touch-group-title {
+  padding: 4px 10px 6px;
+  font-size: 12px;
+}
+
+.game-switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--atlas-text);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+}
+
+.touch[data-input='touch'] .game-switcher-row {
+  min-height: 48px;
+}
+
+.game-switcher-row .ui-icon {
+  flex: none;
+  color: var(--atlas-muted);
+}
+
+.game-switcher-row[aria-current='true'] {
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-accent);
+  font-weight: 700;
+}
+
+.game-switcher-row[aria-current='true'] .ui-icon,
+.game-switcher-row[aria-current='true'] .touch-figure {
+  color: var(--atlas-accent);
+}
+
+.game-switcher-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+}
+
+.game-switcher-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-switcher-row-cover {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.game-switcher-tag {
+  flex: none;
+  padding: 0 8px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 999px;
+  color: var(--atlas-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.game-switcher-others-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.game-switcher-all {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+}
+
+.game-switcher-others {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.game-switcher-other {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--atlas-border);
+  border-radius: 10px;
+  background: var(--atlas-surface-raised);
+  color: var(--atlas-text);
+  font: inherit;
+  text-align: left;
+}
+
+.game-switcher-other-cover {
+  width: 100%;
+  height: 74px;
+  font-size: 26px;
+}
+
+.game-switcher-other-words {
+  padding: 7px 9px 9px;
+}
+
+.game-switcher-other-name {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A phone: two games on a line, the cover beside the name. */
+.game-switcher.touch-sheet .game-switcher-others {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.game-switcher.touch-sheet .game-switcher-other {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+}
+
+.game-switcher.touch-sheet .game-switcher-other-cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  font-size: 18px;
+}
+
+.game-switcher.touch-sheet .game-switcher-other-words {
+  padding: 0;
+}
+
+.game-switcher.touch-sheet .game-switcher-columns {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (hover: hover) {
+  .game-switcher-row:hover,
+  .game-switcher-game:hover {
+    background: var(--atlas-surface-hover);
+  }
+
+  .game-switcher-other:hover {
+    border-color: var(--atlas-border-strong);
+  }
+}
+
+.game-switcher-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--atlas-muted);
+  font-size: 13px;
+}
+
+.game-switcher-info {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--atlas-muted);
+  border-radius: 50%;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.game-switcher-none {
+  margin: 0;
+  padding: 12px 10px;
+  color: var(--atlas-muted);
+}
+
+.guides-chips-top {
+  border-bottom: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+}
+
+.guides-chips-side + .guides-side-top {
+  padding-top: 8px;
+}

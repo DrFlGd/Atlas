@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, EXAMPLE_WIKI, SITE, mock, realErrors, setUp } from './fakeShell';
-import { collectErrors, putSetting, storedSetting } from './helpers';
+import { collectErrors, openAdd, putSetting } from './helpers';
 
 /**
  * Finding a game's maps, wikis and guides by its name where the person adds
@@ -24,11 +24,10 @@ const sources = (page: Page) => page.getByTestId('find-source');
 const source = (page: Page, way: string, holds: string) =>
   page.locator(`[data-testid="find-source"][data-way="${way}"][data-holds="${holds}"]`);
 
-/** Types in the box where the person adds, opening the Library on it first if it is not shown. */
+/** Types in the box where the person adds, opening the Add screen first if it is not shown. */
 async function type(page: Page, text: string) {
-  const box = page.getByTestId('add-map-url');
-  if (!(await box.isVisible())) await page.getByTestId('add-map-button').click();
-  await box.fill(text);
+  await openAdd(page);
+  await page.getByTestId('add-map-url').fill(text);
 }
 
 /** Types a name where the person adds and presses Find. */
@@ -146,28 +145,24 @@ test('adds a ticked map from what was found, with the pages found by words', asy
   expect(realErrors(errors)).toEqual([]);
 });
 
-test('Advanced folds the rest away and stays as it was left; this time’s settings count until Done', async ({
+test('this time’s settings are behind “All choices for this time”, and count until Done', async ({
   page,
 }) => {
   const errors = collectErrors(page);
   await setUp(page);
   await type(page, `${SITE}/test-valley`);
   const box = page.getByTestId('library-add-box');
-  const advanced = box.getByTestId('add-advanced');
-  // Folded: saving as a job, measuring and the sites' lists of games are not shown.
-  await expect(advanced).toHaveAttribute('data-open', 'false');
-  await expect(box.getByTestId('add-map-save-job')).toHaveCount(0);
-  await expect(box.getByTestId('add-map-browse-games')).toHaveCount(0);
+  // The steps show the default settings in a sentence; every choice is one press away.
+  await expect(box.getByTestId('adding-this-time')).toHaveCount(0);
   await expect(box.getByTestId('adding-defaults-line-text')).toHaveText(
     'Default settings: each site is read as its file says first, the pages that ticked pages link to are read too, a site that states no licence asks you, and you tick what is added.',
   );
-  // "Change them for this time" opens Advanced.
-  await box.getByTestId('adding-defaults-line-change').click();
-  await expect(advanced).toHaveAttribute('data-open', 'true');
-  // Saving as a job is offered where map images are downloaded.
+  // Saving for later is offered where map images are downloaded; a site's list is a way of its own.
   await expect(box.getByTestId('add-map-save-job')).toHaveCount(DOWNLOADS_BUILD ? 1 : 0);
-  await expect(box.getByTestId('add-map-browse-games')).toBeVisible();
-  await expect.poll(() => storedSetting(page, 'addingAdvanced')).toEqual({ add: true });
+  await expect(box.getByTestId('add-map-browse-games')).toHaveCount(0);
+  await expect(page.getByTestId('add-way-list')).toBeVisible();
+  await box.getByTestId('add-more-choices').click();
+  await expect(box.getByTestId('adding-this-time')).toBeVisible();
 
   // Everything listed is added, this time: no step of ticking.
   await box.getByTestId('this-time-take').selectOption('all');
@@ -178,12 +173,12 @@ test('Advanced folds the rest away and stays as it was left; this time’s setti
   await expect(flow(page)).toHaveAttribute('data-phase', 'run', { timeout: 30_000 });
   await expect(flow(page)).toHaveAttribute('data-run', 'finished', { timeout: 60_000 });
   await expect(page.getByTestId('add-map-choose')).toHaveCount(0);
-  // Done forgets this time's settings; the part stays open after a restart.
+  // Done forgets this time's settings.
   await flow(page).getByTestId('library-flow-close').click();
-  await page.reload();
-  await expect(page.getByTestId('marker-count')).toHaveText('5,000');
-  await type(page, `${SITE}/test-hills`);
-  await expect(page.getByTestId('add-advanced')).toHaveAttribute('data-open', 'true');
+  await page.getByTestId('section-add').click();
+  await page.getByTestId('add-map-url').fill(`${SITE}/test-hills`);
+  await expect(page.getByTestId('this-time-reset')).toHaveCount(0);
+  await page.getByTestId('add-more-choices').click();
   await expect(page.getByTestId('this-time-take')).toHaveValue('tick');
   expect(realErrors(errors)).toEqual([]);
 });

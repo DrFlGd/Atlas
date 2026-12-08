@@ -86,7 +86,7 @@ import {
   usePad,
   type InputSource,
 } from './input/padState';
-import { notify, select, setPane, showMap, toggleFound } from './state/actions';
+import { notify, select, showMap, toggleFound } from './state/actions';
 import { floorsOfMap, floorStep, pickFloor, requestSceneView } from './state/scene3d';
 import { useAtlas } from './state/store';
 import {
@@ -478,28 +478,22 @@ export interface PadHost {
   keysGuide: () => void;
 }
 
-/** The classic layout's: a location opens in the details pane; the filters pane opens. */
-const CLASSIC_HOST: PadHost = {
+/** While the layout is not shown (the app is loading): a location is selected, and nothing opens. */
+const NO_HOST: PadHost = {
   open: (locationId) => {
     select(locationId);
   },
-  focusCard: () => {
-    setPane('details', true);
-    afterDraw(() => focusFirstIn('#details-pane'));
-  },
-  filters: () => {
-    setPane('filters', true);
-    afterDraw(() => focusFirstIn('#filters-pane'));
-  },
+  focusCard: () => undefined,
+  filters: () => undefined,
   menu: () => undefined,
   keysGuide: () => undefined,
 };
 
-let host: PadHost = CLASSIC_HOST;
+let host: PadHost = NO_HOST;
 
-/** Lets a layout do some things its own way (see {@link PadHost}); null gives them back. */
+/** The layout says how it opens things (see {@link PadHost}); null while it is not shown. */
 export function setPadHost(next: PadHost | null): void {
-  host = next ?? CLASSIC_HOST;
+  host = next ?? NO_HOST;
 }
 
 /**
@@ -840,7 +834,7 @@ function back(): void {
     if (!window.atlasBack() && !leaveMap(moving)) backToMap();
     return;
   }
-  // The classic layout: a dialog closes, as Esc closes it; else Esc's own keys.
+  // While the layout is not shown: a dialog closes, as Esc closes it; else Esc's own keys.
   const dialog = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1);
   if (dialog) {
     const cancel = new Event('cancel', { cancelable: true });

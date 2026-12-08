@@ -39,6 +39,14 @@ export const MAX_RUN_ADDRESSES = 25;
  * on one site, before the window moves to the next page.
  */
 export const RUN_PAUSE_MS = 3000;
+/**
+ * The pause between two pages of a session read in the window kept for it
+ * (pages an importer names through `fetch.inWindow`), where the site's
+ * rules file sets no pause: after one page has been read and before the
+ * window moves to the next. A pause the rules file sets is used instead.
+ * Every other page with no pause in its rules waits {@link RUN_PAUSE_MS}.
+ */
+export const WINDOW_PAGE_PAUSE_MS = 1000;
 /** Pages in a row that end without their map data before the run stops. */
 export const NO_DATA_IN_A_ROW = 2;
 
@@ -123,7 +131,7 @@ export type FailureCause =
   | 'cancelled'
   /** The data could not be used or saved: the importer refused it, a bundled game, … */
   | 'other'
-  /** The site refused, asked to slow down or to confirm the reader is a person. */
+  /** An answer's rule stopped the session (see `answers.ts`), or the site asked to confirm the reader is a person. */
   | 'refused';
 
 export type RunPageState =
@@ -143,6 +151,8 @@ export type RunPageState =
       loading: boolean;
       measuring?: boolean;
       attention?: boolean;
+      /** Read by itself, it waits to ask the site again; `note` says why (see `answers.ts`). */
+      asking?: boolean;
       /**
        * Why the page gives no data yet, as the shell or the importer's
        * reader said it at the last poll (the page's own text: plain text
@@ -212,7 +222,7 @@ export type StopReason =
   | 'no-data'
   /** The dialog was closed, or another import took over. */
   | 'cancelled'
-  /** A site refused, asked to slow down or to confirm the reader is a person. */
+  /** An answer's rule stopped the session (see `answers.ts`), or the site asked to confirm the reader is a person. */
   | 'refused';
 
 export interface RunState {
@@ -266,7 +276,7 @@ export type PageOutcome =
   | { kind: 'no-data'; message: string }
   /** The person closed the page window; the run stops. */
   | { kind: 'closed'; message: string }
-  /** The site refused or asked to slow down, or to confirm the reader is a person; the run stops at once. */
+  /** An answer's rule stopped the session, or the site asked to confirm the reader is a person; the run stops at once. */
   | { kind: 'refused'; message: string }
   /** The run was cancelled; it stops. */
   | { kind: 'cancelled'; message: string };
@@ -424,7 +434,7 @@ export function stopReasonText(reason: StopReason): string {
     case 'cancelled':
       return 'Adding maps was cancelled.';
     case 'refused':
-      return 'The site refused a page, asked to slow down or asked to confirm you are a person, so this app stopped at once and read no more pages. Nothing is tried again or around it; you can try the rest another day.';
+      return 'This app stopped at once and read no more pages: the page it stopped at says what the site answered, and the activity log keeps every answer. You can read the rest later.';
   }
 }
 
@@ -435,19 +445,21 @@ export interface RunDriver {
     index: number,
     url: string,
     update: (state: RunPageState) => void,
+    /** The worker reading it, from 1, when pages are read at once: each has a window of its own. */
     worker?: number,
   ): Promise<PageOutcome>;
   /** Waits `ms` milliseconds. */
   sleep(ms: number): Promise<void>;
   /** Called with every new state of the run. */
   onChange(run: RunState): void;
-  /** Close idle worker windows before switching to another site's pages. */
+  /** Called once the pages of one site are all read, before another site's start: close their windows. */
   groupEnded?(): Promise<void>;
 }
 
 /**
- * Works through the pages one at a time, in order, with a pause between
- * them. Never two pages at once, and no page twice. Pages found by links
+ * Works through the pages in order, with a pause between them: one at a
+ * time, or as many at once as each site's rules file allows
+ * (`concurrency`, see `runWorkers`). No page twice. Pages found by links
  * may be added while it runs ({@link ImportRun.add}).
  */
 export class ImportRun {
@@ -455,6 +467,8 @@ export class ImportRun {
   private cancelled = false;
   private wake: (() => void) | null = null;
   private workerWakes = new Set<() => void>();
+  /** Workers waiting for a page: woken when pages are added, Stop or a cancel. */
+  private changeWakes = new Set<() => void>();
 
   constructor(
     urls: readonly string[],
@@ -480,7 +494,8 @@ export class ImportRun {
     if (this.state.status !== 'running' || this.state.stopRequested) return;
     this.set({ ...this.state, stopRequested: true });
     this.wake?.();
-    for (const wake of this.workerWakes) wake();
+    for (const wake of [...this.workerWakes]) wake();
+    for (const wake of [...this.changeWakes]) wake();
   }
 
   /**
@@ -497,55 +512,85 @@ export class ImportRun {
         ...pages.map(({ url, foundOn }) => ({ url, state: { kind: 'waiting' } as const, foundOn })),
       ],
     });
+    // A worker with nothing to read takes them.
+    for (const wake of [...this.changeWakes]) wake();
   }
 
   /** Stop as soon as the current page lets go (the app has closed its window). */
   cancel(): void {
     this.cancelled = true;
     this.wake?.();
-    for (const wake of this.workerWakes) wake();
+    for (const wake of [...this.workerWakes]) wake();
+    for (const wake of [...this.changeWakes]) wake();
   }
 
-  /** Concurrent readers drain in-flight work before the session is ended. */
+  /**
+   * Reads the pages with as many at once as the site allows (`count`), each
+   * in a worker of its own (numbered from 1: its window, see `importing.ts`).
+   * Each worker waits the site's pause after its own page before its next
+   * one. A worker with no page to read waits while others still read: their
+   * pages may add pages found by links, which any free worker takes. Pages of
+   * another site (another `key`) start once the pages of the site before are
+   * all read, after {@link RunDriver.groupEnded} and the pause. A refusal, a
+   * closed window, a cancel or Stop stops new pages from starting; pages
+   * being read finish and are kept.
+   */
   private async runWorkers(): Promise<RunState> {
     let next = 0;
+    /** Pages being read now. */
+    let reading = 0;
+    let key: string | null = null;
+    /** The run is over: workers stop pausing. */
+    let finishing = false;
     const ending: { reason: StopReason | null } = { reason: null };
     const stopped = () => ending.reason !== null || this.cancelled || this.state.stopRequested;
-    const wait = async (ms: number) => {
-      if (ms <= 0 || stopped()) return;
+    const wake = (wakes: Set<() => void>) => {
+      for (const one of [...wakes]) one();
+    };
+    /** Waits `ms`; cut short only by Stop, a cancel or the end of the run. */
+    const pause = async (ms: number) => {
+      if (ms <= 0 || stopped() || finishing) return;
       await new Promise<void>((resolve) => {
-        const wake = () => {
-          this.workerWakes.delete(wake);
+        const done = () => {
+          this.workerWakes.delete(done);
           resolve();
         };
-        this.workerWakes.add(wake);
-        void this.driver.sleep(ms).then(wake);
+        this.workerWakes.add(done);
+        void this.driver.sleep(ms).then(done);
       });
     };
+    /** Waits until something changes: a page ends or is added, a worker is free, Stop or a cancel. */
+    const changed = () =>
+      new Promise<void>((resolve) => {
+        const done = () => {
+          this.changeWakes.delete(done);
+          resolve();
+        };
+        this.changeWakes.add(done);
+      });
     const stop = (why: StopReason) => {
       ending.reason ??= why;
-      for (const wake of this.workerWakes) wake();
+      wake(this.workerWakes);
+      wake(this.changeWakes);
     };
-    await wait(this.firstPauseMs);
+    const pauseAfter = (index: number) =>
+      typeof this.pauseMs === 'function' ? this.pauseMs(index) : this.pauseMs;
     const pace = (index: number) =>
       typeof this.concurrency === 'number'
         ? { key: '', count: this.concurrency }
         : this.concurrency(index);
-    const worker = (key: string) => async (_: unknown, workerIndex: number) => {
-      let previous: number | null = null;
-      while (!stopped() && next < this.state.pages.length && pace(next).key === key) {
-        if (previous !== null) {
-          await wait(typeof this.pauseMs === 'function' ? this.pauseMs(previous) : this.pauseMs);
-        }
-        if (stopped() || next >= this.state.pages.length || pace(next).key !== key) break;
-        const index = next++;
+    /** Workers reading a page, or pausing after one. */
+    const busy = new Set<number>();
+    const tasks = new Set<Promise<void>>();
+    const work = async (index: number, worker: number) => {
+      try {
         const outcome = await this.driver.importPage(
           index,
           this.state.pages[index]!.url,
           (state) => {
             this.set(updatePage(this.state, index, state));
           },
-          workerIndex + 1,
+          worker,
         );
         this.set(updatePage(this.state, index, pageState(outcome)));
         if (outcome.kind === 'refused') stop('refused');
@@ -553,31 +598,68 @@ export class ImportRun {
         else if (outcome.kind === 'cancelled') stop('cancelled');
         else if (outcome.kind === 'no-data') {
           const pages = this.state.pages;
-          if (next < pages.length && (isNoData(pages[index - 1]) || isNoData(pages[index + 1])))
+          if (
+            index < pages.length - 1 &&
+            (isNoData(pages[index - 1]) || isNoData(pages[index + 1]))
+          ) {
             stop('no-data');
+          }
         }
-        previous = index;
+      } finally {
+        reading--;
+        wake(this.changeWakes);
       }
+      // The site's pause, after this worker's page and before its next one.
+      await pause(pauseAfter(index));
+      busy.delete(worker);
+      wake(this.changeWakes);
     };
-    while (!stopped() && next < this.state.pages.length) {
-      const { key, count } = pace(next);
-      await Promise.all(
-        Array.from({ length: Math.min(count, this.state.pages.length - next) }, worker(key)),
-      );
-      await this.driver.groupEnded?.();
-      if (next < this.state.pages.length && !stopped()) {
-        await wait(typeof this.pauseMs === 'function' ? this.pauseMs(next - 1) : this.pauseMs);
+    await pause(this.firstPauseMs);
+    while (!stopped()) {
+      if (next >= this.state.pages.length) {
+        // Nothing to start: over once no page is read, else the pages read may add some.
+        if (reading === 0) break;
+        await changed();
+        continue;
       }
+      const wanted = pace(next);
+      if (key !== null && wanted.key !== key) {
+        // Another site: its pages start once this one's are read and paused after.
+        if (busy.size > 0) {
+          await changed();
+          continue;
+        }
+        await this.driver.groupEnded?.();
+        if (stopped()) break;
+      }
+      key = wanted.key;
+      const count = Math.max(1, wanted.count);
+      let worker = 1;
+      while (busy.has(worker)) worker++;
+      if (worker > count) {
+        await changed();
+        continue;
+      }
+      const index = next++;
+      busy.add(worker);
+      reading++;
+      const task = work(index, worker);
+      tasks.add(task);
+      void task.finally(() => tasks.delete(task));
     }
+    // Pages being read finish and are kept; workers stop pausing.
+    finishing = true;
+    wake(this.workerWakes);
+    while (tasks.size > 0) {
+      await Promise.all([...tasks]);
+      wake(this.workerWakes);
+    }
+    const left = this.state.pages.some((page) => page.state.kind === 'waiting');
     this.set(
       endRun(
         this.state,
         ending.reason ??
-          (this.cancelled
-            ? 'cancelled'
-            : this.state.stopRequested && next < this.state.pages.length
-              ? 'stop'
-              : null),
+          (this.cancelled ? 'cancelled' : this.state.stopRequested && left ? 'stop' : null),
       ),
     );
     return this.state;

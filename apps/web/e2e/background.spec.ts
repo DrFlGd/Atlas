@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collectErrors } from './helpers';
+import { collectErrors, showSettingsTopic } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, realErrors, setBackground, setUp } from './fakeShell';
 
@@ -21,6 +21,7 @@ async function openSettings(page: Page) {
 
 async function openBackground(page: Page) {
   await openSettings(page);
+  await showSettingsTopic(page, 'background');
   const section = page.getByTestId('settings-background');
   await expect(section).toBeVisible();
   return section;
@@ -42,6 +43,7 @@ test('is not offered where the shell says it does not work', async ({ page }) =>
   const errors = collectErrors(page);
   await setUp(page, false);
   await openSettings(page);
+  await showSettingsTopic(page, 'folders');
   await expect(page.getByTestId('settings-maps-folder')).toBeVisible();
   await expect(page.getByTestId('settings-background')).toHaveCount(0);
   expect(await calls(page)).toEqual([]);

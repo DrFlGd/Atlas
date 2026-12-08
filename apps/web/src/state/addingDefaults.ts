@@ -52,6 +52,8 @@ export type VideoRate = 'none' | '1000' | '2500' | '5000' | '10000';
  * site's file allows them.
  */
 export type VideoCaptions = 'none' | 'own' | 'auto';
+/** The most jobs in Downloads that run at once, across sites (one job of a site at a time). */
+export type JobsAtOnce = '1' | '2' | '3' | '4' | '5' | '6';
 
 export const VIDEO_QUALITIES: readonly VideoQuality[] = [
   '360',
@@ -94,6 +96,10 @@ export interface AddingDefaults {
   videoCaptions: VideoCaptions;
   /** 13. Their languages, as written (`en, de`); each import can choose others. */
   videoCaptionLanguages: string;
+  /** 14. The most jobs in Downloads that run at once, on different sites. */
+  jobsAtOnce: JobsAtOnce;
+  /** 15. A job makes the game's .atlaspack file in the packs folder once its pages and pictures are in. */
+  autoPack: boolean;
 }
 
 export const DEFAULT_ADDING: Readonly<AddingDefaults> = Object.freeze({
@@ -112,6 +118,8 @@ export const DEFAULT_ADDING: Readonly<AddingDefaults> = Object.freeze({
   videoRate: 'none',
   videoCaptions: 'own',
   videoCaptionLanguages: 'en',
+  jobsAtOnce: '3',
+  autoPack: false,
 });
 
 const isWayDefault = (value: unknown): value is WayDefault =>
@@ -152,7 +160,12 @@ function partOf(key: keyof AddingDefaults, value: unknown): unknown {
       return typeof value === 'string' && captionLanguagesOf(value).length > 0
         ? captionLanguagesOf(value).join(', ')
         : undefined;
+    case 'jobsAtOnce':
+      return typeof value === 'string' && Object.hasOwn(JOBS_AT_ONCE_LABELS, value)
+        ? value
+        : undefined;
     case 'askFirst':
+    case 'autoPack':
     case 'downloadImages':
     case 'measure':
     case 'oneTitle':
@@ -249,6 +262,15 @@ export const VIDEO_QUALITY_LABELS: Record<VideoQuality, string> = {
   best: 'Best there is',
 };
 
+export const JOBS_AT_ONCE_LABELS: Record<JobsAtOnce, string> = {
+  '1': 'One at a time',
+  '2': '2',
+  '3': '3',
+  '4': '4',
+  '5': '5',
+  '6': '6',
+};
+
 export const VIDEO_SIZE_LABELS: Record<VideoSize, string> = {
   none: 'No limit',
   '500': '500 MB',
@@ -335,6 +357,10 @@ export const DEFAULT_SENTENCES: Record<keyof AddingDefaults, string> = {
     'The captions kept with a video guide’s videos. Automatic ones are made by the site, not the video’s maker, and are kept only where the maker made none and the site’s file allows them. You can choose others each time you add videos.',
   videoCaptionLanguages:
     'The languages of the captions kept, as codes such as en or pt-BR, with commas between them. A site’s file may keep fewer.',
+  jobsAtOnce:
+    'The most jobs in Downloads that run at the same time. Only jobs on different sites run together; jobs on one site run one after another, with the pause and the pages at once its site rules file sets. A job waiting for you in its window does not count.',
+  autoPack:
+    'When this is ticked, a new job makes the game’s .atlaspack file in your packs folder once its pages are read and its pictures are downloaded. Each job can change it.',
 };
 
 /**

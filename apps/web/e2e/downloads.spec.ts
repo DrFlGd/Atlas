@@ -3,7 +3,7 @@ import { deflateSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
 import { expect, test } from './layout';
 import { downloadsEnabled } from '../tooling/buildFlags.ts';
-import { collectErrors, openLibraryGame, selectByName } from './helpers';
+import { collectErrors, openLibraryGame, selectByName, showSettingsTopic } from './helpers';
 
 /**
  * The "Download map images" interface, against a stand-in for the desktop
@@ -600,6 +600,16 @@ async function expectNoDownloads(page: Page) {
   );
 }
 
+/**
+ * What the shell was asked to download of a game's photos. The Library, where an app that
+ * downloads opens, asks only how many there are (`photos_plan`), which fetches nothing.
+ */
+async function photoDownloads(page: Page): Promise<string[]> {
+  return (await shellCalls(page)).filter(
+    (call) => call.startsWith('photos_') && call !== 'photos_plan',
+  );
+}
+
 test('downloads map images from the notice, with pause, errors and progress', async ({ page }) => {
   test.skip(!DOWNLOADS_BUILD, 'only a build with ATLAS_ENABLE_DOWNLOADS=1 downloads map images');
   await mkdir(SHOTS, { recursive: true });
@@ -608,6 +618,8 @@ test('downloads map images from the notice, with pause, errors and progress', as
   await page.addInitScript(installFakeShell, true);
   await servePack(page, () => levelsReady);
   await page.goto('./');
+  // An app that downloads opens on the Library.
+  await page.getByTestId('section-map').click();
 
   // Before: no map image, and the notice offers the download.
   const notice = page.getByTestId('tile-notice');
@@ -780,7 +792,7 @@ test('shows map images saved while browsing a map page without a restart', async
 test.describe('location photos', () => {
   test.use({ deviceScaleFactor: 2 });
 
-  test('downloads the location photos a pack lists, from the Maps dialog', async ({ page }) => {
+  test('downloads the location photos a pack lists, from the Library', async ({ page }) => {
     test.skip(!DOWNLOADS_BUILD, 'only a build with ATLAS_ENABLE_DOWNLOADS=1 downloads photos');
     await mkdir(PHOTO_SHOTS, { recursive: true });
     const errors = collectErrors(page);
@@ -802,7 +814,7 @@ test.describe('location photos', () => {
     await selectByName(page, 'Beacon 1');
     const missing = page.getByTestId('photo-missing');
     await expect(missing).toContainText('Photo not downloaded');
-    expect((await shellCalls(page)).filter((call) => call.startsWith('photos_'))).toEqual([]);
+    expect(await photoDownloads(page)).toEqual([]);
 
     // The game's Location photos card offers them; nothing is fetched until asked.
     await openLibraryGame(page, 'remote');
@@ -841,7 +853,7 @@ test.describe('location photos', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
 
     // The location card shows the photo now, without a restart.
-    await page.getByTestId('library-close').click();
+    await page.getByTestId('section-map').click();
     await expect(missing).toHaveCount(0);
     const img = page.getByTestId('photo').locator('img');
     await expect(img).toHaveAttribute('alt', 'Beacon 1 at noon');
@@ -872,7 +884,7 @@ test.describe('location photos', () => {
     const offer = missing.getByRole('button', { name: 'Download the photos of this game' });
     await expect(offer).toBeVisible();
     // Nothing is asked for until it is pressed.
-    expect((await shellCalls(page)).filter((call) => call.startsWith('photos_'))).toEqual([]);
+    expect(await photoDownloads(page)).toEqual([]);
     await page.screenshot({ path: `${PHOTO_SHOTS}/11-photo-not-downloaded-offer.png` });
     photosThere = true;
     await offer.focus();
@@ -943,7 +955,7 @@ test.describe('location photos', () => {
     await expect(again).toHaveCount(0);
 
     // With the copies made, the card shows the copy and the larger view the file.
-    await page.getByTestId('library-close').click();
+    await page.getByTestId('section-map').click();
     await expect(img).toHaveAttribute('src', /pictures\/beacon-1\.page\.jpg$/);
     await img.click();
     await expect(page.getByTestId('photo-viewer-picture')).toHaveAttribute(
@@ -958,7 +970,8 @@ test.describe('location photos', () => {
     });
     await openLibraryGame(page, 'remote');
     await expect(photos.getByTestId('library-photos-again')).toBeVisible();
-    await page.getByTestId('library-settings').click();
+    await page.getByTestId('section-settings').click();
+    await showSettingsTopic(page, 'downloads');
     const choice = page.getByTestId('setting-photos');
     await expect(choice).toHaveAttribute('data-size', 'full');
     await expect(page.getByTestId('setting-photos-full')).toContainText('Full size');
@@ -981,10 +994,11 @@ test('the plain web app offers no download', async ({ page }) => {
   await expect(page.getByTestId('tile-notice')).toContainText('Map image not installed');
   await expect(page.getByTestId('download-map-images')).toHaveCount(0);
   await expect(page.getByTestId('map-images-button')).toHaveCount(0);
-  // Without the shell no status file is asked for: the only 404s are the tile probe and the
-  // routes file, which a pack without routes does not have.
+  // Without the shell no status file is asked for: the only 404s are the tile probe, the
+  // routes file, which a pack without routes does not have, and the one tile the game's
+  // cover in the chip asks for.
   expect(errors.filter((e) => !/Failed to load resource.*404/.test(e))).toEqual([]);
-  expect(errors.length).toBeLessThanOrEqual(2);
+  expect(errors.length).toBeLessThanOrEqual(3);
 });
 
 test('a shell without downloads offers none', async ({ page }) => {
@@ -1137,7 +1151,7 @@ test.describe('the Library', () => {
       'Map images of Remote test pack',
     );
     await expect(panel.getByTestId('downloads-pace')).toContainText(
-      'Pages are always read one at a time.',
+      'Each site’s rules file sets how many of its pages are read at once',
     );
     await page.screenshot({ path: `${LIBRARY_SHOTS}/downloads-now.png` });
 

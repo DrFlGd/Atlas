@@ -8,6 +8,7 @@ export * from './pack/packIndex';
 export * from './pack/ownLocations';
 export * from './pack/ownNotes';
 export * from './pack/tileProbe';
+export * from './pack/coverTiles';
 export * from './pack/tileStatus';
 export * from './icons/glyphs';
 export * from './filters/visibility';

@@ -412,7 +412,7 @@ function Failed() {
         {message}
       </p>
       {said ? <Said said={said} /> : null}
-      <p className="muted small">Change the address in the box on the left and press Add again.</p>
+      <p className="muted small">Change the address in the address box and press Add again.</p>
     </div>
   );
 }

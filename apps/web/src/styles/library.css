@@ -14,14 +14,6 @@
   color: var(--atlas-text);
 }
 
-/* The classic layout: the Library fills the window. */
-.library-window {
-  position: fixed;
-  inset: 0;
-  /* Over the top bar (1200) and the search (1300), under the toasts (1500). */
-  z-index: 1400;
-}
-
 /* The standard layout: beside the rail, over the panel and the map. */
 /* The Library and Settings cover the map: with a background of their own, above its buttons. */
 .touch .library-section {
@@ -64,11 +56,6 @@
   flex: 1;
   margin: 0;
   font-size: 1.25rem;
-}
-
-.library-side-tools {
-  display: flex;
-  gap: 4px;
 }
 
 .library-side-body {
@@ -286,14 +273,17 @@
   min-height: 44px;
 }
 
-.library-more {
+.library-more-anchor {
   position: absolute;
   top: calc(100% - 4px);
   right: 24px;
   z-index: 5;
+  width: min(420px, calc(100% - 48px));
+}
+
+.library-more {
   display: flex;
   flex-direction: column;
-  width: min(420px, calc(100% - 48px));
   /* Its last rows (deleting) stay reachable on a short window: the menu scrolls. */
   max-height: calc(100dvh - 160px);
   overflow-y: auto;
@@ -342,6 +332,59 @@
 .library-more-sentence {
   color: var(--atlas-muted);
   font-size: 0.85rem;
+}
+
+/* The sentence of the row the pointer or the keyboard is on, beside the menu: with a mouse only. */
+.library-more-says {
+  display: none;
+}
+
+.touch[data-input='mouse'] .library-more-anchor {
+  width: min(300px, calc(100% - 48px));
+}
+
+.touch[data-input='mouse'] .library-more-row {
+  align-items: center;
+}
+
+.touch[data-input='mouse'] .library-more-icon {
+  padding-top: 0;
+  line-height: 0;
+}
+
+/* Still in the row for a screen reader, which reads it after the name. */
+.touch[data-input='mouse'] .library-more-sentence {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.touch[data-input='mouse'] .library-more-says {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 280px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: var(--atlas-radius);
+  background: var(--atlas-surface-raised);
+  box-shadow: var(--atlas-shadow);
+  color: var(--atlas-muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
+.touch[data-input='mouse'] .library-more-says strong {
+  color: var(--atlas-text);
+  font-size: 0.95rem;
 }
 
 .library-more-danger .library-more-title,
@@ -959,9 +1002,28 @@
   background: var(--atlas-surface);
 }
 
-.wiki-foot .follow-links {
-  flex-basis: 100%;
+.wiki-foot .also-read {
   margin: 0;
+}
+
+.wiki-foot-rule {
+  width: 1px;
+  height: 22px;
+  background: var(--atlas-border-strong);
+}
+
+.wiki-foot-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.wiki-group-bar {
+  display: inline-flex;
+  flex: none;
+  width: 120px;
 }
 
 .wiki-foot-text {
@@ -2026,6 +2088,11 @@
   overflow-wrap: anywhere;
 }
 
+/* One line of what a job does now, in Downloads. */
+.saved-job-line {
+  display: block;
+}
+
 .saved-job-form {
   display: flex;
   flex-direction: column;
@@ -2279,4 +2346,297 @@
 
 .library-add .adding-setting .select {
   max-width: 100%;
+}
+
+/* "Set up this site": the questions for a site no rules file covers. */
+.site-setup-dialog {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--atlas-bg);
+}
+
+.site-setup {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.site-setup-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 28px;
+  border-bottom: 1px solid var(--atlas-border);
+}
+
+.site-setup-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 9px;
+  color: var(--atlas-accent);
+}
+
+.site-setup-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.site-setup-title h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.site-setup-title p {
+  margin: 2px 0 0;
+  color: var(--atlas-muted);
+}
+
+.site-setup-columns {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 300px minmax(0, 1fr) 380px;
+  min-height: 0;
+}
+
+.site-setup-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border-right: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+  overflow-y: auto;
+}
+
+.site-setup-step-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.site-setup-step-button:disabled {
+  cursor: default;
+}
+
+.site-setup-main {
+  min-width: 0;
+  padding: 24px 32px;
+  overflow-y: auto;
+}
+
+.site-setup-question {
+  margin: 0;
+  font-size: 20px;
+}
+
+.site-setup-main textarea.text-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+  padding: 8px 10px;
+  font-family: var(--atlas-mono);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.site-setup-main .setup-pictures + .checkbox-row {
+  margin-top: 12px;
+}
+
+/* A question about a site's layout: each choice is a drawing with its words. */
+.setup-pictures {
+  padding: 0;
+  border: 0;
+}
+
+.setup-pictures legend {
+  padding: 0 0 8px;
+}
+
+.setup-pics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.follow-links-option.setup-pic {
+  position: relative;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--atlas-border);
+  border-radius: var(--atlas-radius);
+  background: var(--atlas-surface);
+}
+
+.setup-pic:hover {
+  border-color: var(--atlas-border-strong);
+}
+
+.setup-pic[data-checked='true'] {
+  border-color: var(--atlas-accent);
+  background: var(--atlas-accent-soft);
+}
+
+.setup-pic:focus-within {
+  outline: 2px solid var(--atlas-focus);
+  outline-offset: 2px;
+}
+
+/* The radio button is the tile: its own mark shows beside the words. */
+.setup-pic input {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  margin: 0;
+  opacity: 0;
+}
+
+.setup-pic > span {
+  position: relative;
+  padding-left: 26px;
+}
+
+.setup-pic > span::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 1px;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--atlas-border-strong);
+  border-radius: 50%;
+}
+
+.setup-pic[data-checked='true'] > span::before {
+  border-color: var(--atlas-accent);
+  background: radial-gradient(var(--atlas-accent) 0 4px, transparent 5px);
+}
+
+.setup-wire {
+  display: block;
+  width: 100%;
+  max-width: 180px;
+  height: auto;
+  margin: 0 auto;
+}
+
+.setup-wire-page {
+  fill: var(--atlas-bg);
+  stroke: var(--atlas-border);
+}
+
+.setup-wire-box {
+  fill: none;
+  stroke: var(--atlas-border-strong);
+  stroke-width: 1.5;
+}
+
+.setup-wire-line {
+  fill: var(--atlas-border-strong);
+}
+
+.setup-wire-mark {
+  fill: var(--atlas-accent);
+}
+
+.setup-wire-arrow {
+  fill: none;
+  stroke: var(--atlas-accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.site-setup-address {
+  margin: 4px 0 16px;
+  overflow-wrap: anywhere;
+}
+
+.site-setup-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 20px;
+  border-left: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+  overflow-y: auto;
+}
+
+.site-setup-side h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.site-setup-made {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-setup-made svg {
+  color: var(--atlas-complete);
+}
+
+.site-setup-so-far summary {
+  color: var(--atlas-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.site-setup-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 28px;
+  border-top: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+}
+
+@media (width <= 1000px) {
+  .site-setup-columns {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .site-setup-steps .imp-stages,
+  .site-setup-side {
+    display: none;
+  }
+}
+
+.site-setup-file {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  white-space: pre;
 }

@@ -887,9 +887,9 @@ test('carries one’s own lists, locations and types in a pack file only when as
   // They are on the map, found by search, and the list is there.
   await expect(page.getByTestId('marker-count')).toHaveText('5,002');
   await selectByName(page, 'Stone well');
-  await expect(
-    page.getByTestId('checklist-link').filter({ hasText: 'Wells to visit' }),
-  ).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('section-lists').click();
+  await expect(page.getByTestId('lists-home')).toContainText('Wells to visit');
   expect(errors).toEqual([]);
 });
 

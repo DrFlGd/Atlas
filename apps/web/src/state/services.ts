@@ -69,11 +69,8 @@ export function progressStore(): ProgressStore {
 export const SETTINGS = {
   activePack: 'activePack',
   theme: 'theme',
-  /** The layout: the standard one, or the classic one (see `touch/uiMode.ts`). */
-  layout: 'layout',
-  /** What the standard layout is made for: Automatic, fingers or a mouse (see `touch/controls.ts`). */
+  /** What the layout is made for: Automatic, fingers or a mouse (see `touch/controls.ts`). */
   controls: 'controls',
-  panes: 'panes',
   profile: (gameId: string) => `profile:${gameId}`,
   filters: (gameId: string) => `filters:${gameId}`,
   place: (gameId: string) => `place:${gameId}`,
@@ -83,6 +80,10 @@ export const SETTINGS = {
   listViews: (gameId: string) => `listViews:${gameId}`,
   /** The list last opened in the standard layout, for Lists to offer to continue. */
   lastList: (gameId: string) => `lastList:${gameId}`,
+  /** The games shown lately, and where the person was in each (see `recentGames.ts`). */
+  recentGames: 'recentGames',
+  /** The layout a source's pages are read in, by the game id of its pages (see `pageLayoutChoice.ts`). */
+  guidesLayout: (sourceId: string) => `guidesLayout:${sourceId}`,
   /** The source of pages Guides showed last for a game, by its game id (see `guideSources.ts`). */
   guidesSource: (gameId: string) => `guidesSource:${gameId}`,
   /** Whether a video's captions are shown, and in which language, for every video (see `captionChoice.ts`). */
@@ -199,6 +200,12 @@ export const SETTINGS = {
   addingDefaults: 'addingDefaults',
   /** Which "Advanced" parts of adding are open, by part (see `addingDefaults.ts`). */
   addingAdvanced: 'addingAdvanced',
+  /**
+   * What this app does when a site answers with an error code or not at
+   * all, by code: only the rules changed from the shipped ones (see
+   * `answerRules.ts`).
+   */
+  answerRules: 'answerRules',
   /**
    * What a site's list of everything it holds listed when this app last
    * read it, by the importer's id and the finder's (see `findSources.ts`).

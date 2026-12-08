@@ -1108,6 +1108,7 @@
 
 /* The Library, Settings and Guides cover the panel and the map: the notice is at their top. */
 .touch[data-arrangement='wide'][data-section='library'] .touch-toast-region-wide,
+.touch[data-arrangement='wide'][data-section='import'] .touch-toast-region-wide,
 .touch[data-arrangement='wide'][data-section='settings'] .touch-toast-region-wide,
 .touch[data-arrangement='wide']:has(.guides-wide) .touch-toast-region-wide {
   left: var(--touch-rail);
@@ -2064,7 +2065,7 @@
 /* ------------------------------------------------------------------ */
 /* Dialogs that remain (profiles, pack files, the activity log): the width
    of a phone between the bars, with targets for fingers. With a mouse they
-   are as in the classic layout. */
+   keep their own size. */
 
 .touch[data-input='touch'] .dialog {
   width: min(560px, calc(100% - 16px - var(--atlas-inset-left) - var(--atlas-inset-right)));
@@ -2253,7 +2254,7 @@
   color: var(--atlas-accent);
 }
 
-/* A key on a button: the classic layout's keys, quieter on a coloured button. */
+/* A key on a button: quieter on a coloured button. */
 .touch-kbd {
   flex: none;
   min-width: 1.5em;
@@ -2630,7 +2631,7 @@
   min-height: 44px;
 }
 
-/* Hover: what the pointer is on answers it, as in the classic layout. */
+/* Hover: what the pointer is on answers it. */
 @media (hover: hover) {
   .touch[data-input='mouse']
     :is(

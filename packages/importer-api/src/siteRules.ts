@@ -70,6 +70,7 @@ import {
   piecesOf,
   selectorProblem,
 } from './sitePatterns';
+import { answerRulesSchema } from './answers';
 import { READING_WAYS, type ReadingWay } from './fetching';
 import { CONFIRMABLE_LICENCES, MAX_NOTICE_CHARS, rulesLicenceOf, type RulesLicence } from './sites';
 import type { SiteRulesWidening } from './siteTrial';
@@ -252,6 +253,11 @@ export type SitePermission = z.infer<typeof permissionSchema>;
  * open. It adds to the site's live `robots.txt` and never loosens it, and
  * no permission lifts it. A part's list takes the place of its reader's
  * defaults' list; an empty one keeps the app off no address.
+ *
+ * `answers` sets what the app does when the site answers with an error
+ * code or not at all, by code (see `answers.ts`): it wins over Settings
+ * for this site. A part's rule for a code takes the place of its reader's
+ * defaults' rule for that code. 429 and 503 can only pause or stop.
  */
 const readingDefaultsSchema = z.strictObject({
   ways: once(z.enum(READING_WAYS as readonly [ReadingWay, ...ReadingWay[]]), 'way')
@@ -261,6 +267,7 @@ const readingDefaultsSchema = z.strictObject({
   pauseMs: z.number().int().min(0).optional(),
   concurrency: z.number().int().min(1).optional(),
   keepOff: addressBeginnings.optional(),
+  answers: answerRulesSchema.optional(),
 });
 
 /** The `reading` section of a part of a site file. */
@@ -362,6 +369,12 @@ export const MAX_LAYOUT_SELECTORS = 20;
 export const MAX_LAYOUT_LEAVE_OUT = 40;
 
 const layoutSelectors = (max: number) => once(selector, 'selector').min(1).max(max);
+/** A colour of the layout and look sections: `#` and six hexadecimal digits. */
+const sixDigitColour = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/u, 'must be # and six hexadecimal digits, such as #1f2a44');
+/** Entries `layout.colours` holds at most. */
+export const MAX_LAYOUT_COLOURS = 20;
 /** A size of words against the page's text, such as 1.2. */
 const sizeOfText = z.number().min(1).max(4);
 
@@ -376,7 +389,13 @@ const sizeOfText = z.number().min(1).max(4);
  * `pageWidth`, the width the game's pages are shown at by default, `site`
  * among them; and `siteWidth`, the width of the site's own pages in CSS
  * pixels, which wins over the one an importer measures (see `pageWidth.ts`
- * in `@atlas/schema`).
+ * in `@atlas/schema`); `colours`, words a site colours by its style sheet
+ * (an item's rarity, say), each selector with the colour its words are
+ * written in (the guide Markdown's `[like this]{color=#rrggbb}`), where
+ * the page's HTML names no colour of its own; and `tabs`, sets of tabs
+ * whose panels are written one after another, each as a card titled by
+ * its tab (`select` the sets, `titles` the tabs' titles and `panels` their
+ * panels inside each set, matched in order).
  */
 const layoutSchema = z.strictObject({
   read: z.enum(LAYOUT_READS).optional(),
@@ -405,6 +424,12 @@ const layoutSchema = z.strictObject({
   pageWidth: z.enum(PAGE_WIDTHS).optional(),
   siteWidth: z.int().min(MIN_SITE_WIDTH).max(MAX_SITE_WIDTH).optional(),
   faint: layoutSelectors(MAX_LAYOUT_SELECTORS).optional(),
+  colours: z
+    .array(z.strictObject({ select: selector, colour: sixDigitColour }))
+    .min(1)
+    .max(MAX_LAYOUT_COLOURS)
+    .optional(),
+  tabs: z.strictObject({ select: selector, titles: selector, panels: selector }).optional(),
 });
 
 export type SiteLayout = z.infer<typeof layoutSchema>;
@@ -451,9 +476,7 @@ function layoutProblems(layout: SiteLayout | undefined, at: Path): SiteRulesProb
 /** The most font names a list of the look section holds. */
 export const MAX_LOOK_FONT_NAMES = 6;
 
-const lookColour = z
-  .string()
-  .regex(/^#[0-9a-fA-F]{6}$/u, 'must be # and six hexadecimal digits, such as #1f2a44');
+const lookColour = sixDigitColour;
 const lookFonts = z
   .array(
     z
@@ -517,15 +540,25 @@ function lookProblems(look: SiteLook | undefined, at: Path): SiteRulesProblem[] 
 
 /**
  * Where a wiki's menu (its contents) comes from (`menu.from`): the main
- * part of its home page and its side menu after it (`both`), or only one
- * of them.
+ * part of its home page and its side menu after it (`both`), only one of
+ * them, or the bar across the top of the site's pages (`top`).
  */
-export const MENU_FROM = ['both', 'main', 'side'] as const;
+export const MENU_FROM = ['both', 'main', 'side', 'top'] as const;
 export type MenuFrom = (typeof MENU_FROM)[number];
 /** Headings one list of the menu section holds at most. */
 export const MAX_MENU_HEADINGS = 40;
 
 const menuHeadings = once(text(200), 'heading').min(1).max(MAX_MENU_HEADINGS);
+/** Sections `menu.sections` holds at most, and address patterns one section holds at most. */
+export const MAX_MENU_SECTIONS = 20;
+export const MAX_MENU_SECTION_PATTERNS = 20;
+
+/** One section of `menu.sections`: its title, the page that leads it, and the paths of its pages. */
+const menuSectionSchema = z.strictObject({
+  title: text(200),
+  page: pattern.optional(),
+  pages: z.array(pattern).min(1).max(MAX_MENU_SECTION_PATTERNS).optional(),
+});
 
 /**
  * The `menu` section of a wiki or guide part, and of a reader's defaults:
@@ -537,7 +570,13 @@ const menuHeadings = once(text(200), 'heading').min(1).max(MAX_MENU_HEADINGS);
  *
  * - `from`: `side` (the default), or with the headed blocks of the home
  *   page's main part before the side menu (`both`) or alone (`main`),
- *   without the blocks of news.
+ *   without the blocks of news; or `top`, for a site whose menu is a bar
+ *   across the top of its pages: the bar's entries are the sections of
+ *   the menu, each with the pages its drop-down lists (or, where
+ *   `sections` names them, the sections are the bar and the page's own
+ *   bar is not read), and Atlas shows the menu as a bar across the top of
+ *   Guides too, with each page's own headings beside the page (the
+ *   `guide` page layout, see `pageLayout.ts` in `@atlas/schema`).
  * - `headings`: the elements of the home page's main part that are the
  *   titles of its blocks, where the page marks them with no heading of
  *   its own (a box's title): each is a heading of the home page's text,
@@ -545,12 +584,20 @@ const menuHeadings = once(text(200), 'heading').min(1).max(MAX_MENU_HEADINGS);
  * - `leaveOut`: blocks and groups left out, by their heading's words.
  * - `keep`: blocks and groups kept whatever the general rules say (a
  *   block of dated items that is no news), by their heading's words.
+ * - `sections`: the sections of the menu as the file names them, in its
+ *   order, before every other: each with its `title`, the page that leads
+ *   it (`page`, a path pattern) and the paths of the pages in it (`pages`,
+ *   path patterns); a page is in the first section whose patterns match
+ *   its address. For a site whose own menu is a bar of sections whose
+ *   pages its saved pages do not list (drop-downs filled by a script).
+ *   The menu `from` names follows, without the pages they placed.
  */
 const menuSchema = z.strictObject({
   from: z.enum(MENU_FROM).optional(),
   headings: selector.optional(),
   leaveOut: menuHeadings.optional(),
   keep: menuHeadings.optional(),
+  sections: z.array(menuSectionSchema).min(1).max(MAX_MENU_SECTIONS).optional(),
 });
 
 export type SiteMenu = z.infer<typeof menuSchema>;
@@ -567,6 +614,23 @@ function menuProblems(menu: SiteMenu | undefined, at: Path): SiteRulesProblem[] 
         message: `is also in "keep": a heading is either left out or kept`,
       });
     }
+  });
+  const titles = new Set<string>();
+  (menu.sections ?? []).forEach((section, i) => {
+    if (section.page === undefined && section.pages === undefined) {
+      problems.push({
+        field: fieldPath([...at, 'sections', i]),
+        message: 'needs "page", "pages" or both: a section with neither holds no page',
+      });
+    }
+    const words = section.title.trim().toLowerCase();
+    if (titles.has(words)) {
+      problems.push({
+        field: fieldPath([...at, 'sections', i, 'title']),
+        message: 'is the title of an earlier section: each section has a title of its own',
+      });
+    }
+    titles.add(words);
   });
   return problems;
 }
@@ -687,7 +751,7 @@ const articleSchema = z.strictObject({
   categories: selector.optional(),
   facts: selector.optional(),
   missing: selector.optional(),
-  credit: selector.optional(),
+  credit: z.union([selector, z.array(selector).min(1).max(5)]).optional(),
   chapters: selector.optional(),
   joinPre: z.boolean().optional(),
 });
@@ -2897,6 +2961,16 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
       if (part.type === 'map') add([...at, 'mapLinks'], 'is only for a wiki or guide part');
       problems.push(...mapLinkProblems(part.mapLinks, [...at, 'mapLinks'], onlyStartPieces));
     }
+    if ('menu' in part && part.menu?.sections !== undefined) {
+      part.menu.sections.forEach((section, n) => {
+        if (section.page !== undefined) {
+          onlyStartPieces([...at, 'menu', 'sections', n, 'page'], section.page);
+        }
+        (section.pages ?? []).forEach((pattern, m) => {
+          onlyStartPieces([...at, 'menu', 'sections', n, 'pages', m], pattern);
+        });
+      });
+    }
     if (!readByRules(part)) return;
     if (part.game !== undefined && !pieces.includes('game') && !hostGame) {
       add([...at, 'game'], 'is only for a part whose start or host holds {game}');
@@ -2976,14 +3050,6 @@ function formatProblem(value: Record<string, unknown>): SiteRulesProblem | null 
   return null;
 }
 
-/**
- * Checks a value as a site rules file, strictly: its shape (either a site
- * file or a reader's defaults), every field's form, the licence block's
- * form, and what only the whole file shows (addresses on the site's hosts,
- * the fields one form of a part needs). The checked file, or every problem
- * found (at most {@link MAX_SITE_RULES_PROBLEMS}), each naming its field in
- * plain words. Never throws.
- */
 /** Read the legacy seconds field as milliseconds, retaining it so editors can flag it. */
 function checkedPace(rules: SiteRules): SiteRules {
   const readings = isReaderDefaults(rules)
@@ -2999,6 +3065,14 @@ function checkedPace(rules: SiteRules): SiteRules {
   return rules;
 }
 
+/**
+ * Checks a value as a site rules file, strictly: its shape (either a site
+ * file or a reader's defaults), every field's form, the licence block's
+ * form, and what only the whole file shows (addresses on the site's hosts,
+ * the fields one form of a part needs). The checked file, or every problem
+ * found (at most {@link MAX_SITE_RULES_PROBLEMS}), each naming its field in
+ * plain words. Never throws.
+ */
 export function checkSiteRules(value: unknown): SiteRulesCheck {
   const fail = (problems: SiteRulesProblem[]): SiteRulesCheck => ({
     ok: false,
@@ -3292,19 +3366,6 @@ function keptOffOf(part: SitePart, files: readonly SiteRules[]): readonly string
   )?.readerDefaults.reading.keepOff;
 }
 
-/**
- * What a file of the person's widens in its `reading` sections against the
- * files an importer comes with (`shipped`), whatever its readers: every
- * permission it records (with who gave it, when, and the addresses), and
- * each address a shipped file keeps this app off that it no longer does.
- * A reader's defaults are compared with the shipped defaults of the same
- * reader; a part of a site file with the part of the same reader of a
- * shipped site file of the same id or of one of its hosts, else (for a
- * built-in reader) with that reader's shipped defaults. A part that names
- * no list of its own keeps its reader's. The app shows these with what
- * the importer says (`ImporterSites.widens`); an importer may say more,
- * such as for a part read by `rules` on a host one of its readers reads.
- */
 /** The pace a part sets, with the reader's defaults underneath it. */
 function paceOf(part: SitePart, files: readonly SiteRules[]) {
   const defaults = files.find(
@@ -3340,6 +3401,21 @@ function paceWidenings(
   return out;
 }
 
+/**
+ * What a file of the person's widens in its `reading` sections against the
+ * files an importer comes with (`shipped`), whatever its readers: every
+ * permission it records (with who gave it, when, and the addresses), and
+ * each address a shipped file keeps this app off that it no longer does.
+ * A reader's defaults are compared with the shipped defaults of the same
+ * reader; a part of a site file with the part of the same reader of a
+ * shipped site file of the same id or of one of its hosts, else (for a
+ * built-in reader) with that reader's shipped defaults. A part that names
+ * no list of its own keeps its reader's. Each part's pace is compared too:
+ * a shorter pause or more pages at once, where a part that sets no pause
+ * reads at its reader's pace (see `paceOf`). The app shows these with what
+ * the importer says (`ImporterSites.widens`); an importer may say more,
+ * such as for a part read by `rules` on a host one of its readers reads.
+ */
 export function readingWidenings(
   rules: SiteRules,
   shipped: readonly { name: string; rules: SiteRules }[],

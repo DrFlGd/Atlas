@@ -113,12 +113,22 @@ describe('what a site’s rules file says of the addresses the app opens on its 
   });
 });
 
-describe('answers that stop a go', () => {
-  it('stops on a refusal, a request to slow down or a site not serving', () => {
-    for (const status of [429, 503]) expect(refusalOf(status)).not.toBeNull();
-    expect(refusalOf(200, '120')).toMatch(/slow down/);
+describe('answers that ask to slow down', () => {
+  it('names 429 and 503 with their codes, and nothing else', () => {
+    expect(refusalOf(429)).toBe(
+      'The site answered 429 Too Many Requests: it asks this app to slow down.',
+    );
+    expect(refusalOf(503)).toBe(
+      'The site answered 503 Service Unavailable: it is not serving pages just now.',
+    );
     for (const status of [200, 301, 401, 403, 404, 407, 410, 451, 500])
       expect(refusalOf(status)).toBeNull();
+  });
+
+  it('never takes a Retry-After on another answer for a request to slow down', () => {
+    expect(refusalOf(200, '120')).toBeNull();
+    expect(refusalOf(301, '0')).toBeNull();
+    expect(refusalOf(404, 'Wed, 21 Oct 2026 07:28:00 GMT')).toBeNull();
   });
 });
 

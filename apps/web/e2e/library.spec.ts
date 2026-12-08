@@ -1,4 +1,4 @@
-import { collectErrors } from './helpers';
+import { collectErrors, openLibraryGame } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, paste, realErrors, setUp, SITE, url } from './fakeShell';
 
@@ -6,15 +6,14 @@ import { DOWNLOADS_BUILD, mock, paste, realErrors, setUp, SITE, url } from './fa
  * The Library of the desktop app, against the stand-in shell of
  * `fakeShell.ts`: the games with their type and one line on their state,
  * the game open on the right with its cards, More with a sentence for
- * each thing it does, Settings, and adding a map from its box. In the
- * classic layout it fills the window; in the standard layout it is a
- * section (see `standardDesktop.spec.ts`).
+ * each thing it does, and adding a map from its box. It is a section of
+ * the app (see `standardDesktop.spec.ts` for Settings).
  */
 
-test('the folder button opens the Library over the whole window', async ({ page }) => {
+test('the Library lists the games, with the game shown open beside them', async ({ page }) => {
   const errors = collectErrors(page);
   await setUp(page);
-  await page.getByTestId('maps-button').click();
+  await page.getByTestId('section-library').click();
   const library = page.getByTestId('library');
   await expect(library).toBeVisible();
 
@@ -46,21 +45,6 @@ test('the folder button opens the Library over the whole window', async ({ page 
   await expect(more).toBeHidden();
   await expect(library).toBeVisible();
 
-  // Settings, on the right: the maps folder and the folders elsewhere, each said in a sentence.
-  await page.getByTestId('library-settings').click();
-  const settings = page.getByTestId('settings-screen');
-  await expect(settings.getByTestId('maps-folder-path')).toBeVisible();
-  await expect(settings.getByTestId('settings-locations')).toContainText(
-    'Remove from list forgets a folder and deletes no files.',
-  );
-  // The classic layout's own bar has the theme and the layout.
-  await expect(settings.getByTestId('layout-setting')).toHaveCount(0);
-  await demo.click();
-  await expect(pane).toBeVisible();
-
-  // Esc closes the Library.
-  await page.keyboard.press('Escape');
-  await expect(library).toBeHidden();
   expect(realErrors(errors)).toEqual([]);
 });
 
@@ -78,6 +62,9 @@ test('adds a map from the box, opens it, and shows its map', async ({ page }) =>
   // Open Test Valley: the game, with what it holds.
   await page.getByTestId('add-map-done').click();
   await expect(flow).toBeHidden();
+  // Done leads to its import; the Library, the other workspace, has the game.
+  await expect(page.getByTestId('import-view')).toHaveAttribute('data-pack', 'test-valley');
+  await openLibraryGame(page, 'test-valley');
   const pane = page.getByTestId('library-game-pane');
   await expect(pane).toHaveAttribute('data-pack', 'test-valley');
   // The importer, and the site of the page it was added from.
@@ -104,6 +91,7 @@ test('More names the delete row for maps, and deletes only these maps after aski
   const flow = page.getByTestId('library-flow');
   await expect(flow).toHaveAttribute('data-phase', 'done');
   await page.getByTestId('add-map-done').click();
+  await openLibraryGame(page, 'test-valley');
   const pane = page.getByTestId('library-game-pane');
   await expect(pane).toHaveAttribute('data-pack', 'test-valley');
 

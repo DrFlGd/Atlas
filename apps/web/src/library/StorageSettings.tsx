@@ -551,7 +551,8 @@ export function DownloadSpeed() {
       <h2 className="settings-group-title">Download speed</h2>
       <p className="muted small">
         How fast this computer fetches map images, photos and the pictures of pages, shared by every
-        Atlas app on it. Pages are always read one at a time with a pause, whatever this says.
+        Atlas app on it. It does not change how pages are read: each site’s rules file sets how many
+        pages are read at once, and the pause between them.
       </p>
       <DownloadSettingsSection running={false} open />
     </section>

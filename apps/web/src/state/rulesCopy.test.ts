@@ -123,6 +123,34 @@ describe('a copy of a file for another site', () => {
     });
   });
 
+  it('keeps a pause as its file wrote it: a legacy pause in seconds is not written twice', () => {
+    const legacy = (reading: Record<string, unknown>) =>
+      rulesOf({
+        format: 'atlas-site-rules',
+        version: 1,
+        site: { id: 'reed-wiki', name: 'Reed Wiki', hosts: ['wiki.reed.example'] },
+        parts: [{ type: 'wiki', reader: 'lantern-pages', reading }],
+      });
+    const readingOf = (copy: Record<string, unknown>) =>
+      (copy.parts as { reading?: unknown }[])[0]!.reading;
+    expect(readingOf(copyForSite(legacy({ ways: ['fetch'], pause: 5 }), NEW, 'reed'))).toEqual({
+      ways: ['fetch'],
+      pause: 5,
+    });
+    expect(readingOf(copyForSite(legacy({ ways: ['fetch'], pauseMs: 2500 }), NEW, 'reed'))).toEqual(
+      { ways: ['fetch'], pauseMs: 2500 },
+    );
+    const defaults = rulesOf({
+      format: 'atlas-site-rules',
+      version: 1,
+      readerDefaults: { reader: 'lantern-pages', reading: { ways: ['window'], pause: 2 } },
+    });
+    expect(readingOf(copyForSite(defaults, NEW, 'lantern-pages'))).toEqual({
+      ways: ['window'],
+      pause: 2,
+    });
+  });
+
   it('of a refusal names the new host', () => {
     const copy = rulesOf(copyForSite(REFUSAL, { ...NEW, id: 'marsh-guides' }, 'tide.refused'));
     expect(copy).toMatchObject({

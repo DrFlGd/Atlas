@@ -440,16 +440,4 @@ test.describe('a game with no map', () => {
     await expect(page.getByTestId('games-screen')).toContainText('Example Wiki');
     expect(errors.filter((e) => !e.includes('404'))).toEqual([]);
   });
-
-  test.describe('in the classic layout', () => {
-    test.use({ layout: 'classic' });
-
-    test('says so, and shows the guides', async ({ page }) => {
-      await serveWikiOnly(page);
-      await page.goto('./');
-      await expect(page.getByTestId('no-map')).toContainText('This game has no map');
-      await page.getByTestId('no-map').getByRole('button', { name: 'Show the guides' }).click();
-      await expect(page.getByRole('tab', { selected: true })).toContainText(/Guides|Lists/);
-    });
-  });
 });

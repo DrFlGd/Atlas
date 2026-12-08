@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './layout';
 import { SITE, mock, openedPages, paste, realErrors, rows, setMock, setUp, url } from './fakeShell';
-import { collectErrors, openAdvanced } from './helpers';
+import { collectErrors, openAdd, openLibrary, showAddWay } from './helpers';
 
 /**
  * "Add a map" with a game's address, a site's list of games, and "Update
@@ -103,13 +103,13 @@ test('adds the maps and checklist of a game from its game page, and updates it l
 
   // Later the site has a new map. "Update from the site…" reads the game page again.
   await setMock(page, { extra: { 'test-valley': { 'north-lake': 'North Lake' } } });
-  // Open Test Valley: the game, in the Library.
+  // Done shows the import just added, Test Valley, in Imports.
   await page.getByTestId('add-map-done').click();
-  await expect(page.getByTestId('library-game-pane')).toHaveAttribute('data-pack', 'test-valley');
-  // The Library's Settings and the app's name say which app and version this is.
-  await page.getByTestId('library-settings').click();
+  await expect(page.getByTestId('import-view')).toHaveAttribute('data-pack', 'test-valley');
+  // Settings says which app and version this is.
+  await page.getByTestId('section-settings').click();
   await expect(page.getByTestId('app-version')).toHaveText('Atlas 0.0.0');
-  await expect(page.locator('.brand')).toHaveAttribute('title', 'Atlas 0.0.0');
+  await openLibrary(page);
   const row = page.locator('[data-testid="library-game"][data-pack="test-valley"]');
   await expect(page.getByTestId('update-all')).toBeVisible();
   await row.click();
@@ -150,9 +150,9 @@ test('adds the maps and checklist of a game from its game page, and updates it l
 test('lists the games of the site to tick, then their maps', async ({ page }) => {
   const errors = collectErrors(page);
   await setUp(page);
-  await page.getByTestId('add-map-button').click();
-  // A site's whole list is under Advanced.
-  await openAdvanced(page, 'add-advanced');
+  await openAdd(page);
+  // A site's whole list is a way to add of its own.
+  await showAddWay(page, 'list');
   const browse = page.getByTestId('add-map-browse-games');
   await expect(browse).toContainText('Browse a site’s list of games');
   await expect(browse).toContainText('All worlds of the demo map site');
@@ -231,6 +231,7 @@ test('lists the games of the site to tick, then their maps', async ({ page }) =>
   // Opening it again shows the kept list at once, without opening the site,
   // and marks the games that are in the maps folder now.
   await page.getByRole('button', { name: 'Add more', exact: true }).click();
+  await showAddWay(page, 'list');
   await page.getByTestId('add-map-browse-games').click();
   await expect(dialog(page)).toHaveAttribute('data-phase', 'catalogue', { timeout: 30_000 });
   await expect(page.getByTestId('add-map-catalogue-kept')).toContainText(
@@ -265,6 +266,8 @@ test('"Update all" lists the games added from web pages, and reads each game pag
   await expect(dialog(page)).toHaveAttribute('data-run', 'finished', { timeout: 30_000 });
   await page.getByTestId('add-map-done').click();
 
+  // "Check every game for changes" is in the Library, the other workspace.
+  await page.getByTestId('workspace-library').click();
   await page.getByTestId('update-all').click();
   await expect(dialog(page)).toHaveAttribute('data-phase', 'update-games');
   const games = page.getByTestId('add-map-update-game');
