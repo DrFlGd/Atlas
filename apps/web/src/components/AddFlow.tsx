@@ -51,6 +51,7 @@ import { chooseTypePictures, typePictureCount, useTypePictures } from '../state/
 import { formatDuration } from './downloadFormat';
 import { CataloguePick, ChoosePages, Listing, UpdateGames } from './GameChoice';
 import { GamesBar, GamesDone, GamesGoing, GamesPlan, KeptGames } from './GameSession';
+import { gamesLeft, loadKeptSession, useGameSession } from '../state/gameSession';
 import { SameTitleOfferCard } from './GameTitles';
 import { useAddingBusy } from '../state/addingNow';
 import { UiIcon } from './icons';
@@ -143,7 +144,7 @@ export function AddressBox() {
           data-testid="add-map-start"
           disabled={count === 0 || busy}
         >
-          {name ? 'Find' : count > 1 ? `Add ${count} maps` : 'Add'}
+          {name ? 'Find' : count > 1 ? `Add ${count} pages` : 'Add'}
         </button>
       </div>
       <p className="add-address-hint" id={hintId}>
@@ -157,8 +158,8 @@ export function AddressBox() {
             pages for you to choose from.
           </span>
           <span className="imp-pop-line">
-            For several map pages, put one address on each line (up to {MAX_RUN_ADDRESSES}). They
-            are read in the order given, at the pace the site’s rules file sets.
+            For several pages, put one address on each line (up to {MAX_RUN_ADDRESSES}). They are
+            read in the order given, at the pace the site’s rules file sets.
           </span>
           <span className="imp-pop-line">
             Nothing is read from a site until you press Add, Find or one of a site’s buttons.
@@ -219,13 +220,42 @@ export function AddKept() {
   );
 }
 
+/**
+ * "Unfinished sessions", below the steps of adding: the pages kept from
+ * earlier sessions and the games kept to add ({@link AddKept}), in a box
+ * of their own, closed until opened, so that they never stand in for what
+ * the address typed now has. Nothing when there are none.
+ */
+export function UnfinishedSessions() {
+  const games = useQueuedGames();
+  const kept = useGameSession((s) => (s.kept && !s.going ? gamesLeft(s.kept).length : 0));
+  useEffect(() => {
+    void loadKeptSession();
+  }, []);
+  const pages = games.reduce((sum, game) => sum + game.pages.length, 0);
+  if (pages === 0 && kept === 0) return null;
+  const parts = [
+    ...(pages > 0 ? [`${pages.toLocaleString('en')} ${pages === 1 ? 'page' : 'pages'}`] : []),
+    ...(kept > 0 ? [`${kept.toLocaleString('en')} ${kept === 1 ? 'game' : 'games'}`] : []),
+  ];
+  return (
+    <details className="add-unfinished imp-card" data-testid="add-unfinished">
+      <summary data-testid="add-unfinished-open">
+        <strong>Unfinished sessions</strong>{' '}
+        <span className="muted small">{parts.join(' and ')} left from earlier</span>
+      </summary>
+      <AddKept />
+    </details>
+  );
+}
+
 /** The sites this app can add from, for the "i" of the Add screen. */
 export function ImporterNames() {
   const importers = useAtlas((s) => s.config?.importers ?? []);
   if (importers.length === 0) return null;
   return (
     <span className="imp-pop-line" data-testid="add-help-more">
-      This app can add maps and pages from:{' '}
+      This app can add maps, wikis and guides from:{' '}
       {importers
         .map((importer) =>
           importer.description ? `${importer.title} (${importer.description})` : importer.title,
@@ -330,7 +360,8 @@ export function BrowseGames() {
 }
 
 /** Pages chosen in an earlier go that it did not reach: read them, or forget them. */
-function QueuedPages() {
+/** The games with pages kept for later, read again whenever the kept pages change. */
+function useQueuedGames(): QueuedGame[] {
   const version = useImport((s) => s.queueVersion);
   const [games, setGames] = useState<QueuedGame[]>([]);
   useEffect(() => {
@@ -345,6 +376,11 @@ function QueuedPages() {
       live = false;
     };
   }, [version]);
+  return games;
+}
+
+function QueuedPages() {
+  const games = useQueuedGames();
   if (games.length === 0) return null;
   return (
     <div className="add-map-browse" data-testid="add-map-queued">
@@ -505,10 +541,10 @@ function Check({ phase }: { phase: Extract<ImportPhase, { kind: 'check' }> }) {
         ))}
       </ol>
       {phase.importers.length > 0 ? (
-        <p className="muted small">This app can add maps from: {phase.importers.join(', ')}.</p>
+        <p className="muted small">This app’s importers are: {phase.importers.join(', ')}.</p>
       ) : (
         <p className="muted small">
-          This app has no importers, so it cannot add maps from web pages.
+          This app has no importers, so it cannot add maps, wikis or guides from web pages.
         </p>
       )}
       <div className="row-actions wrap">
@@ -615,7 +651,7 @@ export function Progress({
             ? 'Measuring the map picture from the page…'
             : phase.loading
               ? 'Opening the page…'
-              : 'Waiting for the map data…'}
+              : 'Waiting for the page’s data…'}
         </strong>{' '}
         <span className="muted">{formatDuration(elapsed)} so far</span>
       </p>
@@ -979,7 +1015,7 @@ function OpenPage({ state }: { state: Extract<RunPageState, { kind: 'open' }> })
               ? 'Open: the page window is waiting for you'
               : state.loading
                 ? 'Open: the page is loading…'
-                : 'Open: waiting for the map data…'}
+                : 'Open: waiting for the page’s data…'}
         </strong>{' '}
         <span className="muted">{formatDuration(elapsed)} so far</span>
       </span>

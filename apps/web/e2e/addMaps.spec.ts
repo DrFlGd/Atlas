@@ -51,7 +51,7 @@ test('adds several maps one after another, with a state for each and a summary',
     ].join('\n'),
   );
   // Six different addresses; the repeat is counted once.
-  await expect(page.getByTestId('add-map-start')).toHaveText('Add 6 maps');
+  await expect(page.getByTestId('add-map-start')).toHaveText('Add 6 pages');
   await page.screenshot({ path: `${SHOTS}/0-form.png` });
   await page.getByTestId('add-map-start').click();
 
@@ -170,13 +170,13 @@ test('stops after two pages in a row without data', async ({ page }) => {
   // The demo importer waits 30 seconds for each page.
   await page.clock.fastForward(31_000);
   await expect(rows(page).nth(0)).toHaveAttribute('data-state', 'failed');
-  await expect(rows(page).nth(0)).toContainText('did not provide the map data within 30 seconds');
+  await expect(rows(page).nth(0)).toContainText('did not provide its data within 30 seconds');
   await expect(rows(page).nth(1)).toHaveAttribute('data-state', 'open', { timeout: 10_000 });
   await page.clock.fastForward(31_000);
   await expect(dialog).toHaveAttribute('data-run', 'stopped');
   await expectStates(page, ['failed', 'failed', 'not-started']);
   await expect(page.getByTestId('add-map-stopped')).toContainText(
-    'Two pages in a row did not provide their map data, so this app stopped rather than open the rest.',
+    'Two pages in a row did not provide their data, so this app stopped rather than open the rest.',
   );
   await expect(page.getByTestId('add-map-summary')).toHaveText('2 maps not added, 1 not started.');
   expect(await openedPages(page)).toEqual([
@@ -219,7 +219,7 @@ test('Stop ends the run after the open page, and closing the page window ends it
   await expect(dialog).toHaveAttribute('data-run', 'stopped');
   await expectStates(page, ['added', 'not-started', 'not-started']);
   await expect(page.getByTestId('add-map-stopped')).toHaveText(
-    'You stopped adding maps, so the pages after that were not opened.',
+    'You stopped the session, so the pages after that were not opened.',
   );
   await expect(page.getByTestId('add-map-summary')).toHaveText('1 map added, 2 not started.');
   await expectShown(page, 'test-valley');
@@ -232,7 +232,7 @@ test('Stop ends the run after the open page, and closing the page window ends it
   await expect(dialog).toHaveAttribute('data-run', 'stopped', { timeout: 30_000 });
   await expectStates(page, ['added', 'failed', 'not-started']);
   await expect(rows(page).nth(1)).toContainText(
-    'Not added: The page window was closed before the page provided the map data.',
+    'Not added: The page window was closed before the page provided its data.',
   );
   await expect(page.getByTestId('add-map-stopped')).toHaveText(
     'The page window was closed, so this app stopped and opened no more pages.',
@@ -263,7 +263,7 @@ test('one address works as before, and too many are refused', async ({ page }) =
     .fill(Array.from({ length: 26 }, (_, i) => url('test-valley', `map-${i}`)).join('\n'));
   await page.getByTestId('add-map-start').click();
   await expect(page.getByTestId('add-map-error')).toHaveText(
-    'That is 26 addresses. This app adds at most 25 maps at a time, so remove some and add them afterwards.',
+    'That is 26 addresses. This app adds at most 25 pages at a time, so remove some and add them afterwards.',
   );
   expect((await mock(page)).events.filter((e) => e.what === 'open')).toHaveLength(1);
 

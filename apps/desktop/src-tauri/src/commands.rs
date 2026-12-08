@@ -3557,7 +3557,7 @@ fn listing_report_line(report: &ImportReport) -> (bool, String) {
                 .map_or(0, |at| kinds.remove(at).1);
             let others = kinds
                 .iter()
-                .map(|(kind, count)| format!(", {count} of kind {kind}"))
+                .map(|(kind, count)| format!(", {count} of type {kind}"))
                 .collect::<String>();
             (
                 false,
@@ -3629,7 +3629,7 @@ fn run_report_line(report: &ImportReport) -> (bool, String) {
             (
                 false,
                 format!(
-                    "{} {}, one page at a time, from {}{left_out}",
+                    "{} {} from {}{left_out}",
                     if report.update { "Updating" } else { "Adding" },
                     count(pages.len() as u64, "page", "pages"),
                     run_hosts(pages)
@@ -3639,7 +3639,7 @@ fn run_report_line(report: &ImportReport) -> (bool, String) {
         ImportOutcome::RunStopped => (
             true,
             format!(
-                "Stopped {} maps early: {} | {}",
+                "Stopped {} pages early: {} | {}",
                 if report.update { "updating" } else { "adding" },
                 report.message.as_deref().map_or_else(String::new, short),
                 figures()
@@ -3648,7 +3648,7 @@ fn run_report_line(report: &ImportReport) -> (bool, String) {
         _ => (
             false,
             format!(
-                "{} maps ended: {}{left_out}",
+                "{} pages ended: {}{left_out}",
                 if report.update { "Updating" } else { "Adding" },
                 figures()
             ),
@@ -3935,7 +3935,7 @@ mod tests {
             import_report_line(&report),
             (
                 false,
-                "Read the list of a game's pages from https://maps.example.com: 3 map pages (2 already added, 1 new), 1 of kind checklist x, 17 of kind guides".to_owned()
+                "Read the list of a game's pages from https://maps.example.com: 3 map pages (2 already added, 1 new), 1 of type checklist x, 17 of type guides".to_owned()
             )
         );
         let report: ImportReport = serde_json::from_str(
@@ -3960,7 +3960,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             import_report_line(&report).1,
-            "Updating 1 page, one page at a time, from https://maps.example.com"
+            "Updating 1 page from https://maps.example.com"
         );
         let report: ImportReport = serde_json::from_str(
             r#"{"importerId":"demo-maps","outcome":"listing-failed","pages":["https://maps.example.com/a"],"message":"No list."}"#,
@@ -3989,11 +3989,11 @@ mod tests {
             import_report_line(&report),
             (
                 false,
-                "Adding 4 pages, one page at a time, from https://maps.example.com, http://127.0.0.1:4432 | left out, as no importer recognises them: 1".to_owned()
+                "Adding 4 pages from https://maps.example.com, http://127.0.0.1:4432 | left out, as no importer recognises them: 1".to_owned()
             )
         );
         let report: ImportReport = serde_json::from_str(
-            r#"{"importerId":null,"outcome":"run-stopped","message":"Two pages in a row\ndid not provide their map data.",
+            r#"{"importerId":null,"outcome":"run-stopped","message":"Two pages in a row\ndid not provide their data.",
                 "run":{"added":1,"refreshed":0,"notAdded":2,"notStarted":3}}"#,
         )
         .unwrap();
@@ -4001,7 +4001,7 @@ mod tests {
             import_report_line(&report),
             (
                 true,
-                "Stopped adding maps early: Two pages in a row did not provide their map data. | 1 added, 0 refreshed, 2 not added, 3 not started".to_owned()
+                "Stopped adding pages early: Two pages in a row did not provide their data. | 1 added, 0 refreshed, 2 not added, 3 not started".to_owned()
             )
         );
         let report: ImportReport = serde_json::from_str(
@@ -4012,7 +4012,7 @@ mod tests {
             import_report_line(&report),
             (
                 false,
-                "Adding maps ended: 4 added, 1 refreshed, 1 not added, 0 not started".to_owned()
+                "Adding pages ended: 4 added, 1 refreshed, 1 not added, 0 not started".to_owned()
             )
         );
         let many: Vec<String> = (0..12)

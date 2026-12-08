@@ -510,3 +510,54 @@ test('a site’s whole list is read from its own tab, which stays shown, and lis
   await expect(list.getByTestId('bulk-jobs-ticked')).toContainText('1 job ticked');
   expect(realErrors(errors)).toEqual([]);
 });
+
+/** Where the screenshots of the steps of adding go: ATLAS_ADD_SHOTS, or beside the other test results. */
+const ADD_SHOTS = process.env.ATLAS_ADD_SHOTS ?? 'test-results/add-steps';
+
+test('step 2 shows what the address typed has, and step 3 speaks of what is added', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await setUp(page, true, { wiki: EXAMPLE_WIKI });
+  await openAdd(page);
+  const flow = page.getByTestId('library-flow');
+  const what = page.getByTestId('add-step-what');
+  const after = page.getByTestId('add-step-after');
+  await expect(what.getByTestId('add-what-empty')).toBeVisible();
+
+  // A wiki's contents: step 2 says what it is and how its pages are listed, nothing read yet.
+  await page.getByTestId('add-map-url').fill(`${WIKI}/Contents`);
+  const address = what.getByTestId('add-what-address');
+  await expect(address).toHaveAttribute('data-holds', 'wiki');
+  await expect(address).toHaveAttribute('data-reads', 'game');
+  await expect(address).toContainText('A wiki’s contents, which lists its pages');
+  await expect(what.getByTestId('add-what-list-pages')).toHaveText('List what it has');
+  // Step 3 speaks of the wiki's pictures, not of a map's images.
+  await expect(after.getByTestId('this-time-pictures')).toContainText('The wiki’s pictures');
+  await expect(after.getByTestId('this-time-downloadImages')).toHaveCount(0);
+  await expect(after).not.toContainText('map’s images');
+  await expect(after).not.toContainText('map images');
+  await expect(page.getByTestId('add-stages')).toContainText('The wiki’s pictures');
+  expect((await mock(page)).events.filter((e) => e.url?.includes('/Contents'))).toEqual([]);
+  await what.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${ADD_SHOTS}/1-wiki-steps-2-and-3.png` });
+  await what.screenshot({ path: `${ADD_SHOTS}/2-wiki-step-2.png` });
+  await after.screenshot({ path: `${ADD_SHOTS}/3-wiki-step-3.png` });
+
+  // A map page: one page, nothing to tick, and the map's images.
+  await page.getByTestId('add-map-url').fill(url('test-valley', 'east-field'));
+  await expect(address).toHaveAttribute('data-holds', 'map');
+  await expect(address).toHaveAttribute('data-reads', 'page');
+  await expect(what.getByTestId('add-what-next')).toContainText('nothing to tick');
+  await expect(after.getByTestId('this-time-downloadImages')).toHaveCount(1);
+  await expect(after).toContainText('Download the map’s images');
+
+  // Listing the wiki's pages: they take step 2's place.
+  await page.getByTestId('add-map-url').fill(`${WIKI}/Contents`);
+  await what.getByTestId('add-what-list-pages').click();
+  await expect(flow).toHaveAttribute('data-phase', 'choose', { timeout: 30_000 });
+  await expect(what.getByTestId('add-map-choose-page').first()).toBeVisible();
+  expect(realErrors(errors)).toEqual([]);
+});

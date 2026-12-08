@@ -51,7 +51,7 @@ test('adds the maps and checklist of a game from its game page, and updates it l
   await paste(page, `${GAME}\n${url('test-valley', 'east-field')}`);
   await page.getByTestId('add-map-start').click();
   await expect(page.getByTestId('add-map-error')).toContainText(
-    'A game address, or the address of a list of games, has to be added on its own',
+    'A game’s page, a wiki’s or guide’s contents, or a list of games has to be added on its own',
   );
   expect((await mock(page)).events).toEqual([]);
 

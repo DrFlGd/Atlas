@@ -150,6 +150,10 @@ test('stops when the page window is closed, keeps what is left, and continues la
   // Kept: the steps of adding offer to continue, and show what is left first.
   await setMock(page, { close: [] });
   await done.getByTestId('games-close').click();
+  // Under Unfinished sessions, below the steps, closed until opened.
+  const unfinished = page.getByTestId('add-unfinished');
+  await expect(unfinished).toContainText('3 games left from earlier');
+  await unfinished.getByTestId('add-unfinished-open').click();
   const kept = page.getByTestId('games-kept');
   await expect(kept).toContainText('3 games from Demo map site left to add.');
   await kept.getByTestId('games-kept-continue').click();

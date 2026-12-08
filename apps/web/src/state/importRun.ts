@@ -85,7 +85,7 @@ export function parseAddresses(text: string): PastedAddresses {
 
 /** The message when more addresses are pasted than one run takes. */
 export const tooManyMessage = (count: number) =>
-  `That is ${count} addresses. This app adds at most ${MAX_RUN_ADDRESSES} maps at a time, so remove some and add them afterwards.`;
+  `That is ${count} addresses. This app adds at most ${MAX_RUN_ADDRESSES} pages at a time, so remove some and add them afterwards.`;
 
 export interface CheckedAddress<T> {
   url: string;
@@ -428,11 +428,11 @@ export function stopReasonText(reason: StopReason): string {
     case 'closed':
       return 'The page window was closed, so this app stopped and opened no more pages.';
     case 'stop':
-      return 'You stopped adding maps, so the pages after that were not opened.';
+      return 'You stopped the session, so the pages after that were not opened.';
     case 'no-data':
-      return 'Two pages in a row did not provide their map data, so this app stopped rather than open the rest. The site may be asking you to sign in or to confirm you are a person, or it may not be letting maps load just now. You can try the rest later.';
+      return 'Two pages in a row did not provide their data, so this app stopped rather than open the rest. The site may be asking you to sign in or to confirm you are a person, or it may not be letting pages load just now. You can try the rest later.';
     case 'cancelled':
-      return 'Adding maps was cancelled.';
+      return 'The session was cancelled.';
     case 'refused':
       return 'This app stopped at once and read no more pages: the page it stopped at says what the site answered, and the activity log keeps every answer. You can read the rest later.';
   }

@@ -356,19 +356,118 @@ function filesFor(importer: AtlasImporter, state: SitesState): AppliedSiteRules[
   ];
 }
 
+/** The files each importer with site rules files was last handed, by its id. */
+const inForce = new Map<string, readonly AppliedSiteRules[]>();
+
 /**
  * Hands an importer the files switched on, once it is loaded (see the
  * module's description). Nothing happens for an importer without site
  * rules files, or in an app without the Sites folder: the importer then
- * reads by the files it comes with. Never throws.
+ * reads by the files it comes with. Either way the files it reads by are
+ * noted, for the pace of a site whose importer has no files of its own
+ * ({@link rulesPaceFor}). Never throws.
  */
 export async function applySitesTo(importer: AtlasImporter): Promise<void> {
-  if (!__ATLAS_DOWNLOADS__ || !importer.sites || !sitesOffered(useAtlas.getState())) return;
+  if (!__ATLAS_DOWNLOADS__ || !importer.sites) return;
+  if (!sitesOffered(useAtlas.getState())) {
+    // It reads by the files it comes with: they set the pace of the sites they name.
+    inForce.set(
+      importer.id,
+      builtInFiles(importer).map((file) => ({ name: file.name, own: false, rules: file.rules })),
+    );
+    return;
+  }
   try {
-    applySiteRules(importer, filesFor(importer, await sitesState()));
+    const files = filesFor(importer, await sitesState());
+    inForce.set(importer.id, files);
+    applySiteRules(importer, files);
   } catch (error) {
     console.error(error);
   }
+}
+
+/**
+ * The site files in force that name the host of `url` (or a host it is
+ * under), a file of the person's first, then a file an importer comes
+ * with: those the importers were last handed ({@link applySitesTo}).
+ */
+function siteFilesFor(url: string): { file: string; rules: SiteFile }[] {
+  let host: string;
+  try {
+    host = new URL(url.trim()).hostname.toLowerCase().replace(/^www\./u, '');
+  } catch {
+    return [];
+  }
+  const names = (named: string) => {
+    const plain = named.toLowerCase().replace(/^www\./u, '');
+    return plain === host || host.endsWith(`.${plain}`);
+  };
+  const files = [...inForce.values()].flat();
+  return [...files.filter((file) => file.own), ...files.filter((file) => !file.own)].flatMap(
+    (file) =>
+      isSiteFile(file.rules) && file.rules.site.hosts.some(names)
+        ? [{ file: file.name, rules: file.rules }]
+        : [],
+  );
+}
+
+/**
+ * What the site of `url` holds as the site rules file in force that names
+ * it says, by the types of its parts read from pages: a map, a wiki or a
+ * guide, each once, in the file's order. Empty when no file names it.
+ */
+export function rulesTypesFor(url: string): ('map' | 'wiki' | 'guide')[] {
+  const first = siteFilesFor(url)[0];
+  if (!first) return [];
+  const types: ('map' | 'wiki' | 'guide')[] = [];
+  for (const part of first.rules.parts) {
+    if (part.type !== 'video' && !types.includes(part.type)) types.push(part.type);
+  }
+  return types;
+}
+
+/** The pace a site rules file in force sets for a site (see {@link rulesPaceFor}). */
+export interface RulesPace {
+  /** The file's name. */
+  file: string;
+  /** The pause after a page, in milliseconds, when the file sets one. */
+  pauseMs?: number;
+  /** How many pages may be read at once, when the file sets it. */
+  concurrency?: number;
+}
+
+/**
+ * The pause and the pages at once that a site rules file in force sets for
+ * the site of `url`: a file of the person's first, then a file an importer
+ * comes with, that names the site's host (or a host it is under). Of its
+ * parts, a map part's reading counts first, then the first part's that
+ * sets either. For an importer that has no site rules files of its own (a
+ * map site's), whose pages are otherwise read at the app's own pace: a
+ * file for its site sets that pace as it does for any site. Null when no
+ * file in force names the site or sets neither; nothing is invented.
+ */
+export function rulesPaceFor(url: string): RulesPace | null {
+  for (const { file, rules } of siteFilesFor(url)) {
+    const paced = rules.parts.filter(
+      (part) =>
+        !isVideoPart(part) &&
+        part.reading !== undefined &&
+        (part.reading.pauseMs !== undefined ||
+          part.reading.pause !== undefined ||
+          part.reading.concurrency !== undefined),
+    );
+    const part = paced.find((one) => one.type === 'map') ?? paced[0];
+    const reading = part && !isVideoPart(part) ? part.reading : undefined;
+    if (!reading) continue;
+    const pauseMs =
+      reading.pauseMs ?? (reading.pause === undefined ? undefined : reading.pause * 1000);
+    return {
+      file,
+      ...(pauseMs !== undefined ? { pauseMs } : {}),
+      ...(reading.concurrency !== undefined ? { concurrency: reading.concurrency } : {}),
+    };
+  }
+  return null;
 }
 
 /**
@@ -627,6 +726,7 @@ function entriesOf(state: SitesState, importers: readonly AtlasImporter[]): Site
   for (const importer of importers) {
     if (!importer.sites) continue;
     const files = filesFor(importer, state);
+    inForce.set(importer.id, files);
     applySiteRules(importer, files).forEach((problems, index) => {
       const file = files[index]!;
       const key = file.own ? ownKey(file.name) : builtInKey(importer.id, file.name);
