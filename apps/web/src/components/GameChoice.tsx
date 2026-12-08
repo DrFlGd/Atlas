@@ -456,7 +456,7 @@ export function ChoosePages({ choice }: { choice: Choice }) {
       <p>
         <strong>
           {choice.mode === 'update'
-            ? 'Choose the maps to refresh or add.'
+            ? `Choose the ${noun[1]} to refresh or add.`
             : choice.games.length === 1
               ? `Choose what to add from ${choice.games[0]!.title}.`
               : 'Choose what to add.'}

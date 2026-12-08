@@ -284,6 +284,17 @@ test('More on an import opens its menu there: the Import workspace stays, and Es
   await more.click();
   await page.getByTestId('import-tab-activity').click();
   await expect(menu).toHaveCount(0);
+
+  // Checking a wiki for changes speaks of its pages, not of maps, here and on Add.
+  await more.click();
+  const check = menu.getByTestId('update-pack');
+  await expect(check).toContainText('lists its pages to refresh or add');
+  await check.click();
+  await expect(page.getByTestId('import-workspace')).toHaveAttribute('data-pane', 'add');
+  await expect(page.getByTestId('add-map-choose')).toContainText(
+    'Choose the pages to refresh or add.',
+    { timeout: 30_000 },
+  );
   expect(realErrors(errors)).toEqual([]);
 });
 
