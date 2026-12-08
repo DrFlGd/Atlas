@@ -1078,6 +1078,36 @@ describe("listing a game's pages and a site's games", () => {
     expect(canAddPage(demo, `${game}/guides/x`)).toBe(false);
   });
 
+  it('spells a page with punctuation or letters of any script one way, however its address escapes them', () => {
+    const wiki = 'https://wiki.example.org/wiki/';
+    // Made-up titles: the escaped and the plain spelling of each are one page.
+    const same: [string, string][] = [
+      ['Bang%21', 'Bang!'],
+      ['Who%3F_Me', 'Who%3f_Me'],
+      ['Miller%27s_Cart', "Miller's_Cart"],
+      ['Lamp_%28lit%29', 'Lamp_(lit)'],
+      ['Salt_%26_Pepper', 'Salt_&_Pepper'],
+      ['Half_Mole_%ce%b4', 'Half_Mole_δ'],
+      ['Caf%C3%A9', 'Café'],
+      ['Star%2A', 'Star*'],
+    ];
+    for (const [escaped, plain] of same) {
+      expect(pageKey(wiki + escaped)).toBe(pageKey(wiki + plain));
+    }
+    expect(pageKey(`${wiki}Miller%27s_Cart`)).toBe(`${wiki}Miller's_Cart`);
+    expect(pageKey(`${wiki}Half_Mole_%ce%b4`)).toBe(`${wiki}Half_Mole_%CE%B4`);
+    // Pages apart stay apart: a mark is part of the name, and an escaped
+    // slash, question mark or percent sign is not the character itself.
+    expect(pageKey(`${wiki}Bang!`)).not.toBe(pageKey(`${wiki}Bang`));
+    expect(pageKey(`${wiki}A%2FB`)).not.toBe(pageKey(`${wiki}A/B`));
+    expect(pageKey(`${wiki}Who%3F`)).not.toBe(pageKey(`${wiki}Who`));
+    expect(pageKey(`${wiki}100%25`)).toBe(`${wiki}100%25`);
+    // Spelt one way already: the same again.
+    for (const [, plain] of same) {
+      expect(pageKey(pageKey(wiki + plain))).toBe(pageKey(wiki + plain));
+    }
+  });
+
   it("lists a demo world's pages and the demo worlds from their links", async () => {
     const links = (list: [string, string][]) => ({
       heading: 'Test Valley',

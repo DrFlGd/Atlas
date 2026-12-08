@@ -1,6 +1,6 @@
 [package]
 name = "atlas-desktop"
-version = "0.39.0"
+version = "0.40.0"
 description = "Atlas desktop shell"
 edition = "2021"
 license = "MIT"
@@ -58,8 +58,10 @@ sha2 = { version = "0.10.9", optional = true }
 # Pictures of guide pages that are SVG drawings (the `downloads` feature
 # only): drawn once to a PNG, JPEG or WebP picture when they are downloaded,
 # so every app shows them as it shows any picture (MIT/Apache-2.0). Text is
-# drawn with the computer's fonts; pictures inside a drawing are not read.
-resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts"], optional = true }
+# drawn with the computer's fonts; a picture held inside a drawing (a data
+# address) is drawn too (`raster-images`), while a file or address outside
+# it is never read. Nothing in a drawing is run.
+resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts", "raster-images"], optional = true }
 
 # Android: pack files and progress files picked or saved with the
 # system's dialogs are `content://` addresses, opened through this plugin

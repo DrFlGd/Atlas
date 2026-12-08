@@ -75,6 +75,8 @@ import { PageLookMenu } from './PageLookMenu';
 import { PageWidthMenu } from './PageWidthMenu';
 import { applyLook, type PageLook } from '../guideLook';
 import { refreshLookHere, useShownLook, type ShownLook } from '../state/lookShown';
+import { refreshOriginals, useOriginalFile } from '../state/originals';
+import { OriginalPage } from './OriginalPage';
 import { showPageOnMap } from './listViews';
 import {
   arrivedAtSection,
@@ -542,9 +544,12 @@ function Reader({
   const shownLook = ownSource ? look : null;
   const packId = game.entry.id;
   const hasLook = game.pack.data.look !== undefined;
+  const packUrl = game.pack.resolveUrl('./');
   useEffect(() => {
-    if (hasLook) void refreshLookHere(packId);
-  }, [packId, hasLook]);
+    if (!hasLook) return;
+    void refreshLookHere(packId);
+    void refreshOriginals(packId, packUrl);
+  }, [packId, hasLook, packUrl]);
   useLookArea(body, shownLook);
 
   // Each place opens where it was scrolled to when it was left; a page
@@ -2015,11 +2020,34 @@ function Page({
     look && guide
       ? { ...look, names: asWritten ? (look.look.pages?.[guide.id] ?? null) : null }
       : null;
+  // The original page, where the person shows it and the pack keeps one: only of the page as the
+  // wiki wrote it, of this game, read from its site.
+  const originalFile = useOriginalFile(game, guide?.source && look ? guide.id : undefined);
+  const original =
+    originalFile && !showWiki && !change.changed && !change.own && home === undefined
+      ? originalFile
+      : null;
   useLayoutEffect(() => {
     if (titleRef.current) applyLook(titleRef.current, pageLook, titleRef.current);
   });
   if (!guide) return <p className="touch-empty">This page is not in this game any more.</p>;
   const shown = showWiki && pack ? pack : guide;
+  const body = (
+    <MarkdownBody
+      source={shown.body}
+      className="guide-body guides-page-body"
+      page
+      pageId={guide.source ? guide.id : undefined}
+      look={pageLook}
+      onAddRow={
+        build.offered
+          ? (row, button) => {
+              build.add(row, button);
+            }
+          : undefined
+      }
+    />
+  );
   // A page of a guide, read in order: the pages before and after it.
   const sequence = sequenceOf(game, view, guide.id);
   // A page of a video guide: its video, with its chapters.
@@ -2093,22 +2121,19 @@ function Page({
       ) : null}
       {guide.source && hasMap(game) && !calm ? <PutEntries /> : null}
       {video ? <VideoPlayer key={video.video.id} shown={video} /> : null}
-      {aside ? null : <OnThisPage guideId={guide.id} body={shown.body} wide={wide} />}
+      {aside || original ? null : <OnThisPage guideId={guide.id} body={shown.body} wide={wide} />}
       <FoldedDescription folds={video !== null && shown.body.length > DESCRIPTION_FOLD_CHARS}>
-        <MarkdownBody
-          source={shown.body}
-          className="guide-body guides-page-body"
-          page
-          pageId={guide.source ? guide.id : undefined}
-          look={pageLook}
-          onAddRow={
-            build.offered
-              ? (row, button) => {
-                  build.add(row, button);
-                }
-              : undefined
-          }
-        />
+        {original ? (
+          <OriginalPage
+            key={original}
+            game={game}
+            file={original}
+            title={shown.title}
+            fallback={body}
+          />
+        ) : (
+          body
+        )}
       </FoldedDescription>
       {build.dialog}
       {change.changed && !showWiki ? (

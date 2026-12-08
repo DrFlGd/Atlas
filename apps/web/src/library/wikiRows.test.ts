@@ -78,6 +78,31 @@ describe('the rows of the wiki screen', () => {
     expect(allRows(groups).find((row) => row.title === 'Notes')!.changedByYou).toBe(true);
   });
 
+  it('counts a page whose title has punctuation or other letters as read, however its address is spelt', () => {
+    // Made-up titles, listed with escapes as a wiki's links write them and
+    // read at their plain spelling (or the other way round).
+    const titles: [string, string, string][] = [
+      ['Bang!', 'Bang%21', 'Bang!'],
+      ['Who? Me', 'Who%3F_Me', 'Who%3f_Me'],
+      ["Miller's Cart", 'Miller%27s_Cart', "Miller's_Cart"],
+      ['Lamp (lit)', 'Lamp_(lit)', 'Lamp_%28lit%29'],
+      ['Salt & Pepper', 'Salt_%26_Pepper', 'Salt_&_Pepper'],
+      ['Half Mole δ', 'Half_Mole_%ce%b4', 'Half_Mole_δ'],
+    ];
+    const groups = wikiGroups({
+      contents: {
+        ...contents,
+        pages: titles.map(([title, listed]) => ({ url: `${WIKI}/${listed}`, title, group: 'Odd' })),
+      },
+      read: titles.map(([, , read]) => ({ url: `${WIKI}/${read}` })),
+      guides: [],
+      notes: NO_WIKI_NOTES,
+    });
+    expect(allRows(groups).map((row) => [row.title, row.group, row.state])).toEqual(
+      titles.map(([title]) => [title, 'Odd', 'read']),
+    );
+  });
+
   it('lists the pages read when the contents were never read', () => {
     const groups = wikiGroups({
       contents: null,

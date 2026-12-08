@@ -2,6 +2,8 @@ import { pageKey } from '@atlas/importer-api';
 import { useEffect, useMemo, useState } from 'react';
 import { downloadPercent, formatBytes, roughDuration } from '../components/downloadFormat';
 import { ChangeJob, RenameJob } from '../components/ImportJobs';
+import { PictureFailures } from '../components/PictureFailures';
+import { picturesLine } from '../components/pictureFailureText';
 import { UiIcon } from '../components/icons';
 import { localDate } from '../components/packFileText';
 import { BrowseStrip } from '../components/SiteReading';
@@ -37,6 +39,7 @@ import {
 } from '../state/importJobs';
 import { stopRun, useImport } from '../state/importing';
 import { foundText, stopReasonText, waitingForPerson, type RunState } from '../state/importRun';
+import { runWhyItWaits } from '../state/pageWindow';
 import { useImportStatus } from '../state/importStatus';
 import { isActive, isOver, type OpenPage, type QueueEntry } from '../state/jobQueue';
 import { JOB_STATUS_WORDS, diagnosticsLines } from '../state/jobWords';
@@ -436,7 +439,13 @@ export function DownloadsScreen() {
                           {entry.job.state === 'cancelled'
                             ? `Stopped, ${count(entry.job.saved)} kept`
                             : `${count(entry.job.saved)} downloaded${entry.job.bytes ? `, ${formatBytes(entry.job.bytes)}` : ''}`}
+                          {entry.kind === 'photos' && entry.job.failed > 0
+                            ? `, ${count(entry.job.failed)} could not be kept`
+                            : ''}
                         </span>
+                        {entry.kind === 'photos' ? (
+                          <PictureFailures packId={entry.packId} job={entry.job} />
+                        ) : null}
                       </span>
                     </li>
                   ))}
@@ -624,6 +633,23 @@ export function ReaderRows({
   );
 }
 
+/**
+ * What a page that waits in its window may need from the person, and why
+ * it waits when its reader or the window said. A page waits once it has
+ * given nothing for a while: that may be a check that the reader is a
+ * person, or a page that is slow. A notice or a banner on the page is
+ * neither, and needs nothing.
+ */
+function WaitingNote({ why }: { why: string | null }) {
+  return (
+    <>
+      A page in its window has given nothing for a while.{why ? ` ${why}` : ''} If it asks you to
+      confirm you are a person, answer it there: Atlas never answers it. A notice or banner on the
+      page, such as news from the site, needs nothing from you.
+    </>
+  );
+}
+
 /** The session of the steps of adding, reading pages now. */
 function SessionRow({ run, window }: { run: RunState; window: boolean }) {
   const done = runDone(run);
@@ -667,8 +693,7 @@ function SessionRow({ run, window }: { run: RunState; window: boolean }) {
         <div className="imp-note" role="status" data-testid="downloads-session-needs-you">
           <UiIcon name="user" size={18} />
           <span className="imp-note-text">
-            A page waits for you in its window. If it asks you to confirm you are a person, answer
-            it there. Atlas never answers it.
+            <WaitingNote why={runWhyItWaits(run)} />
           </span>
         </div>
       ) : null}
@@ -909,8 +934,7 @@ function JobItem({
         <div className="imp-note" role="status" data-testid="saved-job-needs-you">
           <UiIcon name="user" size={18} />
           <span className="imp-note-text">
-            A page waits for you in its window. If it asks you to confirm you are a person, answer
-            it there. Atlas never answers it.
+            <WaitingNote why={d?.openPages.find((page) => page.waiting)?.why ?? null} />
           </span>
           <button
             type="button"
@@ -1208,8 +1232,11 @@ function DownloadItem({
         </strong>
         {job.state === 'running' ? (
           <>
-            <span className="muted">
-              {count(job.done)} of {count(job.total)}, {downloadPercent(job)}%
+            <span className="muted" data-testid="downloads-job-count">
+              {entry.kind === 'photos'
+                ? picturesLine(job)
+                : `${count(job.done)} of ${count(job.total)}`}
+              , {downloadPercent(job)}%
             </span>
             <ProgressBar
               share={job.done / Math.max(1, job.total)}
@@ -1360,6 +1387,7 @@ function DownloadItem({
           </>
         )}
       </div>
+      {entry.kind === 'photos' ? <PictureFailures packId={entry.packId} job={job} /> : null}
     </li>
   );
 }

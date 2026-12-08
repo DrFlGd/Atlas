@@ -8,6 +8,7 @@ export * from './ownLists';
 export * from './guideLinks';
 export * from './ownLocations';
 export * from './ownPictures';
+export * from './originalPages';
 export * from './ownPages';
 export * from './ownNotes';
 export * from './gameGroups';

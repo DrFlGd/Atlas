@@ -185,6 +185,18 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.40.0
+
+          - **One layout, and a Library with covers.** The Classic layout is retired. The Library shows covers (or cards, or a compact list) with "Carry on" where you left off, and the browser and Android builds say "Library" too.
+          - **A game's home page:** its cover, maps, wikis, guides, lists and progress on one screen, between the Library and the map.
+          - **Switch from where you are.** A chip at the top of the map and the wiki names the game and the map, wiki or guide shown; press it to switch without going back to the Library. **Ctrl K** finds a game, a map or a guide.
+          - **The Guide layout.** A guide whose site has its menu as a bar across the top reads with that bar, "On this page" beside the text, a title block and section pages as tiles. Change it per guide from the page-look button.
+          - **Coloured words** of a guide (item and skill names) in Atlas's own five term colours, readable in both themes.
+          - **Original page.** A wiki's page can be shown as the wiki drew it: its own sheets, background, boxes, tabs and folding sections, with nothing from the site run. Links open Atlas's pages, and locations get their map mark, found tick and note marker inside it. Press **Atlas look / Wiki's look / Original page** to switch. Fixes to the wiki's own look: backgrounds, see-through panels, table frames and card titles.
+          - **Pack file names carry the date**, such as "Game - Site - 2026-12-08.atlaspack".
+
+          This version has passed the automatic checks only.
+
           ## New in 0.39.0
 
           - **A wiki's own look.** A wiki or guide can now be shown in its own look: its fonts, colours, background, small pictures, spacing and the look of its boxes and tables. Press **Atlas look / Wiki's look** next to Page width to switch. Ads and the site's menus and bars are left out. The look is kept only on your computer, for sites whose rules file allows it, and exports leave it out unless you tick **Include the wiki's own look**. A wiki you already have picks up its look after **Build again from saved pages** in the Atlas Importer 0.39.0.

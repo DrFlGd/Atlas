@@ -87,6 +87,14 @@ describe('the pages a go adds', () => {
     expect(add).toEqual([at('New')]);
   });
 
+  it('never adds a page read before under another spelling of its address', () => {
+    const { add } = follow({
+      links: [at('Bang%21'), at("Miller's_Cart"), at('Half_Mole_%ce%b4'), at('New')],
+      read: keys('Bang!', 'Miller%27s_Cart', 'Half_Mole_δ'),
+    });
+    expect(add).toEqual([at('New')]);
+  });
+
   it('adds every page found: a go has no page limit', () => {
     const many = Array.from({ length: 5000 }, (_, i) => at(`Page_${i}`));
     expect(

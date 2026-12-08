@@ -940,6 +940,25 @@ pub async fn photos_start_types(manager: Manager<'_>, pack_id: String) -> Result
     manager.start_type_pictures(&pack_id)
 }
 
+/// "Try these again": the pictures at these addresses (those a photo job
+/// could not keep), asked for once more each, as a photo job of their own.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn photos_retry(
+    manager: Manager<'_>,
+    pack_id: String,
+    addresses: Vec<String>,
+) -> Result<Snapshot, String> {
+    if addresses.is_empty() || addresses.len() > 10_000 {
+        return Err("No pictures to try again.".to_owned());
+    }
+    crate::keep::changed(&pack_id);
+    let manager = Arc::clone(&manager);
+    tokio::task::spawn_blocking(move || manager.start_photos_only(&pack_id, &addresses))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 /// "Download again at full size": the photos kept smaller before, asked
 /// for once more each, with those not here yet.
 #[cfg(feature = "downloads")]
@@ -1791,6 +1810,30 @@ pub async fn import_fetch_look_file<R: Runtime>(
         crate::keep::changed(&pack_id);
     }
     fetched
+}
+
+/// Keeps one text of a game's original pages (see `wikilook.rs`): a page's
+/// original, a style sheet they use, or their list, as the web app made it
+/// harmless, in the game's `look/` folder. Its bytes.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn import_keep_look_text<R: Runtime>(
+    window: WebviewWindow<R>,
+    library: LibraryState<'_>,
+    pack_id: String,
+    file: String,
+    text: String,
+) -> Result<u64, String> {
+    if window.label() != crate::MAIN_WINDOW {
+        return Err("Only the app's own window can keep pages.".to_owned());
+    }
+    library.check_changeable(&pack_id)?;
+    let Some(dir) = library.pack_folder(&pack_id) else {
+        return Err("The game is not in the Library.".to_owned());
+    };
+    let kept = blocking(move || crate::wikilook::keep_text(&dir, &file, &text)).await?;
+    crate::keep::changed(&pack_id);
+    Ok(kept)
 }
 
 // ---------------------------------------------------------------------------

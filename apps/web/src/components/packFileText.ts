@@ -106,18 +106,19 @@ export function lookText(look: { pictures: number; fonts: number; bytes: number 
   ].filter(Boolean);
   const files =
     parts.length > 0 ? `, with ${parts.join(' and ')} (${formatBytes(look.bytes)})` : '';
-  return `Kept for your own use${files}. Guides shows the pages in it, or in Atlas’s look, as you choose there.`;
+  return `Kept for your own use${files}. Guides shows the pages in it, as the original pages where it keeps them, or in Atlas’s look, as you choose there.`;
 }
 
 /**
- * The hint of "Include the wiki's own look": its pictures and fonts
- * (`count`, without the look's own file) and the size of it all.
+ * The hint of "Include the wiki's own look": its files (`count`, without
+ * the look's own file: pictures, fonts, and the original pages with the
+ * wiki's style sheets) and the size of it all.
  */
 export function lookHint(count: number, size: string): string {
   const files =
     count === 0
       ? 'its colours, fonts and spacing'
-      : `its colours, fonts and spacing, with ${numberFormat.format(count)} picture${count === 1 ? '' : 's'} and font${count === 1 ? '' : 's'}`;
+      : `its colours, fonts and spacing, with ${numberFormat.format(count)} file${count === 1 ? '' : 's'} of pictures, fonts and the original pages`;
   return `How the wiki this game was read from looks: ${files}, kept for your own use (${size}). Without it, the file shows the pages in Atlas’s own look. Keep a file with it to yourself: it is not yours to pass on.`;
 }
 

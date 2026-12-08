@@ -3,6 +3,7 @@ import type { LookChoice, PageLayout } from '@atlas/schema';
 import { UiIcon } from '../components/icons';
 import type { GuideSource } from '../state/guideSources';
 import { canChangeOwnPages, chooseLook, lookOf, useOwnPages } from '../state/ownPages';
+import { useOriginals } from '../state/originals';
 import {
   choosePageLayout,
   packPageLayout,
@@ -11,17 +12,22 @@ import {
 } from '../state/pageLayoutChoice';
 import type { LoadedGame } from '../state/store';
 
-/** The two looks a wiki's pages are shown in, as the menu names them. */
+/** The looks a wiki's pages are shown in, as the menu names them. */
 const LOOK_NAMES: readonly { look: LookChoice; name: string; says: string }[] = [
+  {
+    look: 'atlas',
+    name: 'Atlas look',
+    says: 'The app’s own fonts and colours, as every other page.',
+  },
   {
     look: 'wiki',
     name: 'Wiki’s look',
     says: 'The wiki’s own fonts, colours, backgrounds and boxes, as close as the app can show them.',
   },
   {
-    look: 'atlas',
-    name: 'Atlas look',
-    says: 'The app’s own fonts and colours, as every other page.',
+    look: 'original',
+    name: 'Original page',
+    says: 'The page as you saved it, with the wiki’s own style sheets. Nothing of the site runs.',
   },
 ];
 
@@ -40,14 +46,17 @@ const LAYOUT_NAMES: readonly { layout: PageLayout; name: string; says: string }[
 ];
 
 /**
- * "Atlas look" or "Wiki's look", beside "Page width" in the head of
- * Guides, and in the head on a phone: whether the game's pages are shown
- * in the wiki's own look (see `guideLook.ts`) or the app's. Only for a
- * game whose pack keeps a wiki's look. The person's choice is kept with
+ * "Atlas look", "Wiki's look" or "Original page", beside "Page width" in
+ * the head of Guides, and in the head on a phone: whether the game's pages
+ * are shown in the app's look, in the wiki's own look (see `guideLook.ts`)
+ * or as the pages the person saved, with the wiki's own style sheets (see
+ * `OriginalPage.tsx`; offered where the pack keeps them). Only for a game
+ * whose pack keeps a wiki's look. The person's choice is kept with
  * their own pages, as the page width is, so it stays when the game is
  * built again and travels in a pack file with their pages; without one,
- * the look the site's rules file chose is shown (the wiki's, unless it
- * says otherwise).
+ * the look the site's rules file chose is shown (the original page,
+ * unless it says otherwise; the wiki's look where the pack keeps no
+ * original pages).
  *
  * The same button chooses the layout of the pages of the source shown,
  * where it has a menu: "Wiki layout" or "Guide layout" (see
@@ -64,7 +73,15 @@ export function PageLookMenu({
   source?: GuideSource | undefined;
 }) {
   const state = useOwnPages();
-  const { look, site, offered: lookOffered } = lookOf(game, state);
+  const choice = lookOf(game, state);
+  const originals = useOriginals();
+  // The original pages are offered where the pack keeps some; elsewhere they show in the wiki's look.
+  const hasOriginals =
+    originals.packId === game.entry.id && Object.keys(originals.index?.pages ?? {}).length > 0;
+  const names = LOOK_NAMES.filter((item) => item.look !== 'original' || hasOriginals);
+  const look = choice.look === 'original' && !hasOriginals ? 'wiki' : choice.look;
+  const site = choice.site === 'original' && !hasOriginals ? 'wiki' : choice.site;
+  const lookOffered = choice.offered;
   const layouts = usePageLayouts((s) => s.chosen);
   const layout = source ? pageLayoutOf(source, layouts) : null;
   const siteLayout = source ? packPageLayout(source) : null;
@@ -72,7 +89,7 @@ export function PageLookMenu({
   const canLook = canChangeOwnPages(state);
   const offered = lookOffered || layout !== null;
   const can = canLook || layout !== null;
-  const count = (lookOffered ? LOOK_NAMES.length : 0) + (layout !== null ? LAYOUT_NAMES.length : 0);
+  const count = (lookOffered ? names.length : 0) + (layout !== null ? LAYOUT_NAMES.length : 0);
   const [open, setOpen] = useState(false);
   const menu = useId();
   const root = useRef<HTMLSpanElement>(null);
@@ -94,16 +111,14 @@ export function PageLookMenu({
   }, [open]);
   if (!offered) return null;
   const label = [
-    lookOffered
-      ? `Look of the pages: ${LOOK_NAMES.find((item) => item.look === look)!.name}`
-      : null,
+    lookOffered ? `Look of the pages: ${names.find((item) => item.look === look)!.name}` : null,
     layout !== null
       ? `Layout of the pages: ${LAYOUT_NAMES.find((item) => item.layout === layout)!.name}`
       : null,
   ]
     .filter(Boolean)
     .join('. ');
-  const first = lookOffered ? LOOK_NAMES.length : 0;
+  const first = lookOffered ? names.length : 0;
   return (
     <span
       ref={root}
@@ -153,7 +168,7 @@ export function PageLookMenu({
           role="menu"
           aria-label="Look and layout of the pages"
         >
-          {(lookOffered ? LOOK_NAMES : []).map((item, n) => (
+          {(lookOffered ? names : []).map((item, n) => (
             <button
               key={item.look}
               ref={(button) => {
@@ -176,7 +191,7 @@ export function PageLookMenu({
               <span className="guides-width-words">
                 <span className="guides-width-name">
                   {item.name}
-                  {item.look === site && site === 'atlas' ? (
+                  {item.look === site && site !== (hasOriginals ? 'original' : 'wiki') ? (
                     <span className="guides-width-site"> · the wiki’s rules file chose it</span>
                   ) : null}
                 </span>
@@ -186,8 +201,8 @@ export function PageLookMenu({
           ))}
           {lookOffered ? (
             <p className="guides-width-note">
-              Kept with your own pages. The wiki’s look is for your own use: a pack file leaves it
-              out unless you include it.
+              Kept with your own pages. The wiki’s look and its original pages are for your own use:
+              a pack file leaves them out unless you include the wiki’s own look.
             </p>
           ) : null}
           {source && layout !== null

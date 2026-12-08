@@ -45,9 +45,10 @@ import { LOOK_CHOICES, type LookChoice } from './wikiLook';
  *   continue where it was left), or a wiki read as a collection. It wins
  *   over the pack's say. Absent where the person never chose. Apps before
  *   it ignore the field, and drop it when they write the file again.
- * - `look`: whether the game's pages are shown in the wiki's own look
- *   (`wiki`, see `wikiLook.ts`) or in the app's (`atlas`), whatever the
- *   pack's look says. Absent where the person never chose. Apps before it
+ * - `look`: whether the game's pages are shown as the original page
+ *   (`original`, see `originalPages.ts`), in the wiki's own look (`wiki`,
+ *   see `wikiLook.ts`) or in the app's (`atlas`), whatever the pack's look
+ *   says. Absent where the person never chose. Apps before it
  *   ignore the field, and drop it when they write the file again.
  *
  * In the desktop app it is a file beside the game's folder in the maps

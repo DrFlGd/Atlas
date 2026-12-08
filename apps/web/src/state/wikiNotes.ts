@@ -219,6 +219,19 @@ function readOtherNames(value: unknown): Record<string, string> {
 const readLeftOut = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter(isText).slice(0, MAX_LEFT_OUT) : [];
 
+/**
+ * Notes kept by page key, keyed as {@link pageKey} keys them now: a key
+ * kept before the app spelt each path one way (`…/Bang%21` for `…/Bang!`)
+ * names its page as the key made now does, so a page read before stays
+ * read, failed or left out without being read again. Keys already spelt
+ * so are kept as they are; of two that become one, the later wins.
+ */
+export function rekeyed<T>(record: Record<string, T>): Record<string, T> {
+  const kept: Record<string, T> = {};
+  for (const [key, value] of Object.entries(record)) kept[pageKey(key)] = value;
+  return kept;
+}
+
 const loading = new Map<string, Promise<WikiNotes>>();
 
 /** Reads the notes of an importer's wikis, once; later calls get what is kept here. */
@@ -254,11 +267,11 @@ export function loadWikiNotes(importerId: string): Promise<WikiNotes> {
       }
       const links = Object.fromEntries(byPage);
       const notes: WikiNotes = {
-        contents: readContents(contents),
-        failed: readFailed(failed),
-        links,
-        otherNames: readOtherNames(otherNames),
-        leftOut: readLeftOut(leftOut),
+        contents: rekeyed(readContents(contents)),
+        failed: rekeyed(readFailed(failed)),
+        links: rekeyed(links),
+        otherNames: rekeyed(readOtherNames(otherNames)),
+        leftOut: [...new Set(readLeftOut(leftOut).map(pageKey))],
         follow: isFollowLinks(follow) ? follow : null,
         sites: readSites(sites),
       };

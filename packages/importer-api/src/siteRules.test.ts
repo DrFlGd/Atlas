@@ -2290,8 +2290,10 @@ describe('the look section of a wiki or guide part', () => {
   });
 
   it('says in plain words what is wrong with an entry', () => {
-    expect(said(file({ colours: { page: '#ffffff' } }))).toEqual([
-      'Part 1, look.colours: is used only with "keep": true, which keeps the site\'s own look.',
+    // The look is kept unless the file turns it off: its other fields need no `keep`.
+    expect(checkSiteRules(file({ colours: { page: '#ffffff' }, shown: 'original' })).ok).toBe(true);
+    expect(said(file({ keep: false, colours: { page: '#ffffff' } }))).toEqual([
+      'Part 1, look.colours: is not used with "keep": false, which keeps nothing of the site\'s own look.',
     ]);
     expect(said(file({ keep: true, colours: { page: 'white' } })).length).toBe(1);
     expect(said(file({ keep: true, fonts: { text: ['a{b}'] } })).length).toBe(1);

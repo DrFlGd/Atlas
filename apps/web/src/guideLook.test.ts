@@ -70,6 +70,35 @@ describe('the look of the page area', () => {
   });
 });
 
+describe('a see-through page over a page behind it', () => {
+  it('is seen over that page, the panel’s colour drawn over the page’s picture', () => {
+    const tokens = lookTokens(
+      {
+        version: 1,
+        parts: {
+          page: {
+            colour: '#eadfce',
+            background: '#241a1680',
+            backdrop: '#000000',
+            picture: 'p-paper',
+            pictureRepeat: 'repeat',
+          },
+        },
+      },
+      CONTEXT,
+    );
+    // Half of a dark brown over black, not over white.
+    expect(tokens.background).toBe('#120d0b');
+    expect(tokens.dark).toBe(true);
+    const p = tokens.properties;
+    expect(p['background-color']).toBe('#000000');
+    expect(p['background-image']).toBe(
+      'linear-gradient(#241a1680, #241a1680), url("atlas-pack://localhost/demo/look/p-paper.png")',
+    );
+    expect(p['background-repeat']).toBe('repeat, repeat');
+  });
+});
+
 describe('the look of one element', () => {
   it('is CSS properties of checked values only, the box left out for words', () => {
     const style = {
@@ -125,6 +154,33 @@ describe('the look of one element', () => {
     expect(words.color).toBe('#5a320a');
     // A picture that is not here is left out.
     expect(lookProperties({ picture: 'p-leaf', listPicture: 'p-leaf' }, CONTEXT)).toEqual({});
+  });
+
+  it('says "none" for what a block’s whole look does not have, so no other frame shows', () => {
+    const whole = lookProperties(
+      { colour: '#5a320a', padding: [4, 4, 4, 4] },
+      CONTEXT,
+      'all',
+      true,
+    );
+    expect(whole).toMatchObject({
+      'background-color': 'transparent',
+      'background-image': 'none',
+      padding: '4px 4px 4px 4px',
+      'border-top-style': 'none',
+      'border-left-style': 'none',
+      'border-radius': '0px',
+      'box-shadow': 'none',
+    });
+    const framed = lookProperties(
+      { radius: [6, 6, 6, 6], background: '#ffffff' },
+      CONTEXT,
+      'all',
+      true,
+    );
+    expect(framed['border-radius']).toBe('6px 6px 6px 6px');
+    expect(framed['background-color']).toBe('#ffffff');
+    expect(framed.padding).toBe('0px');
   });
 });
 

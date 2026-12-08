@@ -164,6 +164,7 @@ function installFakeShell(downloads: boolean) {
     bytesPerSecond: number;
     secondsLeft: number | null;
     statusRevision: number;
+    failures?: { url: string; reason: string; status: number | null; noAnswer: boolean }[];
   }
   const totals: Record<string, [number, number]> = {
     standard: [12, 4],
@@ -185,6 +186,12 @@ function installFakeShell(downloads: boolean) {
     keptSmaller: 0,
     /** The size the download settings keep location photos at. */
     photoSize: 'full' as 'full' | 'smaller',
+    /** The second photo of the next photo download cannot be kept: the site answers 406. */
+    failPhoto: false,
+    /** The addresses each "Try these again" asked for. */
+    retried: [] as string[][],
+    /** Photos kept by the photo downloads so far. */
+    photosKept: 0,
   };
   (window as unknown as { __mockShell: typeof shell }).__mockShell = shell;
   // Set by a test before this script: the pack is also listed as one added from a web page.
@@ -322,7 +329,7 @@ function installFakeShell(downloads: boolean) {
         return Promise.resolve(null);
       case 'photos_plan': {
         const job = shell.photos;
-        const saved = job ? job.done : 0;
+        const saved = job ? Math.min(2, shell.photosKept) : 0;
         return Promise.resolve({
           packId: 'remote',
           total: 2,
@@ -335,7 +342,10 @@ function installFakeShell(downloads: boolean) {
       }
       case 'photos_start':
       case 'photos_start_again':
+      case 'photos_retry': {
         if (command === 'photos_start_again') shell.keptSmaller = 0;
+        const addresses = (args as { addresses?: string[] }).addresses;
+        if (command === 'photos_retry') shell.retried.push(addresses ?? []);
         shell.photos = {
           packId: 'remote#photos',
           title: 'Location photos of Remote test pack',
@@ -344,7 +354,7 @@ function installFakeShell(downloads: boolean) {
           reason: null,
           maps: [],
           done: 0,
-          total: 2,
+          total: addresses?.length ?? 2,
           saved: 0,
           missing: 0,
           notAsked: 0,
@@ -354,13 +364,27 @@ function installFakeShell(downloads: boolean) {
           bytesPerSecond: 0,
           secondsLeft: null,
           statusRevision: 0,
+          failures: [],
         };
         return Promise.resolve(structuredClone(shell.photos));
+      }
       case 'photos_snapshot': {
         const job = shell.photos;
         if (job?.state === 'running' && !shell.hold) {
           job.done++;
-          job.saved++;
+          if (shell.failPhoto && job.done === 2) {
+            shell.failPhoto = false;
+            job.failed++;
+            job.failures?.push({
+              url: 'https://photos.example.com/beacon-2.svg',
+              reason: 'HTTP 406',
+              status: 406,
+              noAnswer: false,
+            });
+          } else {
+            job.saved++;
+            shell.photosKept++;
+          }
           job.bytes += 84_000;
           job.statusRevision++;
           if (job.done === job.total) job.state = 'done';
@@ -983,6 +1007,68 @@ test.describe('location photos', () => {
     await expect(choice).toHaveAttribute('data-size', 'smaller');
     expect(await shellCalls(page)).toContain('download_settings_set');
     await page.screenshot({ path: `${PHOTO_SHOTS}/10-location-photos-setting.png` });
+    expect(errors.filter((e) => !/Failed to load resource.*404/.test(e))).toEqual([]);
+  });
+  test('lists the photos that could not be kept, with why, and tries those again', async ({
+    page,
+  }) => {
+    test.skip(!DOWNLOADS_BUILD, 'only a build with ATLAS_ENABLE_DOWNLOADS=1 downloads photos');
+    const errors = collectErrors(page);
+    await page.addInitScript(() => {
+      (window as unknown as { __listRemote: boolean }).__listRemote = true;
+    });
+    await page.addInitScript(installFakeShell, true);
+    await page.addInitScript(() => {
+      (window as unknown as { __mockShell: { failPhoto: boolean } }).__mockShell.failPhoto = true;
+    });
+    await servePack(
+      page,
+      () => null,
+      () => false,
+      () => true,
+    );
+    await page.goto('./');
+    await expect(page.getByTestId('tile-notice')).toContainText('Map image not installed');
+    await openLibraryGame(page, 'remote');
+    const photos = page.getByTestId('library-photos-card');
+    await photos.getByTestId('library-photos-start').click();
+
+    // The one that could not be kept is skipped, counted and listed with its address and answer.
+    await expect(photos.getByTestId('library-photos-failed')).toHaveText(
+      '2 of 2 photos, 1 could not be kept.',
+    );
+    await expect(photos.getByTestId('library-photos-state')).toHaveText(
+      '1 of 2 photos on this computer.',
+    );
+    const failures = photos.getByTestId('picture-failures');
+    await expect(failures.locator('summary')).toHaveText('1 picture could not be kept');
+    await failures.locator('summary').click();
+    const failure = failures.getByTestId('picture-failure');
+    await expect(failure).toHaveCount(1);
+    await expect(failure).toContainText('https://photos.example.com/beacon-2.svg');
+    await expect(failure).toContainText('HTTP 406');
+    await page.screenshot({ path: `${PHOTO_SHOTS}/12-photos-not-kept.png` });
+
+    // All downloads shows the same list under the done download.
+    await page.getByTestId('all-downloads').click();
+    const done = page.getByTestId('downloads-today');
+    await expect(done.getByTestId('downloads-job')).toContainText('1 could not be kept');
+    await done.getByTestId('picture-failures').locator('summary').click();
+    await expect(done.getByTestId('picture-failure')).toContainText(
+      'https://photos.example.com/beacon-2.svg',
+    );
+    await page.getByRole('button', { name: 'Close Downloads' }).click();
+
+    // "Try these again" asks for that one only.
+    // The list on the card is still open.
+    await openLibraryGame(page, 'remote');
+    await photos.getByTestId('picture-failures-retry').click();
+    await expect(photos).toHaveAttribute('data-state', 'done');
+    await expect(photos.getByTestId('picture-failures')).toHaveCount(0);
+    const retried = await page.evaluate(
+      () => (window as unknown as { __mockShell: { retried: string[][] } }).__mockShell.retried,
+    );
+    expect(retried).toEqual([['https://photos.example.com/beacon-2.svg']]);
     expect(errors.filter((e) => !/Failed to load resource.*404/.test(e))).toEqual([]);
   });
 });

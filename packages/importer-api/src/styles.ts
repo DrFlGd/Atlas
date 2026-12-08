@@ -1,12 +1,25 @@
 /**
  * Keeping the style sheets of a site's pages (optional). An app may keep
  * the style sheets the pages of a wiki use, as plain text, once per game,
- * in the game's folder: never in a file the game is exported to. An app
- * that lays pages out uses them for that alone (`ImportContext.layOut`):
- * it puts them as text into a closed frame of its own, with `@import`
- * left out and every `url()` made empty. Nothing inside a sheet is
- * followed (no `@import`, no fonts, no pictures), and a sheet is never
- * loaded as a style sheet of the app: it is text, kept as data.
+ * in the game's folder. It uses them in two ways, and in no other:
+ *
+ * - to lay pages out (`ImportContext.layOut`): it puts them as text into a
+ *   closed frame of its own, with `@import` left out and every `url()`
+ *   made empty, so nothing inside a sheet is followed;
+ * - to show a wiki's original pages (the view "Original page", see
+ *   `originalPages.ts` in `@atlas/schema`), for a site whose rules file
+ *   keeps its own look (on unless it turns it off): a copy of each sheet
+ *   the pages use goes into the pack's `look/` folder with `@import` left
+ *   out, and the pictures and fonts it names are fetched as the look's are
+ *   (from the wiki's own host and the hosts its file names, never for
+ *   pages read as the person browsed). The app shows a page with them in a
+ *   closed frame where no script runs, with every address that is not one
+ *   of those files (or a picture written into the sheet) made empty.
+ *
+ * A sheet is never loaded as a style sheet of the app's own pages, nor run.
+ * The copies in `look/` are the person's own, as the look is: a file the
+ * game is exported to carries them only when the person ticks "Include
+ * the wiki's own look"; the sheets kept in the game's folder never.
  *
  * - For a page read in the app's window (the ways `window` and `browse`),
  *   an importer that has a {@link AtlasImporter.styleReader} hands the

@@ -82,7 +82,21 @@
  *   in that table. Noted are the article, headings, tables (with the
  *   first heading cell and the first cell of each), quotes, lists and
  *   their first items, code, every element framed or laid out other than
- *   one under another, and the first few links.
+ *   one under another, the first element of a framed one and any element
+ *   whose class names a title (a box's title, often a plain `div`), and
+ *   the first few links.
+ * - `data-atlas-colour="#rrggbb"` on an element of a line (a word, a
+ *   link) whose words are in a colour of their own, not a grey, unlike
+ *   the words around it (for a link: unlike the page's commonest links),
+ *   as a site colours an item's or a skill's name by its class: the colour
+ *   shown, laid over what is behind it.
+ *
+ * The page's look (`page`) says what is behind the article: the colour of
+ * the nearest element at or around it with one (`bg`), and for a
+ * see-through one, the colour behind that (`ubg`); the picture of the
+ * nearest element with one (`bi`), unless an element with an opaque colour
+ * stands between it and the article and hides it, with `pu` `1` when the
+ * picture is behind the see-through colour rather than on it.
  *
  * Each look holds computed values as the browser gives them (colours as
  * `rgb()`, lengths in pixels, pictures as `url()`), only of a closed list
@@ -115,6 +129,7 @@ export const LAYOUT_NOTE_ATTRIBUTES = {
   window: 'data-atlas-window',
   style: 'data-atlas-style',
   styles: 'data-atlas-styles',
+  colour: 'data-atlas-colour',
 } as const;
 
 /** An element's box, relative to the article's top left, in CSS pixels. */
@@ -307,6 +322,10 @@ export interface LayoutStyle {
   li?: string;
   lt?: string;
   i?: { bi?: string; w?: string; h?: string; bs?: string };
+  /** For the page: the colour behind its own see-through background (`bg`), opaque or nearly. */
+  ubg?: string;
+  /** For the page: `1` when its picture (`bi`) is drawn behind its see-through background, not on it. */
+  pu?: string;
 }
 
 /** A font file a page's sheets name: its family, weight, style and characters, and its sources in order. */
@@ -352,6 +371,8 @@ const STYLE_KEYS = [
   'sh',
   'li',
   'lt',
+  'ubg',
+  'pu',
 ] as const;
 
 /** A look of the table as read: only its known keys, each a string of at most 800 characters. */
@@ -442,6 +463,12 @@ export function readLayoutStyleIndex(value: string | undefined): number | null {
   return index < MAX_PAGE_LOOKS ? index : null;
 }
 
+/** The colour an element's words are noted in (`data-atlas-colour`), as `#rrggbb`; null for none or one not in its form. */
+export function readLayoutColour(value: string | undefined): string | null {
+  const colour = value?.trim().toLowerCase() ?? '';
+  return /^#[0-9a-f]{6}$/u.test(colour) ? colour : null;
+}
+
 /** The narrowest and the widest window a page's notes say it was laid out in, in CSS pixels. */
 const WINDOW = /^(\d{3,5})$/u;
 
@@ -487,7 +514,7 @@ export interface LayoutNotesLimits {
  * first. It never throws.
  */
 export const LAYOUT_NOTES_SCRIPT = String.raw`(article, given, limits) => {
-  const NAMES = ['data-atlas-layout', 'data-atlas-box', 'data-atlas-hidden', 'data-atlas-flow', 'data-atlas-look', 'data-atlas-window', 'data-atlas-style', 'data-atlas-styles'];
+  const NAMES = ['data-atlas-layout', 'data-atlas-box', 'data-atlas-hidden', 'data-atlas-flow', 'data-atlas-look', 'data-atlas-window', 'data-atlas-style', 'data-atlas-styles', 'data-atlas-colour'];
   const clear = (root) => {
     for (const el of [root, ...Array.from(root.querySelectorAll(NAMES.map((name) => '[' + name + ']').join(',')))]) {
       for (const name of NAMES) el.removeAttribute(name);
@@ -783,9 +810,10 @@ export const LAYOUT_NOTES_SCRIPT = String.raw`(article, given, limits) => {
 export const LAYOUT_LOOK_SCRIPT = String.raw`(article, copy, limits) => {
   try {
     if (!copy || !/^1 /.test(String(copy.getAttribute('data-atlas-layout') || ''))) return copy;
-    for (const el of [copy, ...Array.from(copy.querySelectorAll('[data-atlas-style], [data-atlas-styles]'))]) {
+    for (const el of [copy, ...Array.from(copy.querySelectorAll('[data-atlas-style], [data-atlas-styles], [data-atlas-colour]'))]) {
       el.removeAttribute('data-atlas-style');
       el.removeAttribute('data-atlas-styles');
+      el.removeAttribute('data-atlas-colour');
     }
     const doc = article.ownerDocument;
     const view = doc && doc.defaultView;
@@ -810,6 +838,39 @@ export const LAYOUT_LOOK_SCRIPT = String.raw`(article, copy, limits) => {
       }
       return 'rgb(255, 255, 255)';
     };
+    // A colour's red, green and blue, laid over the colour behind it when see-through; null for one not rgb().
+    const rgbOf = (colour, behind) => {
+      const parts = /^rgba?\(([^)]*)\)$/.exec(String(colour || '').trim());
+      if (!parts) return null;
+      const values = parts[1].split(/[\s,\/]+/).filter(Boolean).slice(0, 3).map(parseFloat);
+      if (values.length < 3 || values.some((value) => !Number.isFinite(value))) return null;
+      const share = alpha(colour);
+      if (share >= 0.995 || !behind) return values;
+      const under = rgbOf(behind, null) || [255, 255, 255];
+      return values.map((value, i) => value * share + under[i] * (1 - share));
+    };
+    const hexOf = (rgb) => '#' + rgb.map((value) => Math.round(Math.min(255, Math.max(0, value))).toString(16).padStart(2, '0')).join('');
+    // Words in a colour of their own: not a grey, and clearly unlike the colour they are set against.
+    const ownColour = (rgb, against) => {
+      if (!rgb || Math.max(...rgb) - Math.min(...rgb) < 16) return false;
+      return !against || Math.max(...rgb.map((value, i) => Math.abs(value - against[i]))) >= 24;
+    };
+    const TITLE = /(?:^|[\s_-])(?:title|head|header|heading)(?:$|[\s_-])/i;
+    // The colour most of the article's links are shown in: a link unlike it is coloured by the site.
+    const linkCounts = new Map();
+    for (const link of Array.from(article.querySelectorAll('a[href]')).slice(0, 500)) {
+      const colour = view.getComputedStyle(link).color;
+      linkCounts.set(colour, (linkCounts.get(colour) || 0) + 1);
+    }
+    let linkColour = null;
+    let linkMost = 0;
+    for (const [colour, count] of linkCounts) {
+      if (count > linkMost) {
+        linkMost = count;
+        linkColour = colour;
+      }
+    }
+    const coloured = [];
     const table = [];
     const index = new Map();
     const marks = [];
@@ -895,6 +956,15 @@ export const LAYOUT_LOOK_SCRIPT = String.raw`(article, copy, limits) => {
           links += 1;
           note(el, twin, style, false);
         }
+        // Words in a colour of their own, as a site colours an item's name by its class.
+        const parent = el.parentElement;
+        if (parent && coloured.length < 2000 && !LEAF.test(name) && Array.from(el.childNodes).some((node) => node.nodeType === 3 && String(node.nodeValue || '').trim())) {
+          const behind = backdrop(el);
+          const mine = rgbOf(style.color, behind);
+          const link = name === 'a' && el.hasAttribute('href');
+          const against = link ? rgbOf(linkColour, behind) : rgbOf(view.getComputedStyle(parent).color, behind);
+          if (mine && (link ? linkColour !== null && style.color !== linkColour : true) && ownColour(mine, against)) coloured.push([twin, hexOf(mine)]);
+        }
       } else if (
         !LEAF.test(name) &&
         (el === article ||
@@ -902,7 +972,10 @@ export const LAYOUT_LOOK_SCRIPT = String.raw`(article, copy, limits) => {
           twin.hasAttribute('data-atlas-flow') ||
           /(?:^| )framed(?: |$)/.test(String(twin.getAttribute('data-atlas-look') || '')) ||
           ((name === 'th' || name === 'td') && first(el, name)) ||
-          (name === 'li' && el.parentElement && el.parentElement.firstElementChild === el))
+          (name === 'li' && el.parentElement && el.parentElement.firstElementChild === el) ||
+          // A box's title: the first element of a framed one, or one whose class names a title.
+          (el.parentElement && el.parentElement.firstElementChild === el && el !== article && queue[at][2] === true) ||
+          TITLE.test(String(el.getAttribute('class') || '')))
       ) {
         note(el, twin, style, /^(?:ul|ol|li)$/.test(name));
       }
@@ -910,21 +983,39 @@ export const LAYOUT_LOOK_SCRIPT = String.raw`(article, copy, limits) => {
       const kids = el.children;
       const twins = twin.children;
       if (kids.length !== twins.length) continue;
+      const framed = /(?:^| )framed(?: |$)/.test(String(twin.getAttribute('data-atlas-look') || ''));
       for (let i = 0; i < kids.length && queue.length < most * 4; i += 1) {
-        if (!SKIP.test(kids[i].localName) && kids[i].localName === twins[i].localName) queue.push([kids[i], twins[i]]);
+        if (!SKIP.test(kids[i].localName) && kids[i].localName === twins[i].localName) queue.push([kids[i], twins[i], framed]);
       }
     }
-    if (table.length === 0) return copy;
+    if (table.length === 0 && coloured.length === 0) return copy;
     const own = view.getComputedStyle(article);
     const page = { c: own.color, bg: backdrop(article), ff: own.fontFamily, fs: own.fontSize, lh: own.lineHeight };
-    // The picture behind the article: its own, or that of the nearest element around it with one.
+    // The element whose colour is behind the article, and for a see-through one, the colour behind it.
+    let painted = null;
+    for (let at = article; at && at.nodeType === 1; at = at.parentElement) {
+      if (alpha(view.getComputedStyle(at).backgroundColor) > 0.05) {
+        painted = at;
+        break;
+      }
+    }
+    const seeThrough = painted && alpha(view.getComputedStyle(painted).backgroundColor) < 0.995;
+    if (seeThrough) page.ubg = painted.parentElement ? backdrop(painted.parentElement) : 'rgb(255, 255, 255)';
+    // The picture behind the article: its own, or that of the nearest element around it with one,
+    // unless an element with an opaque colour stands between them and hides it.
     for (let at = article; at && at.nodeType === 1; at = at.parentElement) {
       const around = view.getComputedStyle(at);
       if (around.backgroundImage && around.backgroundImage !== 'none') {
+        const under = painted !== null && painted !== at && at.contains(painted);
+        if (under && !seeThrough) break;
         page.bi = String(around.backgroundImage).slice(0, 800);
         page.br = around.backgroundRepeat;
         page.bp = around.backgroundPosition;
         page.bs = around.backgroundSize;
+        if (under) {
+          page.pu = '1';
+          page.ubg = backdrop(at);
+        }
         break;
       }
     }
@@ -975,10 +1066,14 @@ export const LAYOUT_LOOK_SCRIPT = String.raw`(article, copy, limits) => {
     if (written.length > 400000) return copy;
     copy.setAttribute('data-atlas-styles', written);
     for (const [twin, at] of marks) twin.setAttribute('data-atlas-style', String(at));
+    for (const [twin, colour] of coloured) twin.setAttribute('data-atlas-colour', colour);
   } catch (error) {
     try {
       copy.removeAttribute('data-atlas-styles');
-      for (const el of Array.from(copy.querySelectorAll('[data-atlas-style]'))) el.removeAttribute('data-atlas-style');
+      for (const el of Array.from(copy.querySelectorAll('[data-atlas-style], [data-atlas-colour]'))) {
+        el.removeAttribute('data-atlas-style');
+        el.removeAttribute('data-atlas-colour');
+      }
     } catch (again) {
       // The copy stays as it is.
     }
