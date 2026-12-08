@@ -4694,15 +4694,16 @@ export function showGamesStep(step: 'plan' | 'going' | 'done'): void {
 }
 
 /**
- * The pause a site's rules file sets between two pages (`SiteInfo.pause`),
- * in milliseconds; none when it sets none.
+ * The pause a site's rules file sets between two pages (`pauseMs`, or the
+ * older `pause` in seconds), in milliseconds, as written: no floor. The
+ * app's own pause ({@link RUN_PAUSE_MS}) when the site sets none.
  */
 export function sitePauseMs(importer: AtlasImporter, url: string): number {
   try {
     const info = siteInfoOf(importer, url);
     return info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
   } catch {
-    return 0;
+    return RUN_PAUSE_MS;
   }
 }
 
