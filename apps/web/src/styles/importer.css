@@ -2732,12 +2732,12 @@
 }
 
 .answers-table td:nth-child(2) {
-  min-width: 260px;
+  min-width: 220px;
 }
 
 .answers-table .select {
   width: 100%;
-  min-width: 320px;
+  min-width: 260px;
 }
 
 .answers-side {
@@ -2760,7 +2760,8 @@
   background: var(--atlas-surface-raised);
 }
 
-@media (max-width: 1250px) {
+/* The table needs about 800 pixels: below a wide window, what you will see goes under it. */
+@media (max-width: 1579px) {
   .settings-group.answers {
     grid-template-columns: minmax(0, 1fr);
   }

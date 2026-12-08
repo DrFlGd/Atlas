@@ -324,6 +324,27 @@ test('while steps of adding are shown, the other ways say to press Done first; a
   expect(realErrors(errors)).toEqual([]);
 });
 
+test('Refusals and errors shows its whole table, without a hidden part to scroll to', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await setUp(page, true, {});
+  await page.getByTestId('workspace-import').click();
+  await page.getByTestId('section-settings').click();
+  await showSettingsTopic(page, 'answers');
+  const wrap = page.locator('.answers-table-wrap');
+  for (const [width, height] of [
+    [1600, 930],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(wrap).toBeVisible();
+    const [shown, whole] = await wrap.evaluate((box) => [box.clientWidth, box.scrollWidth]);
+    expect(whole, `at ${width}`).toBeLessThanOrEqual(shown! + 1);
+  }
+  expect(realErrors(errors)).toEqual([]);
+});
+
 test('Settings lists its topics in a menu at the side, and finds a setting by its words', async ({
   page,
 }) => {
