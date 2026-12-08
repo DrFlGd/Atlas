@@ -595,13 +595,29 @@ describe('sections', () => {
     const source =
       '## Getting there ![a gate](demo:picture:gate)\n\n### On [foot](demo:guide:walk)\n\n||\n\n## The secret\n\n||\n\n## Getting there';
     expect(guideHeadings(source)).toEqual([
-      { level: 2, words: 'Getting there', name: 'getting-there', hidden: false },
-      { level: 3, words: 'On foot', name: 'on-foot', hidden: false },
-      { level: 2, words: 'The secret', name: 'the-secret', hidden: true },
-      { level: 2, words: 'Getting there', name: 'getting-there-2', hidden: false },
+      { level: 2, words: 'Getting there', name: 'getting-there', hidden: false, listed: true },
+      { level: 3, words: 'On foot', name: 'on-foot', hidden: false, listed: true },
+      { level: 2, words: 'The secret', name: 'the-secret', hidden: true, listed: true },
+      { level: 2, words: 'Getting there', name: 'getting-there-2', hidden: false, listed: true },
     ]);
     expect(renderGuideMarkdown(source)).toContain('data-section="getting-there-2"');
     expect(guideHeadings('No heading here.')).toEqual([]);
+  });
+
+  it('leaves a heading the page’s contents leave out off the list, shown without its mark', () => {
+    const source =
+      '## Skills\n\n### Setup {.unlisted}\n\n### **Setup** {.unlisted}\n\n## Gear {.unlisted} now\n\n## Changelog';
+    expect(guideHeadings(source).map((h) => [h.words, h.name, h.listed])).toEqual([
+      ['Skills', 'skills', true],
+      ['Setup', 'setup', false],
+      ['Setup', 'setup-2', false],
+      ['Gear {.unlisted} now', 'gear-unlisted-now', true],
+      ['Changelog', 'changelog', true],
+    ]);
+    const html = renderGuideMarkdown(source);
+    expect(html).toContain('<h3 data-section="setup">Setup</h3>');
+    expect(html).toContain('<h3 data-section="setup-2"><strong>Setup</strong></h3>');
+    expect(html).not.toContain('{.unlisted}</h3>');
   });
 
   it('carries the section a link names, and does not show it as a tooltip', () => {

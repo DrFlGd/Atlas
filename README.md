@@ -127,6 +127,8 @@ Coloured words are `[like this]{color=#b8714a}`: the words in brackets and, righ
 
 Faint words are `[like this]{faint}`: the words in brackets and, right after them, exactly `{faint}`. They are words a site shows fainter than the text around them, such as the part of an id that is the same on every row of a table (`[5.100.]{faint}130`); each theme shows them in its muted text colour, the one it gives quieter text such as captions. The words may hold other marks and links, as coloured words may; the page editor shows and keeps them. An app before this shows the words with their brackets and braces, as written.
 
+A heading the page's own table of contents leaves out ends with exactly `{.unlisted}`, as Pandoc writes it: `### Setup {.unlisted}`. It is shown, named and linked to as any heading, without the mark, but is not listed under "On this page". An importer writes it where a site's table of contents lists only some of its headings (see `article.contents` in the guide to site rules files). An app before this shows the mark as words of the heading.
+
 A box of facts (a wiki's "infobox": a thing's name, its picture, and rows of a label and its value) is a table of two columns whose first row is the box's title and, in its second cell, exactly `{box}`:
 
 ```

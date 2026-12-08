@@ -1,6 +1,6 @@
 import { layoutFormsIn, type GuideEntry } from '@atlas/schema';
 import { guideLinks, guideLinksIn } from './pageLinks';
-import { headingNames } from './sections';
+import { headingNames, unlistedHeading } from './sections';
 
 /**
  * Which links of a page list other pages, read from its Markdown: what a
@@ -546,7 +546,7 @@ export function pageFilingIn(
       while (openHeadings.length > 0 && headings[openHeadings.at(-1)!]!.level >= level) {
         openHeadings.pop();
       }
-      const text = line.slice(heading[0].length).replace(/\s+#+\s*$/, '');
+      const text = unlistedHeading(line.slice(heading[0].length).replace(/\s+#+\s*$/, '')).words;
       // A heading that is one link lists that page, under the headings around it.
       const ids = shown() ? lineListing(text, true) : [];
       listUnit(ids);

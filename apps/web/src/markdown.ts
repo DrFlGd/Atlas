@@ -1,4 +1,4 @@
-import { headingNames, momentOfTitle, sectionOfTitle } from '@atlas/core';
+import { headingNames, momentOfTitle, sectionOfTitle, unlistedHeading } from '@atlas/core';
 import { parseId } from '@atlas/schema';
 import MarkdownIt, { type StateCore, type Token } from 'markdown-it';
 import { markdownForms } from './markdownForms';
@@ -44,7 +44,10 @@ import { isBoxMark, markdownMarks } from './markdownMarks';
  *   `data-atlas-section`, and such a title is no tooltip.
  * - Every heading has a name worked out from its words, in
  *   `data-section` (see {@link guideHeadings}), so a link to a section can
- *   find it; nothing is stored for it.
+ *   find it; nothing is stored for it. A heading that ends with
+ *   `{.unlisted}`, as Pandoc writes it, is shown without the mark, and is
+ *   left out of the list of the page's headings ("On this page"): one the
+ *   site's own table of contents leaves out.
  * - Text between double bars, `||like this||`, is hidden until the reader
  *   asks for it (see {@link revealHiddenText}): a "Show hidden text" button
  *   stands where it begins, and the hidden part is in the page with the
@@ -239,6 +242,12 @@ export interface GuideHeading {
   name: string;
   /** Inside hidden text, so not shown until the reader asks. */
   hidden: boolean;
+  /**
+   * Listed among the page's headings ("On this page"): false for a heading
+   * the page's contents leave out, `{.unlisted}` at its end (see
+   * `UNLISTED_MARK` in `@atlas/core`).
+   */
+  listed: boolean;
 }
 
 /** The words of a heading's inline tokens, as the page shows them (pictures and buttons aside). */
@@ -260,7 +269,8 @@ function wordsOf(tokens: readonly Token[]): string {
 
 /** The headings of the parsed text, each named, in order. */
 function headingsOf(state: StateCore): GuideHeading[] {
-  const found: { open: Token; level: number; words: string; hidden: boolean }[] = [];
+  const found: { open: Token; level: number; words: string; hidden: boolean; listed: boolean }[] =
+    [];
   // Whether each block open around a token is hidden as a whole.
   const around: boolean[] = [];
   state.tokens.forEach((token, i) => {
@@ -273,14 +283,36 @@ function headingsOf(state: StateCore): GuideHeading[] {
       level: Number(token.tag.slice(1)) || 1,
       words: inline?.children ? wordsOf(inline.children) : '',
       hidden: around.includes(true),
+      listed: (token.meta as UnlistedMeta | null)?.unlisted !== true,
     });
   });
   const names = headingNames(found.map((heading) => heading.words));
   return found.map((heading, i) => {
     heading.open.attrSet('data-section', names[i]!);
-    return { level: heading.level, words: heading.words, name: names[i]!, hidden: heading.hidden };
+    const { level, words, hidden, listed } = heading;
+    return { level, words, name: names[i]!, hidden, listed };
   });
 }
+
+interface UnlistedMeta {
+  /** On a heading's `heading_open`: the page's contents leave it out. */
+  unlisted?: boolean;
+}
+
+/**
+ * Takes the mark of a heading the page's contents leave out off its words,
+ * before they are read, and keeps it on the heading (see {@link headingsOf}).
+ */
+markdown.core.ruler.after('block', 'atlas_unlisted', (state) => {
+  state.tokens.forEach((token, i) => {
+    const inline = state.tokens[i + 1];
+    if (token.type !== 'heading_open' || inline?.type !== 'inline') return;
+    const { words, unlisted } = unlistedHeading(inline.content);
+    if (!unlisted) return;
+    inline.content = words;
+    token.meta = { ...(token.meta as object | null), unlisted: true } satisfies UnlistedMeta;
+  });
+});
 
 markdown.core.ruler.push('atlas_headings', (state) => {
   (state.env as HeadingsEnv).headings = headingsOf(state);
@@ -291,7 +323,7 @@ type HeadingsEnv = Record<string, unknown> & { headings?: GuideHeading[] };
 /**
  * The headings of a guide's text, in order, each with its name: the same
  * names the page gives them where it is shown (`data-section`). A heading
- * inside hidden text says so.
+ * inside hidden text says so, and so does one the page's contents leave out.
  */
 export function guideHeadings(source: string): GuideHeading[] {
   const env: HeadingsEnv = {};

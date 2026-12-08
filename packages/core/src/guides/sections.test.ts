@@ -6,6 +6,7 @@ import {
   sectionName,
   sectionOfTitle,
   sectionTitle,
+  unlistedHeading,
 } from './sections';
 
 describe('sectionName', () => {
@@ -125,5 +126,20 @@ describe('a section in a link’s title', () => {
     expect(sectionTitle('Where_to_find')).toBe('#where-to-find');
     expect(sectionOfTitle(sectionTitle('Where_to_find'))).toBe('where-to-find');
     expect(sectionTitle('***')).toBe('');
+  });
+});
+
+describe('unlistedHeading', () => {
+  it('takes the mark off the end of a heading’s words, and only there', () => {
+    expect(unlistedHeading('Setup {.unlisted}')).toEqual({ words: 'Setup', unlisted: true });
+    expect(unlistedHeading('**Setup**  {.unlisted} ')).toEqual({
+      words: '**Setup**',
+      unlisted: true,
+    });
+    expect(unlistedHeading('Setup {.unlisted} now')).toEqual({
+      words: 'Setup {.unlisted} now',
+      unlisted: false,
+    });
+    expect(unlistedHeading('{.unlisted}')).toEqual({ words: '{.unlisted}', unlisted: false });
   });
 });

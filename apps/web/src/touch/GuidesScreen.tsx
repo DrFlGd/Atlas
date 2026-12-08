@@ -2218,7 +2218,10 @@ function OnThisPage({ guideId, body, wide }: { guideId: string; body: string; wi
   const chosen = useOnThisPage((s) => s[layout]);
   const open = chosen ?? wide;
   const headings = useMemo(
-    () => guideHeadings(body).filter((heading) => !heading.hidden && heading.words !== ''),
+    () =>
+      guideHeadings(body).filter(
+        (heading) => heading.listed && !heading.hidden && heading.words !== '',
+      ),
     [body],
   );
   if (headings.length < ON_THIS_PAGE_FROM) return null;

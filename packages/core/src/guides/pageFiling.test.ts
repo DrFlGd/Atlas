@@ -267,7 +267,7 @@ describe('the headings of a listing', () => {
     const body = [
       '# Self',
       `- ${to('a')}`,
-      '## Weapons',
+      '## Weapons {.unlisted}',
       `### ${to('blades', 'Short Blades')}`,
       '#### List of short blades',
       `- ${to('b')}`,
