@@ -13,6 +13,7 @@ import {
   pageWidthInWords,
   readByInWords,
   SAVED_PAGE_LAYOUT_NOTE,
+  siteRulesTutorial,
   findTrialInWords,
   trialInWords,
   trialRead,
@@ -30,6 +31,22 @@ const trial = (fields: Partial<SiteTrial>): SiteTrial => ({
   chapters: 0,
   problems: [],
   ...fields,
+});
+
+describe('the rules file tutorial', () => {
+  const withTutorial = (id: string, tutorial?: string) =>
+    ({
+      id,
+      sites: { files: [], readers: [], check: () => [], apply: () => [], tutorial },
+    }) as unknown as AtlasImporter;
+
+  it('is what the importers give, in their order, and none when none gives one', () => {
+    expect(siteRulesTutorial([])).toBeNull();
+    expect(siteRulesTutorial([withTutorial('a'), withTutorial('b', '  ')])).toBeNull();
+    expect(siteRulesTutorial([withTutorial('a', '# One\n'), withTutorial('b', '# Two')])).toBe(
+      '# One\n\n# Two\n',
+    );
+  });
 });
 
 describe('the address of a saved page', () => {

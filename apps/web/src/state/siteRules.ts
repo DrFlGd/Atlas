@@ -195,6 +195,10 @@ export const useSites = create<{
   refused: { name: string; problems: string[] } | null;
   confirm: SiteToSwitchOn | null;
   trying: SiteTrying | null;
+  /** The importers' tutorial on writing and fixing a rules file, when one comes with them. */
+  tutorial: string | null;
+  /** The tutorial is shown ("Rules file tutorial"). */
+  tutorialOpen: boolean;
 }>(() => ({
   phase: 'idle',
   folder: null,
@@ -203,6 +207,8 @@ export const useSites = create<{
   refused: null,
   confirm: null,
   trying: null,
+  tutorial: null,
+  tutorialOpen: false,
 }));
 
 /** The shell's Sites folder; only asked for where Sites is offered, which is in the desktop app. */
@@ -822,7 +828,11 @@ let screenImporters: readonly AtlasImporter[] = [];
 /** Reads the Sites folder (again) and shows its files and the importers' with what each says. */
 export async function loadSites(importers: readonly AtlasImporter[]): Promise<void> {
   screenImporters = importers;
-  useSites.setState((s) => ({ phase: s.phase === 'ready' ? 'ready' : 'loading', error: null }));
+  useSites.setState((s) => ({
+    phase: s.phase === 'ready' ? 'ready' : 'loading',
+    error: null,
+    tutorial: siteRulesTutorial(importers),
+  }));
   try {
     const state = await sitesState();
     useSites.setState({
@@ -1708,6 +1718,24 @@ export function siteRulesGuide(importers: readonly AtlasImporter[]): string {
     return guide ? [guide] : [];
   });
   return [guideText.trimEnd(), ...notes].join('\n\n') + '\n';
+}
+
+/**
+ * The tutorial on adding a site and fixing a rules file that the importers
+ * come with (`sites.tutorial`), in Markdown; null when none does. The app
+ * has none of its own: it shows what the importers give.
+ */
+export function siteRulesTutorial(importers: readonly AtlasImporter[]): string | null {
+  const parts = importers.flatMap((importer) => {
+    const tutorial = importer.sites?.tutorial?.trim();
+    return tutorial ? [tutorial] : [];
+  });
+  return parts.length > 0 ? parts.join('\n\n') + '\n' : null;
+}
+
+/** "Rules file tutorial": shows the tutorial, or hides it. */
+export function showRulesTutorial(open: boolean): void {
+  useSites.setState({ tutorialOpen: open });
 }
 
 /** "Save the guide…" and "Save the schema…". */

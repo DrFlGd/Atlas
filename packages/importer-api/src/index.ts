@@ -2073,6 +2073,14 @@ export interface ImporterSites {
    */
   guide?: string;
   /**
+   * Optional: a tutorial in Markdown on adding a site and on fixing a file
+   * by editing it, for the people and agents who write this importer's
+   * files. The Site rules screen offers it ("Rules file tutorial") and
+   * shows it inside the app as it shows a guide's page: as untrusted
+   * Markdown, with no raw HTML, and with its links leading nowhere.
+   */
+  tutorial?: string;
+  /**
    * Optional: what a file of the person's widens against the files the
    * importer comes with, for the person to see before they switch it on:
    * each way of reading it adds for a host, and each refusal it overrides
@@ -2229,6 +2237,7 @@ export const importerSchema = z
         check: z.custom<ImporterSites['check']>(isFunction, 'must be a function'),
         apply: z.custom<ImporterSites['apply']>(isFunction, 'must be a function'),
         guide: z.string().max(500_000).optional(),
+        tutorial: z.string().max(500_000).optional(),
         widens: z.custom<NonNullable<ImporterSites['widens']>>(isFunction).optional(),
         tryPage: z.custom<NonNullable<ImporterSites['tryPage']>>(isFunction).optional(),
         cannotTry: z.custom<NonNullable<ImporterSites['cannotTry']>>(isFunction).optional(),

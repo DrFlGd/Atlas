@@ -162,6 +162,21 @@ test('lists the files, adds one of the person’s off until switched on, and sav
   expect(schema!.what).toBe('schema');
   expect(JSON.parse(schema!.contents)).toMatchObject({ title: expect.any(String) });
 
+  // The tutorial the importer comes with, shown inside the app: its links lead nowhere.
+  await sites.getByTestId('sites-tutorial').click();
+  const tutorial = page.getByTestId('rules-tutorial');
+  await expect(tutorial).toBeVisible();
+  await expect(tutorial.getByRole('heading', { name: 'Rules file tutorial' })).toBeVisible();
+  const text = tutorial.getByTestId('rules-tutorial-text');
+  await expect(text.getByRole('heading', { name: 'When a page is not read' })).toBeVisible();
+  await expect(text.locator('table')).toContainText('article.content');
+  const before = page.url();
+  await text.getByRole('link', { name: 'A link that leads nowhere' }).click();
+  expect(page.url()).toBe(before);
+  await tutorial.screenshot({ path: `${SHOTS}/sites-tutorial.png` });
+  await tutorial.getByTestId('rules-tutorial-close').click();
+  await expect(tutorial).toBeHidden();
+
   // Removing the person's file brings the importer's back.
   await own.getByTestId('site-remove').click();
   await expect(own).toHaveCount(0);

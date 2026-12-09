@@ -47,7 +47,7 @@ You write a description of a site. You do not download the site. These rules hol
 Eight steps, in this order. Most sites need steps 1 to 3 and a file of ten lines.
 
 1. **Name the parts.** Decide what the site holds: a wiki (pages that link to each other), a guide (pages in a set order, such as a walkthrough), a map (locations on a picture), or several. One file holds all parts of one site, and they become one game in Atlas.
-2. **Look for a built-in reader.** Many wikis run on an engine the Importer already reads. The readers and the signs of each engine are in the last section of the guide your Importer saves (Settings, "Sites", "Save the guide…"); this public copy names none. With a built-in reader the part needs its type and its reader, and you can skip to step 6.
+2. **Look for a built-in reader.** Many wikis run on an engine the Importer already reads. The readers and the signs of each engine are in the last section of the guide your Importer saves (Settings, "Sites", "Save the guide…"); this public copy names none. Where your Importer comes with a tutorial, its Site rules screen shows it ("Rules file tutorial"): a step-by-step way in, with its messages and examples of the sites it reads. With a built-in reader the part needs its type and its reader, and you can skip to step 6.
 3. **Read `robots.txt` and the terms.** They decide which ways of reading you offer (see `reading`).
 4. **Find the list of pages.** In order of preference: a sitemap, a menu that lists every page, or the links from the start page.
 5. **Find the content in a page.** On three saved pages of different forms, find the one element that holds the article and nothing else, the title, and what inside the article is not content (menus, edit links, comment forms, advertising).
