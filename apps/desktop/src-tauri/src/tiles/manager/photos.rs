@@ -91,8 +91,21 @@ const DRAWING_MAX_SIDE: f32 = 1024.0;
 /// The widest a picture of a type of location (the map's icon) is kept,
 /// in pixels: more than any badge or list shows it at.
 pub const TYPE_PICTURE_WIDTH: u32 = 256;
-/// The line the photos of a job are counted under.
+/// The line the photos of a job are counted under, and what its title and
+/// the activity log call them: photos of the locations or list entries of
+/// a map when the job has any, else the pictures of a wiki's or guide's
+/// pages (or of a map's types), which are no photos of locations.
 const PHOTOS_NAME: &str = "Location photos";
+const PICTURES_NAME: &str = "Pictures";
+
+/// What a job of these pictures is called (see [`PHOTOS_NAME`]).
+fn photos_name(tasks: &[PhotoTask]) -> &'static str {
+    if tasks.iter().any(|task| task.photo) {
+        PHOTOS_NAME
+    } else {
+        PICTURES_NAME
+    }
+}
 /// A photo's copy for cards is made for this many CSS pixels wide, so at
 /// most [`PHOTO_WIDTH`] pixels: what cards showed before photos were kept
 /// at full size.
@@ -956,6 +969,7 @@ impl DownloadManager {
             HashSet::new()
         };
         let photo_size = *lock(&self.photo_size);
+        let name = photos_name(&all);
         let client =
             http_client().map_err(|error| format!("Could not start downloading: {error}"))?;
         let folder = self.pack_folder(pack_id);
@@ -992,7 +1006,7 @@ impl DownloadManager {
                 waiting_for: None,
                 maps: vec![MapProgress {
                     map_id: "photos".to_owned(),
-                    name: PHOTOS_NAME.to_owned(),
+                    name: name.to_owned(),
                     done: 0,
                     total,
                 }],
@@ -1050,7 +1064,7 @@ impl DownloadManager {
             key.clone(),
             Job {
                 pack_id: key.clone(),
-                title: format!("{PHOTOS_NAME} of {title}"),
+                title: format!("{name} of {title}"),
                 control,
                 progress: Arc::clone(&progress),
                 downloader: Arc::clone(&downloader),
@@ -1064,7 +1078,7 @@ impl DownloadManager {
         drop(schedule);
 
         let this = Arc::clone(self);
-        let label: Arc<str> = Arc::from(PHOTOS_NAME);
+        let label: Arc<str> = Arc::from(name);
         let mut hosts: Vec<String> = all.iter().map(|task| host_text(&task.url)).collect();
         hosts.sort();
         hosts.dedup();
@@ -1109,7 +1123,7 @@ impl DownloadManager {
             this.log.info(
                 Area::Download,
                 format!(
-                    "Download started: {PHOTOS_NAME} of {title} ({}), {total} pictures listed, {present} already there, {} to fetch{}, one at a time, location photos kept {} | from {} | settings: {}",
+                    "Download started: {name} of {title} ({}), {total} pictures listed, {present} already there, {} to fetch{}, one at a time{} | from {} | settings: {}",
                     pack_of_key(&job_key),
                     total.saturating_sub(present),
                     if again_count > 0 {
@@ -1117,9 +1131,14 @@ impl DownloadManager {
                     } else {
                         String::new()
                     },
-                    match photo_size {
-                        PhotoSize::Full => "at full size",
-                        PhotoSize::Smaller => "smaller",
+                    // The size setting counts for photos of locations only.
+                    if name == PHOTOS_NAME {
+                        match photo_size {
+                            PhotoSize::Full => ", location photos kept at full size",
+                            PhotoSize::Smaller => ", location photos kept smaller",
+                        }
+                    } else {
+                        ""
                     },
                     hosts.join(", "),
                     this.current_pace().describe(),

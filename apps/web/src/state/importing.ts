@@ -203,7 +203,7 @@ import {
   type SiteReading,
 } from './readingWays';
 import { SETTINGS, progressStore } from './services';
-import { applySitesTo, videoSiteOf, videoSitesOn } from './siteRules';
+import { applySitesTo, rulesPaceFor, videoSiteOf, videoSitesOn } from './siteRules';
 import { closeVideos, startVideos } from './videoImport';
 import { useAtlas } from './store';
 import {
@@ -494,11 +494,11 @@ export async function loadImporters(): Promise<AtlasImporter[]> {
 /** The message for an address no importer recognises. */
 export function unrecognisedMessage(url: string, titles: readonly string[]): string {
   if (!isAllowedPageUrl(url)) {
-    return 'That is not a web address this app can open. Paste the full address of the map page, starting with https://.';
+    return 'That is not a web address this app can open. Paste the full address of the page, starting with https://.';
   }
   return titles.length === 0
-    ? 'This app has no importers, so it cannot add maps from web pages.'
-    : `None of the importers in this app recognises that address. It can add maps from: ${titles.join(', ')}.`;
+    ? 'This app has no importers, so it cannot add maps, wikis or guides from web pages.'
+    : `None of the importers in this app recognises that address. Its importers are: ${titles.join(', ')}.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -899,7 +899,7 @@ const limitsByOrigin = new Map<string, SiteLimits>();
 function limitsOf(importer: AtlasImporter, address: string): SiteLimits {
   const info = siteInfoOf(importer, address);
   const limits: SiteLimits = {
-    pauseMs: info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000),
+    pauseMs: sitePaceOf(importer, address, info).pauseMs ?? RUN_PAUSE_MS,
     ...(info.keepOff ? { keepOff: info.keepOff } : {}),
     ...(info.permission ? { permission: info.permission } : {}),
     ...(info.answers ? { answers: info.answers } : {}),
@@ -1698,9 +1698,8 @@ function lookFetcher(
   packId: string,
   id: number,
 ): (file: { remote: string; file: string }, most: number) => Promise<LookFetchOutcome> {
-  const info = siteInfoOf(importer, pageUrl);
   const limits = limitsOf(importer, pageUrl);
-  const pauseMs = info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
+  const pauseMs = sitePauseMs(importer, pageUrl);
   return async (file, most) => {
     try {
       const asked = await askAsApp(
@@ -2473,7 +2472,7 @@ export async function confirmChecked(): Promise<void> {
 
 /** The message when a game address or a list of games comes with other addresses. */
 export const MIXED_MESSAGE =
-  'A game address, or the address of a list of games, has to be added on its own: paste it alone, and this app lists its maps for you to choose from. To add several maps at once, paste map page addresses only.';
+  'A game’s page, a wiki’s or guide’s contents, or a list of games has to be added on its own: paste it alone, and this app lists its pages for you to choose from. To add several pages at once, paste the addresses of single pages only.';
 
 /** Stops the run, or the reading of game pages, after the page that is open now. */
 export function stopRun(): void {
@@ -2548,7 +2547,7 @@ async function runPages(
     const way = site?.way ?? (fetcherFor(page.importer, 'map', page.url) ? 'fetch' : 'window');
     return {
       key: `${page.importer.id}:${info.key}:${way}`,
-      count: way === 'browse' ? 1 : (info.concurrency ?? 1),
+      count: way === 'browse' ? 1 : (sitePaceOf(page.importer, page.url, info).concurrency ?? 1),
     };
   };
   // Each worker's window has a slot no other session uses while it is open.
@@ -2740,8 +2739,8 @@ async function runPages(
     // read next in the window kept from this one follows after the kept window's shorter pause,
     // and any other after the usual pause.
     (index) => {
-      const info = sites[index]?.info;
-      const set = info?.pauseMs ?? (info?.pause === undefined ? null : info.pause * 1000);
+      const page = pages[index]!;
+      const set = sitePaceOf(page.importer, page.url, sites[index]?.info).pauseMs;
       if (set !== null) return set;
       const next = pages[index + 1];
       const worker = readBy.get(index);
@@ -4760,18 +4759,54 @@ export function showGamesStep(step: 'plan' | 'going' | 'done'): void {
   setPhase({ kind: 'games', step });
 }
 
+/** The pace of a site as its rules file sets it (see {@link sitePaceOf}). */
+export interface SitePace {
+  /** The pause after a page, in milliseconds; null when no rules file sets one. */
+  pauseMs: number | null;
+  /** How many pages may be read at once; null when no rules file sets it. */
+  concurrency: number | null;
+  /** The pace comes from a site rules file in force that names the site, for an importer without files of its own. */
+  fromRulesFile: string | null;
+}
+
 /**
- * The pause a site's rules file sets between two pages (`pauseMs`, or the
- * older `pause` in seconds), in milliseconds, as written: no floor. The
- * app's own pause ({@link RUN_PAUSE_MS}) when the site sets none.
+ * The pause between two pages and the pages read at once that the rules
+ * file of the site of `url` sets, as written: no floor and no cap. An
+ * importer that reads sites by rules files says them (`SiteInfo.pauseMs`,
+ * or the older `pause` in seconds, and `concurrency`). An importer without
+ * rules files of its own (a map site's) says neither; then a rules file in
+ * force that names the site's host sets them ({@link rulesPaceFor}), as
+ * for any other site. Null for what neither sets: the app's own pace then.
+ */
+export function sitePaceOf(importer: AtlasImporter, url: string, info?: SiteInfo): SitePace {
+  let given: SiteInfo | null = info ?? null;
+  if (!given) {
+    try {
+      given = siteInfoOf(importer, url);
+    } catch {
+      given = null;
+    }
+  }
+  const pauseMs = given?.pauseMs ?? (given?.pause === undefined ? null : given.pause * 1000);
+  const concurrency = given?.concurrency ?? null;
+  if (pauseMs !== null || concurrency !== null || importer.sites) {
+    return { pauseMs, concurrency, fromRulesFile: null };
+  }
+  const file = rulesPaceFor(url);
+  return {
+    pauseMs: file?.pauseMs ?? null,
+    concurrency: file?.concurrency ?? null,
+    fromRulesFile: file?.file ?? null,
+  };
+}
+
+/**
+ * The pause a site's rules file sets between two pages, in milliseconds,
+ * as written: no floor (see {@link sitePaceOf}). The app's own pause
+ * ({@link RUN_PAUSE_MS}) only when no rules file sets one.
  */
 export function sitePauseMs(importer: AtlasImporter, url: string): number {
-  try {
-    const info = siteInfoOf(importer, url);
-    return info.pauseMs ?? (info.pause === undefined ? RUN_PAUSE_MS : info.pause * 1000);
-  } catch {
-    return RUN_PAUSE_MS;
-  }
+  return sitePaceOf(importer, url).pauseMs ?? RUN_PAUSE_MS;
 }
 
 /**
@@ -4853,7 +4888,7 @@ export async function pagesOfAddresses(
   text: string,
 ): Promise<{ pages: JobPage[] } | { problem: string }> {
   const { addresses } = parseAddresses(text);
-  if (addresses.length === 0) return { problem: 'Paste the address of a map page first.' };
+  if (addresses.length === 0) return { problem: 'Paste the address of a page first.' };
   const importers = await loadImporters();
   const pages: JobPage[] = [];
   for (const url of addresses) {
@@ -4863,7 +4898,7 @@ export async function pagesOfAddresses(
     if (reader && reader.kind !== 'page') {
       return {
         problem:
-          'A game’s address or a list of games cannot be saved as a job as it is. Press Add, tick the maps or the games, and save them as a job there.',
+          'A game’s address, a wiki’s or guide’s contents or a list of games cannot be saved as a job as it is. Press Add, tick the pages or the games, and save them as a job there.',
       };
     }
     const importer = checkAddresses([url], importers)[0]?.importer;

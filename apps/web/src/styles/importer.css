@@ -1572,6 +1572,79 @@
   display: none;
 }
 
+/* Step 2 before anything is read: what the address typed has. */
+.add-what {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.add-what-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.add-what-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 8px;
+  background: var(--atlas-bg);
+}
+
+.add-what-url {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--atlas-muted);
+  font-size: 13px;
+}
+
+.add-what-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.add-what-next > span {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.add-after-note {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.add-after-note strong {
+  font-weight: 600;
+}
+
+.add-after-note small {
+  color: var(--atlas-muted);
+}
+
+/* Sessions of earlier addresses, below the steps: closed until opened. */
+.add-unfinished > summary {
+  cursor: pointer;
+}
+
+.add-unfinished:not([open]) {
+  gap: 0;
+}
+
 .choose-bar {
   display: flex;
   flex-wrap: wrap;

@@ -1,12 +1,14 @@
-import type { FoundHolds } from '@atlas/importer-api';
+import { findReader, type FoundHolds } from '@atlas/importer-api';
 import { create } from 'zustand';
 import { usedAdding } from './addingDefaults';
 import { refreshInLibrary, tickFound, type FoundGame, type FoundSource } from './findSources';
 import { showUnderOneTitle, type TitleMatch } from './gameGroups';
 import {
   addingOver,
+  loadImporters,
   onCloseAdding,
   showFind,
+  sitePauseMs,
   submitAddresses,
   useImport,
   type ImportPhase,
@@ -25,7 +27,9 @@ import { useAtlas } from './store';
  * say to add everything listed.
  *
  * A source is over when its steps end: what was added, a failure, or the
- * person going back without adding. The next starts after the pause; a
+ * person going back without adding. The next starts after the pause its
+ * site's rules file sets, as written (the app's own only when no file
+ * sets one, see {@link pauseBefore}); a
  * refusal or a person check stops them all, as it stops a session.
  * "Done" stops them too. When they are over, the sources of each game
  * are shown under one title, unless the defaults keep them apart.
@@ -202,7 +206,7 @@ export async function addFound(
   try {
     for (const source of sources) {
       if (!get().going) break;
-      if (lastEnd > 0) await pause(lastEnd + RUN_PAUSE_MS - Date.now());
+      if (lastEnd > 0) await pause(lastEnd + (await pauseBefore(source.address)) - Date.now());
       if (!get().going) break;
       update(source.key, { state: 'going' });
       const before = new Set(libraryIds());
@@ -233,6 +237,17 @@ export async function addFound(
     set({ going: false, nextAt: null });
     if (going || get().sources.some((one) => one.state === 'added')) await finish();
   }
+}
+
+/**
+ * The pause before a source's address is read: the one its site's rules
+ * file sets, as written, with no floor; the app's own ({@link RUN_PAUSE_MS})
+ * only when no file sets one, or when no importer of this app reads it.
+ */
+export async function pauseBefore(address: string): Promise<number> {
+  const importers = await loadImporters().catch(() => []);
+  const reader = findReader(importers, address);
+  return reader ? sitePauseMs(reader.importer, address) : RUN_PAUSE_MS;
 }
 
 /** Starts a source's steps, then waits for them to be over. */

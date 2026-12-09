@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import {
-  AddKept,
   AddPhaseBody,
   AddressBox,
   BrowseGames,
   ImporterNames,
+  UnfinishedSessions,
 } from '../components/AddFlow';
 import { useAddingBusy, useAddressTyped } from '../state/addingNow';
 import { AddingForm, UsedDefaults } from '../components/AddingChoices';
@@ -22,18 +22,23 @@ import {
   useAdding,
   useUsedAdding,
 } from '../state/addingDefaults';
-import { closeAdding, useImport, type ImportPhase } from '../state/importing';
+import { closeAdding, submitAddresses, useImport, type ImportPhase } from '../state/importing';
 import { saveAddressesAsJob, useImportJobs } from '../state/importJobs';
 import { openSiteRules } from '../state/libraryView';
 import {
   WAY_WORDS,
   atOnceWords,
+  holdsOfAll,
   hostOf,
   pauseWords,
   siteFactsOf,
+  useAddressesWhat,
   useSiteFacts,
+  type AddressWhat,
   type SiteFacts,
 } from '../state/siteFacts';
+import type { FoundHolds } from '@atlas/importer-api';
+import { showLibraryAdd } from '../state/libraryView';
 import { useGameFiles } from '../state/gameFiles';
 import { openSiteSetup } from '../state/siteSetup';
 import { localDay, pickPackFile } from '../state/packFile';
@@ -170,7 +175,7 @@ export function AddScreen() {
             <div className="sitelist-browse" data-testid="add-site-list">
               <p className="imp-note-line">
                 A site’s list of games opens in a window of its own the first time. You tick the
-                games to add, and each game’s pages are read one at a time.
+                games to add, and each game’s pages are read at the pace the site’s rules file sets.
               </p>
               <BrowseGames />
             </div>
@@ -266,6 +271,9 @@ function OneAddress() {
   const idle = phase.kind === 'idle' && !gameFiles;
   const reading = phase.kind === 'run' || phase.kind === 'done' || phase.kind === 'converting';
   const ended = phase.kind === 'done' || (phase.kind === 'run' && phase.run.status !== 'running');
+  // What the addresses typed are, known without reading them: for the words of steps 2 and 3.
+  const what = useAddressesWhat(typed === 'address' ? addresses : []);
+  const holds = typed === 'address' ? holdsOfAll(what) : null;
   return (
     <div className="add-one" data-testid="library-add-box" data-typed={typed}>
       <div className="page-body add-columns touch-scroll" data-scroll-root>
@@ -281,7 +289,11 @@ function OneAddress() {
             state={idle ? 'todo' : reading ? 'done' : 'now'}
             testId="add-step-what"
           >
-            {idle ? <AddKept /> : <AddPhaseBody />}
+            {idle ? (
+              <WhatTheAddressHas typed={typed} what={typed === 'address' ? what : []} />
+            ) : (
+              <AddPhaseBody />
+            )}
           </Step>
           <Step
             n={3}
@@ -289,11 +301,23 @@ function OneAddress() {
             state={idle ? 'todo' : ended ? 'done' : 'now'}
             testId="add-step-after"
           >
-            <AfterChoices urls={typed === 'address' ? addresses : []} />
+            <AfterChoices
+              urls={typed === 'address' ? addresses : []}
+              holds={holds}
+              picturesWithPages={what?.some((one) => one.picturesWithPages) ?? false}
+            />
           </Step>
+          {/* Sessions of earlier addresses: reachable here, never in place of the address typed now. */}
+          {idle ? <UnfinishedSessions /> : null}
         </div>
         <aside className="add-side" aria-label="What will happen">
-          <WhatWillHappen phase={phase} facts={facts} downloads={downloads} />
+          <WhatWillHappen
+            phase={phase}
+            facts={facts}
+            downloads={downloads}
+            holds={holds}
+            picturesWithPages={what?.some((one) => one.picturesWithPages) ?? false}
+          />
           {facts ? <SiteLimits facts={facts} /> : null}
         </aside>
       </div>
@@ -313,6 +337,125 @@ function OneAddress() {
           />
         </footer>
       ) : null}
+    </div>
+  );
+}
+
+/** "A map page", "A wiki's contents, which lists its pages": what an address is, before it is read. */
+function addressWords(one: AddressWhat): string {
+  const what = one.holds;
+  if (one.reads === 'catalogue') {
+    return what === 'map' ? 'A map site’s list of games' : 'A site’s list of games';
+  }
+  if (one.reads === 'game') {
+    if (what === 'map') return 'A game’s page on a map site, which lists its maps';
+    if (what === 'wiki') return 'A wiki’s contents, which lists its pages';
+    if (what === 'guide') return 'A guide’s contents, which lists its pages in order';
+    return 'A page that lists pages to choose from';
+  }
+  if (what === 'map') return 'A map page';
+  if (what === 'wiki') return 'A page of a wiki';
+  if (what === 'guide') return 'A page of a guide';
+  return 'A page';
+}
+
+/**
+ * Step 2 before anything is read: what the address typed now has, as far
+ * as Atlas knows without reading it, and the button that reads its list
+ * of pages. Once read, the pages to tick take its place (`AddPhaseBody`).
+ * Sessions of earlier addresses are not here: they are under Unfinished
+ * sessions, below the steps.
+ */
+function WhatTheAddressHas({
+  typed,
+  what,
+}: {
+  typed: 'name' | 'address' | 'none';
+  what: readonly AddressWhat[] | null;
+}) {
+  const draft = useImport((s) => s.draft);
+  const busy = useAddingBusy();
+  const { addresses } = useAddressTyped();
+  if (typed === 'none') {
+    return (
+      <p className="imp-note-line" data-testid="add-what-empty">
+        Type a game’s name or paste an address in step 1: what it has shows here.
+      </p>
+    );
+  }
+  if (typed === 'name') {
+    return (
+      <p className="imp-note-line" data-testid="add-what-find">
+        Press Find to look for this game’s maps, wikis and guides on the sites this app reads. What
+        is found shows here, for you to tick.
+      </p>
+    );
+  }
+  if (what === null) {
+    return (
+      <p className="imp-note-line muted" data-testid="add-what-looking">
+        Looking up the address…
+      </p>
+    );
+  }
+  const known = new Set(what.map((one) => one.url));
+  const unknown = addresses.filter((url) => !known.has(url));
+  const lists = what.some((one) => one.reads !== 'page');
+  const shown = what.slice(0, 25);
+  return (
+    <div className="add-what" data-testid="add-what">
+      <ul className="add-what-list" data-testid="add-what-list">
+        {shown.map((one) => (
+          <li
+            key={one.url}
+            data-testid="add-what-address"
+            data-reads={one.reads}
+            data-holds={one.holds ?? undefined}
+          >
+            <strong>{addressWords(one)}</strong>{' '}
+            <span className="muted small">read by {one.importer}</span>
+            <span className="imp-mono add-what-url">{one.url}</span>
+          </li>
+        ))}
+        {unknown.slice(0, Math.max(0, 25 - shown.length)).map((url) => (
+          <li key={url} data-testid="add-what-address" data-reads="none">
+            <strong>No importer of this app reads this address</strong>
+            <span className="imp-mono add-what-url">{url}</span>
+          </li>
+        ))}
+      </ul>
+      {what.length + unknown.length > 25 ? (
+        <p className="muted small">
+          And {plural(what.length + unknown.length - 25, 'more address', 'more addresses')}.
+        </p>
+      ) : null}
+      {what.length === 0 ? null : lists ? (
+        <p className="add-what-next" data-testid="add-what-next">
+          <span>
+            Atlas reads {what.length === 1 ? 'this address' : 'these addresses'} to list{' '}
+            {what.length === 1 ? 'its' : 'their'} pages; then they show here, for you to tick.
+            Nothing else is read until you say so.
+          </span>
+          <button
+            type="button"
+            className="button button-primary"
+            data-testid="add-what-list-pages"
+            disabled={busy}
+            onClick={() => {
+              showLibraryAdd();
+              void submitAddresses(draft);
+            }}
+          >
+            List what it has
+          </button>
+        </p>
+      ) : (
+        <p className="imp-note-line" data-testid="add-what-next">
+          {what.length === 1
+            ? 'This page is read as it is, so there is nothing to tick. Press Add in step 1 to read it.'
+            : 'These pages are read as they are, in this order, so there is nothing to tick. Press Add in step 1 to read them.'}
+        </p>
+      )}
     </div>
   );
 }
@@ -370,7 +513,17 @@ function SiteLine({ url, facts, count }: { url: string; facts: SiteFacts | null;
  * other settings of adding for this time. Settings, Adding, changes them
  * for good.
  */
-function AfterChoices({ urls }: { urls: readonly string[] }) {
+function AfterChoices({
+  urls,
+  holds,
+  picturesWithPages,
+}: {
+  urls: readonly string[];
+  /** What the addresses typed add, when that is one thing and known. */
+  holds: FoundHolds | null;
+  /** The pictures of their pages come with them as they are read. */
+  picturesWithPages: boolean;
+}) {
   const used = useUsedAdding();
   const changed = useAdding((s) => Object.keys(s.thisTime).length > 0);
   const downloads = useAtlas((s) => __ATLAS_DOWNLOADS__ && downloadsOffered(s));
@@ -379,22 +532,43 @@ function AfterChoices({ urls }: { urls: readonly string[] }) {
     <div className="add-after" data-testid="add-advanced" data-open="true">
       {downloads ? (
         <>
-          <div className="add-after-row">
-            <Switch
-              checked={used.downloadImages}
-              testId="this-time-downloadImages"
-              onChange={(on) => {
-                setThisTime('downloadImages', on);
-              }}
-            >
-              <strong>Download a map’s images</strong>
-              <small>As soon as the map is added, for your own use.</small>
-            </Switch>
-            <InfoTip label="About downloading a map’s images">
-              Off, a map is added without its images, and its card in Imports offers to download
-              them. A wiki’s pictures are chosen under Pictures of its import.
-            </InfoTip>
-          </div>
+          {holds === 'wiki' || holds === 'guide' ? (
+            // A wiki or a guide has no map images: its pictures are its pages'.
+            <div className="add-after-row" data-testid="this-time-pictures">
+              <span className="add-after-note">
+                <strong>The {holds}’s pictures</strong>
+                <small>
+                  {picturesWithPages
+                    ? `Downloaded with its pages as they are read, for your own use, at the size set under Pictures.`
+                    : `Chosen under Pictures of its import, once its pages are read.`}
+                </small>
+              </span>
+            </div>
+          ) : (
+            <div className="add-after-row">
+              <Switch
+                checked={used.downloadImages}
+                testId="this-time-downloadImages"
+                onChange={(on) => {
+                  setThisTime('downloadImages', on);
+                }}
+              >
+                <strong>
+                  {holds === 'map' ? 'Download the map’s images' : 'Download map images'}
+                </strong>
+                <small>
+                  {holds === 'map'
+                    ? 'As soon as the map is added, for your own use.'
+                    : 'For a map, as soon as it is added, for your own use. The pictures of a wiki or guide come with its pages.'}
+                </small>
+              </Switch>
+              <InfoTip label="About downloading map images">
+                {holds === 'map'
+                  ? 'Off, the map is added without its images, and its card in Imports offers to download them.'
+                  : 'Off, a map is added without its images, and its card in Imports offers to download them. This does not change the pictures of a wiki or guide: those are chosen under Pictures.'}
+              </InfoTip>
+            </div>
+          )}
           <div className="add-after-row">
             <Switch
               checked={used.autoPack}
@@ -474,15 +648,36 @@ function AfterChoices({ urls }: { urls: readonly string[] }) {
   );
 }
 
+/** What "Download the pictures" says, for what is added: a map's images, or a wiki's or guide's pictures. */
+function picturesNote(holds: FoundHolds | null, mapImages: boolean, withPages: boolean): string {
+  if (holds === 'wiki' || holds === 'guide') {
+    return withPages
+      ? `The ${holds}’s pictures come with its pages as they are read.`
+      : `The ${holds}’s pictures wait for you to choose them under Pictures of its import.`;
+  }
+  if (holds === 'map') {
+    return mapImages
+      ? 'The map’s images follow as soon as it is added.'
+      : 'Not now: its import offers them afterwards.';
+  }
+  return mapImages
+    ? 'A map’s images follow as soon as it is added. The pictures of a wiki or guide come as its import says.'
+    : 'Not now: its import offers them afterwards.';
+}
+
 /** "What will happen": the stages of this import, with how far each is. */
 function WhatWillHappen({
   phase,
   facts,
   downloads,
+  holds,
+  picturesWithPages,
 }: {
   phase: ImportPhase;
   facts: SiteFacts | null;
   downloads: boolean;
+  holds: FoundHolds | null;
+  picturesWithPages: boolean;
 }) {
   const queue = useImportJobs((s) => s.queue);
   const pages = pagesOf(phase);
@@ -545,9 +740,7 @@ function WhatWillHappen({
       list.push({
         id: 'pictures',
         title: 'Download the pictures',
-        note: used.downloadImages
-          ? 'A map’s images follow as soon as it is added. A wiki’s pictures wait for you to choose them.'
-          : 'Not now: its import offers them afterwards.',
+        note: picturesNote(holds, used.downloadImages, picturesWithPages),
         state: 'todo',
         icon: 'image',
       });
@@ -562,7 +755,16 @@ function WhatWillHappen({
       });
     }
     return list;
-  }, [phase, facts, pages, downloads, used.downloadImages, used.autoPack]);
+  }, [
+    phase,
+    facts,
+    pages,
+    downloads,
+    used.downloadImages,
+    used.autoPack,
+    holds,
+    picturesWithPages,
+  ]);
   // Whether another job reads the same site now: then a job added waits its turn.
   const sameSite = facts
     ? queue.find(

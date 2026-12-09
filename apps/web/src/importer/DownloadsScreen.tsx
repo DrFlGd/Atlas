@@ -44,7 +44,7 @@ import { useImportStatus } from '../state/importStatus';
 import { isActive, isOver, type OpenPage, type QueueEntry } from '../state/jobQueue';
 import { JOB_STATUS_WORDS, diagnosticsLines } from '../state/jobWords';
 import { openImport, openSiteRules, showLibraryAdd } from '../state/libraryView';
-import { gameTitle, noun, runDone, runningRun, videosNowText } from '../state/nowLine';
+import { downloadLabel, gameTitle, runDone, runningRun, videosNowText } from '../state/nowLine';
 import { WAY_WORDS, atOnceWords, hostOf, pauseWords, useSiteFacts } from '../state/siteFacts';
 import { useAtlas } from '../state/store';
 import { stopVideos, useVideoImport, videosGoing } from '../state/videoImport';
@@ -432,9 +432,7 @@ export function DownloadsScreen() {
                       <UiIcon name={entry.job.state === 'done' ? 'check' : 'pause'} size={16} />
                       <span className="imp-grow">
                         <strong>{gameTitle(entry)}</strong>{' '}
-                        <span className="muted">
-                          {noun(entry) === 'photos' ? 'Location photos' : 'Map images'}
-                        </span>
+                        <span className="muted">{downloadLabel(entry)}</span>
                         <span className="downloads-done-line muted">
                           {entry.job.state === 'cancelled'
                             ? `Stopped, ${count(entry.job.saved)} kept`
@@ -1212,7 +1210,7 @@ function DownloadItem({
   const pending = useDownloadsView((s) => s.pending);
   const [cancelling, setCancelling] = useState(false);
   const { job } = entry;
-  const what = noun(entry) === 'photos' ? 'Location photos' : 'Map images';
+  const what = downloadLabel(entry);
   const at = queued.indexOf(entry);
   return (
     <li

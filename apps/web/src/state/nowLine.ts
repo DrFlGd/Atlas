@@ -17,11 +17,27 @@ export const whyText = (run: RunState) => {
   return why ? `. ${why.replace(/\.$/u, '')}` : '';
 };
 
-export const noun = (entry: JobEntry) => (entry.kind === 'photos' ? 'photos' : 'map images');
+/**
+ * Whether a download of pictures fetches photos of a map's locations: the
+ * shell names such a job "Location photos of …", and a job of the pictures
+ * of a wiki's or guide's pages "Pictures of …".
+ */
+const locationPhotos = (entry: JobEntry) =>
+  entry.kind === 'photos' && !entry.job.title.startsWith('Pictures of ');
 
-/** The game's title, without the "Location photos of" the shell puts before a photo job's. */
+/** What a download fetches, in a sentence: "map images", "photos" (of locations) or "pictures". */
+export const noun = (entry: JobEntry) =>
+  entry.kind !== 'photos' ? 'map images' : locationPhotos(entry) ? 'photos' : 'pictures';
+
+/** What a download fetches, as a label: "Map images", "Location photos" or "Pictures". */
+export const downloadLabel = (entry: JobEntry) =>
+  entry.kind !== 'photos' ? 'Map images' : locationPhotos(entry) ? 'Location photos' : 'Pictures';
+
+/** The game's title, without the "Location photos of" or "Pictures of" the shell puts before a photo job's. */
 export function gameTitle(entry: JobEntry): string {
-  return entry.job.title.replace(/^Location photos of /, '');
+  return entry.kind === 'photos'
+    ? entry.job.title.replace(/^(?:Location photos|Pictures) of /u, '')
+    : entry.job.title;
 }
 
 /** The run of pages being read, when it reads now. */

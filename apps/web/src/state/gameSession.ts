@@ -38,8 +38,11 @@ import { useAtlas } from './store';
  * each game in turn: its game page is read (a game with one map needs
  * none), and every page of it the importer can add that is not in the maps
  * folder yet is added, as a go of its own. Between two pages there is the
- * pause of the site's rules file, never less than the app's own, and only
- * one page is read at a time. A page fetched for one game at one of its
+ * pause of the site's rules file, as written, with no floor (the app's own
+ * only when no rules file sets one), and as many pages are read at once as
+ * that file allows (see `sitePaceOf` of `importing.ts`; a map site's
+ * importer has no rules file of its own, so a file in force that names its
+ * site sets both). A page fetched for one game at one of its
  * anchors (a list page of whole pictures, each game an anchor on it) is
  * asked for once in the session, not once for each game.
  *

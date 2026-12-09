@@ -105,7 +105,7 @@ export const STALE_NOTE = 'the window still shows the page read before';
 export type Reading = 'map' | 'game' | 'catalogue' | 'finder';
 
 export const READING_NOUN: Record<Reading, string> = {
-  map: 'the map data',
+  map: 'its data',
   game: 'the list of its pages',
   catalogue: 'the list of games',
   finder: 'its list',
@@ -363,7 +363,7 @@ export class PageWindows {
         readFrom(undefined);
         await letGo();
         const said = noteText(lastNote);
-        const message = `The page did not provide ${READING_NOUN[reading]} within ${waitText(waitSeconds)}. If it asked you to sign in, to confirm you are a person or to wait, it may not have let the ${reading === 'map' ? 'map' : 'page'} load; you can try again later. Nothing was added.${said ? ` The last thing the reader said: ${said}.` : ''}`;
+        const message = `The page did not provide ${READING_NOUN[reading]} within ${waitText(waitSeconds)}. If it asked you to sign in, to confirm you are a person or to wait, it may not have let the page load; you can try again later. Nothing was added.${said ? ` The last thing the reader said: ${said}.` : ''}`;
         deps.report({ importerId: importer.id, outcome: 'timed-out', message });
         return { state: 'timed-out', message };
       }
