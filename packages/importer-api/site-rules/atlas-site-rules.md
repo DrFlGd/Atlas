@@ -25,9 +25,9 @@ You write a description of a site. You do not download the site. These rules hol
 
 **What you may read**
 
-- **Pages the owner saved come first.** Ask for a saved copy of the start page, two or three ordinary pages, and one page of each unusual form (a list page, a page with a table, a map page with its files).
-- **If you read the live site yourself,** read its `robots.txt` first and follow it. Then read at most ten pages, one at a time, with a pause of some seconds between them, under your own honest name. Never crawl the site to "see what is there": the sitemap or the menu tells you.
-- **Stop at the first refusal.** A refusal is an answer of 403 or 429, a page that asks whether you are a person, or a sign-in page. Do not try again another way. Write it in your report.
+- **Only pages the owner saved.** Ask for a saved copy of the start page, two or three ordinary pages, and one page of each unusual form (a list page, a page with a table, a map page with its files). Work from those files alone.
+- **Never read the live site yourself.** Do not send any request to the site, its `robots.txt` or its sitemap from your own machine or a cloud machine, not even one page. If you need another page, ask the owner to save it.
+- **If a saved page is a refusal** (a 403 or 429 page, a page that asks whether you are a person, or a sign-in page), do not look for another way in. Write it in your report.
 
 **What you never do**
 
