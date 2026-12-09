@@ -15,6 +15,13 @@
  *   had not written one, and its custom toggles (`.mw-customtoggle-…` for
  *   `#mw-customcollapsible-…`).
  *
+ * - tabs and folding parts marked the way the web marks them for any
+ *   reader (WAI-ARIA): a tab (`role="tab"`) of a `tablist` names its
+ *   panel by `aria-controls` and says it is shown by `aria-selected`; any
+ *   other element with `aria-expanded` that names parts by `aria-controls`
+ *   shows or hides them (an accordion's button, or what a page's reader
+ *   kept of it).
+ *
  * A `<details>` block folds by itself. The app switches only what it set
  * up here: the elements of a page are never run, only shown or hidden
  * (each element's own style, set by the app).
@@ -42,6 +49,9 @@ function show(el: Element, shown: boolean): void {
     style.removeProperty('display');
     el.removeAttribute('hidden');
     if (el.getAttribute('aria-hidden') === 'true') el.setAttribute('aria-hidden', 'false');
+    // A part the page's sheets hide but for a class its script set: shown as a block.
+    const view = el.ownerDocument.defaultView;
+    if (view?.getComputedStyle(el).display === 'none') style.setProperty('display', 'block');
   } else {
     style.setProperty('display', 'none');
   }
@@ -105,6 +115,64 @@ function oldShow(tabber: Element, index: number): void {
   Array.from(nav?.children ?? []).forEach((item, n) => {
     item.classList.toggle('tabberactive', n === index);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Tabs and folding parts marked as the web marks them (WAI-ARIA)
+
+/** The elements an element names by `aria-controls`, in the page. */
+function controlled(doc: Document, el: Element): Element[] {
+  return (el.getAttribute('aria-controls') ?? '')
+    .split(/\s+/u)
+    .filter(Boolean)
+    .flatMap((id) => doc.getElementById(id) ?? []);
+}
+
+/** The tabs of a tab list, not those of a list inside it. */
+const ariaTabs = (list: Element): Element[] =>
+  Array.from(list.querySelectorAll('[role="tab"][aria-controls]')).filter(
+    (tab) => tab.closest('[role="tablist"]') === list,
+  );
+
+/** The class names an attribute of a tab list holds, separated by spaces. */
+const classNames = (list: Element, attribute: string): string[] =>
+  (list.getAttribute(attribute) ?? '').split(/\s+/u).filter(Boolean).slice(0, 20);
+
+/** Gives an element the classes of one shown (`on`), or of one not shown (`off`). */
+function moveClasses(el: Element, shown: boolean, on: string[], off: string[]): void {
+  for (const name of on) el.classList.toggle(name, shown);
+  for (const name of off) el.classList.toggle(name, !shown);
+}
+
+/**
+ * Shows the panel of the tab at `index` of a tab list, and only it. Where
+ * the page's reader named the classes the site's script moves from tab to
+ * tab (`data-tab-on`, `data-tab-off`, `data-panel-on`, `data-panel-off` on
+ * the list), they are moved too, so the tab shown looks as the site shows it.
+ */
+function ariaTabShow(doc: Document, list: Element, index: number): void {
+  const tabOn = classNames(list, 'data-tab-on');
+  const tabOff = classNames(list, 'data-tab-off');
+  const panelOn = classNames(list, 'data-panel-on');
+  const panelOff = classNames(list, 'data-panel-off');
+  ariaTabs(list).forEach((tab, n) => {
+    tab.setAttribute('aria-selected', n === index ? 'true' : 'false');
+    moveClasses(tab, n === index, tabOn, tabOff);
+    for (const panel of controlled(doc, tab)) {
+      moveClasses(panel, n === index, panelOn, panelOff);
+      show(panel, n === index);
+    }
+  });
+}
+
+/** Shows or hides what an element with `aria-expanded` names, and says so on it. */
+function disclose(doc: Document, control: Element): boolean {
+  const parts = controlled(doc, control);
+  if (parts.length === 0) return false;
+  const open = control.getAttribute('aria-expanded') !== 'true';
+  control.setAttribute('aria-expanded', open ? 'true' : 'false');
+  for (const part of parts) show(part, open);
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -213,6 +281,13 @@ export function prepareSwitches(doc: Document): void {
     const current = blocks.findIndex((block) => !block.classList.contains('tabbertabhide'));
     oldShow(tabber, Math.max(current, 0));
   }
+  for (const list of Array.from(doc.querySelectorAll('[role="tablist"]'))) {
+    if (count++ >= MAX_SWITCHES) return;
+    const tabs = ariaTabs(list);
+    if (tabs.length === 0) continue;
+    const current = tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true');
+    ariaTabShow(doc, list, Math.max(current, 0));
+  }
   for (const section of Array.from(doc.querySelectorAll('.mw-collapsible'))) {
     if (count++ >= MAX_SWITCHES) return;
     const hasToggle = Array.from(section.querySelectorAll('.mw-collapsible-toggle')).some(
@@ -225,7 +300,7 @@ export function prepareSwitches(doc: Document): void {
 
 /**
  * Switches what a press at `target` asks for: a tab, a folding section's
- * button, or a custom toggle. Whether it switched anything.
+ * button, a custom toggle, or a part marked as the web marks tabs and folds. Whether it switched anything.
  */
 export function switchAt(doc: Document, target: EventTarget | null): boolean {
   const wds = closestOf(target, '.wds-tabs__tab');
@@ -252,6 +327,14 @@ export function switchAt(doc: Document, target: EventTarget | null): boolean {
     fold(section, !folded(section));
     return true;
   }
+  const tab = closestOf(target, '[role="tab"][aria-controls]');
+  const list = tab?.closest('[role="tablist"]');
+  if (tab && list) {
+    ariaTabShow(doc, list, ariaTabs(list).indexOf(tab));
+    return true;
+  }
+  const control = closestOf(target, '[aria-expanded][aria-controls]');
+  if (control && control.getAttribute('role') !== 'tab' && disclose(doc, control)) return true;
   const custom = closestOf(target, '[class*="mw-customtoggle-"]');
   if (custom) {
     const names = Array.from(custom.classList)

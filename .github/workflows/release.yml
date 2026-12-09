@@ -185,6 +185,18 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.41.2
+
+          - **Original page:** tabs switch when you press them, and rows that open (such as a guide's Essentials) keep their title and arrow on one line and open when pressed.
+          - Rules files can follow the links of more parts of a page ("contents.also") and the addresses a page's scripts hold ("contents.scripts"), for menus a script fills.
+          - Steam: two changes to the Steam shortcuts in the same moment no longer lose the first backup.
+          - **Atlas Importer speaks of a map, wiki or guide** to match the address you add: the pictures switch, What will happen, Downloads and the activity log.
+          - **No 3-second floor:** map sites and sites found by a game's name follow the pause and pages at once of a rules file that names the site. Map sites without one still read one page at a time, 3 seconds apart.
+          - **Step 2, What to read,** shows what the address you typed holds, with **List what it has**; earlier unfinished sessions are in their own **Unfinished sessions** box.
+          - Deleting an import from **More** stays in Import.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.41.1
 
           - **Site settings** in the Atlas Importer give each setting room for its choices, also in a narrower window.

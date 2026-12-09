@@ -1886,6 +1886,18 @@ describe('the additions of the general reader', () => {
     expect(fields(file({ contents: { from: 'sitemap', groups: 'li.group' } }))).toEqual([
       'parts[0].contents.groups',
     ]);
+    // Pages the text does not link to, for a part read from link to link: links of other parts
+    // of the page, and the addresses its scripts hold.
+    ok(file({ contents: { from: 'links', also: 'aside .related', scripts: true } }));
+    expect(
+      fields(file({ contents: { from: 'sitemap', also: 'aside .related', scripts: false } })),
+    ).toEqual(['parts[0].contents.also', 'parts[0].contents.scripts']);
+    expect(problems(file({ contents: { from: 'menu', links: 'nav a', scripts: true } }))).toEqual([
+      { field: 'parts[0].contents.scripts', message: 'is only for "from": "links"' },
+    ]);
+    expect(fields(file({ contents: { from: 'links', scripts: 'yes' } }))).toEqual([
+      'parts[0].contents.scripts',
+    ]);
     ok(file({ article: { content: 'main', credit: '.byline' } }));
     // Credit in several places of a page: the writer and the date, at most five selectors.
     ok(file({ article: { content: 'main', credit: ['.byline', '.updated'] } }));

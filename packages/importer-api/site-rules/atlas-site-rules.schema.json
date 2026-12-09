@@ -1187,6 +1187,12 @@
                       },
                       "follow": {
                         "type": "boolean"
+                      },
+                      "also": {
+                        "type": "string"
+                      },
+                      "scripts": {
+                        "type": "boolean"
                       }
                     },
                     "required": ["from"],
@@ -1997,6 +2003,12 @@
                         "type": "string"
                       },
                       "follow": {
+                        "type": "boolean"
+                      },
+                      "also": {
+                        "type": "string"
+                      },
+                      "scripts": {
                         "type": "boolean"
                       }
                     },

@@ -485,10 +485,15 @@ const TABS_PAGE = {
 <section class="tabber__section"><article class="tabber__panel" id="tabber-a"><p>Waves</p></article><article class="tabber__panel" id="tabber-b"><p>Sheep</p></article></section></div>
 <table class="wikitable mw-collapsible mw-collapsed"><tr><th>Drops</th></tr><tr><td>Silver key</td></tr></table>
 <div class="mw-collapsible"><div class="mw-collapsible-content"><p>Long story</p></div></div>
+<div class="tides" role="tablist" data-tab-on="tide-on" data-tab-off="tide-off"><div class="tide-names"><span class="tide-on" role="tab" aria-controls="tide-high" aria-selected="true">High tide</span>
+<span class="tide-off" role="tab" aria-controls="tide-low" aria-selected="false">Low tide</span></div>
+<div class="tide tide-shown" id="tide-high" role="tabpanel"><p>Boats float</p></div><div class="tide" id="tide-low" role="tabpanel"><p>Crabs walk</p></div></div>
+<ul class="folds"><li><h3><span class="fold-row" aria-expanded="false" aria-controls="fold-gear">Gear <svg width="8" height="8"></svg></span></h3>
+<div id="fold-gear" hidden><p>A lantern and a rope</p></div></li></ul>
 </div></body></html>`,
   sheets: [
     {
-      text: '.wds-tab__content { display: none; } .wds-tab__content.wds-is-current { display: block; }',
+      text: '.wds-tab__content { display: none; } .wds-tab__content.wds-is-current { display: block; } .tide { display: none; } .tide.tide-shown { display: block; } .fold-row { display: flex; }',
     },
   ],
 };
@@ -544,6 +549,26 @@ test.describe('tabs and folding sections of the original page', () => {
     await expect(inside.getByText('Long story')).toBeVisible();
     await inside.locator('div.mw-collapsible').getByRole('button', { name: 'hide' }).click();
     await expect(inside.getByText('Long story')).toBeHidden();
+
+    // Tabs and a folding part marked as the web marks them, as a page's reader may keep them.
+    await expect(inside.getByText('Boats float')).toBeVisible();
+    await expect(inside.getByText('Crabs walk')).toBeHidden();
+    await inside.getByRole('tab', { name: 'Low tide' }).click();
+    await expect(inside.getByText('Crabs walk')).toBeVisible();
+    await expect(inside.getByText('Boats float')).toBeHidden();
+    await expect(inside.getByRole('tab', { name: 'Low tide' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    // The classes the reader named move with the tab shown.
+    await expect(inside.getByRole('tab', { name: 'Low tide' })).toHaveClass('tide-on');
+    await expect(inside.getByRole('tab', { name: 'High tide' })).toHaveClass('tide-off');
+    await expect(inside.getByText('A lantern and a rope')).toBeHidden();
+    await inside.getByText('Gear').click();
+    await expect(inside.getByText('A lantern and a rope')).toBeVisible();
+    await expect(inside.locator('.fold-row')).toHaveAttribute('aria-expanded', 'true');
+    await inside.getByText('Gear').click();
+    await expect(inside.getByText('A lantern and a rope')).toBeHidden();
 
     // Still the same page: nothing opened.
     await expect(page.getByTestId('guides-page').locator('h1')).toHaveText('Isle portal');
