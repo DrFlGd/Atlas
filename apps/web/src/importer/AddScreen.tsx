@@ -32,6 +32,7 @@ import {
   hostOf,
   pauseWords,
   siteFactsOf,
+  useAddressRefusals,
   useAddressesWhat,
   useSiteFacts,
   type AddressWhat,
@@ -376,6 +377,7 @@ function WhatTheAddressHas({
   const draft = useImport((s) => s.draft);
   const busy = useAddingBusy();
   const { addresses } = useAddressTyped();
+  const refusals = useAddressRefusals(typed === 'address' ? addresses : []);
   if (typed === 'none') {
     return (
       <p className="imp-note-line" data-testid="add-what-empty">
@@ -400,40 +402,59 @@ function WhatTheAddressHas({
   }
   const known = new Set(what.map((one) => one.url));
   const unknown = addresses.filter((url) => !known.has(url));
-  const lists = what.some((one) => one.reads !== 'page');
+  // An address an importer refuses is never read, whoever recognises it: said here, as Add says it.
+  const read = what.filter((one) => refusals[one.url] === undefined);
+  const lists = read.some((one) => one.reads !== 'page');
   const shown = what.slice(0, 25);
+  const refused = (url: string) => (
+    <li key={url} data-testid="add-what-address" data-reads="none" data-refused="true">
+      <strong>Atlas does not read this address</strong>
+      <span className="add-what-why" data-testid="add-what-refused">
+        {refusals[url]}
+      </span>
+      <span className="imp-mono add-what-url">{url}</span>
+    </li>
+  );
   return (
     <div className="add-what" data-testid="add-what">
       <ul className="add-what-list" data-testid="add-what-list">
-        {shown.map((one) => (
-          <li
-            key={one.url}
-            data-testid="add-what-address"
-            data-reads={one.reads}
-            data-holds={one.holds ?? undefined}
-          >
-            <strong>{addressWords(one)}</strong>{' '}
-            <span className="muted small">read by {one.importer}</span>
-            <span className="imp-mono add-what-url">{one.url}</span>
-          </li>
-        ))}
-        {unknown.slice(0, Math.max(0, 25 - shown.length)).map((url) => (
-          <li key={url} data-testid="add-what-address" data-reads="none">
-            <strong>No importer of this app reads this address</strong>
-            <span className="imp-mono add-what-url">{url}</span>
-          </li>
-        ))}
+        {shown.map((one) =>
+          refusals[one.url] !== undefined ? (
+            refused(one.url)
+          ) : (
+            <li
+              key={one.url}
+              data-testid="add-what-address"
+              data-reads={one.reads}
+              data-holds={one.holds ?? undefined}
+            >
+              <strong>{addressWords(one)}</strong>{' '}
+              <span className="muted small">read by {one.importer}</span>
+              <span className="imp-mono add-what-url">{one.url}</span>
+            </li>
+          ),
+        )}
+        {unknown.slice(0, Math.max(0, 25 - shown.length)).map((url) =>
+          refusals[url] !== undefined ? (
+            refused(url)
+          ) : (
+            <li key={url} data-testid="add-what-address" data-reads="none">
+              <strong>No importer of this app reads this address</strong>
+              <span className="imp-mono add-what-url">{url}</span>
+            </li>
+          ),
+        )}
       </ul>
       {what.length + unknown.length > 25 ? (
         <p className="muted small">
           And {plural(what.length + unknown.length - 25, 'more address', 'more addresses')}.
         </p>
       ) : null}
-      {what.length === 0 ? null : lists ? (
+      {read.length === 0 ? null : lists ? (
         <p className="add-what-next" data-testid="add-what-next">
           <span>
-            Atlas reads {what.length === 1 ? 'this address' : 'these addresses'} to list{' '}
-            {what.length === 1 ? 'its' : 'their'} pages; then they show here, for you to tick.
+            Atlas reads {read.length === 1 ? 'this address' : 'these addresses'} to list{' '}
+            {read.length === 1 ? 'its' : 'their'} pages; then they show here, for you to tick.
             Nothing else is read until you say so.
           </span>
           <button
@@ -451,7 +472,7 @@ function WhatTheAddressHas({
         </p>
       ) : (
         <p className="imp-note-line" data-testid="add-what-next">
-          {what.length === 1
+          {read.length === 1
             ? 'This page is read as it is, so there is nothing to tick. Press Add in step 1 to read it.'
             : 'These pages are read as they are, in this order, so there is nothing to tick. Press Add in step 1 to read them.'}
         </p>
@@ -709,7 +730,7 @@ function WhatWillHappen({
           ? 'Done: the address was read.'
           : finding
             ? phase.kind === 'failed'
-              ? 'The address could not be read.'
+              ? 'Stopped: step 2 says why.'
               : 'Reading the address now.'
             : 'Atlas reads the address and lists what it has.',
         state: found ? 'done' : finding ? 'now' : 'todo',

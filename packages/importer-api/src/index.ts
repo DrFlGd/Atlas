@@ -1710,7 +1710,8 @@ export interface ListedPage {
    * its address ({@link AtlasImporter.matches}); a map page must be one it
    * recognises. Other pages are listed as not supported yet, so an importer
    * that learns to read them later only has to accept their addresses.
-   * {@link HOME_PAGE_KIND} is the site's own home page.
+   * {@link HOME_PAGE_KIND} is the site's own home page;
+   * {@link SECTION_PAGE_KIND} a page that leads a section of the site's menu.
    */
   kind: string;
   /** The page's name as the site shows it. */
@@ -2730,6 +2731,16 @@ const failureSchema = z.object({
  * kind lists it as any other page.
  */
 export const HOME_PAGE_KIND = 'home-page';
+
+/**
+ * The kind of a listed page that leads a section of the site's menu (a
+ * game's guides, its tier lists), where the address read lists the sections
+ * of a game's home that has no text of its own: an app that knows it ticks
+ * it at first, as the home page, so the pages the sections lead to are read
+ * with them as the person chose to follow links. An app that does not know
+ * the kind lists it as any other page.
+ */
+export const SECTION_PAGE_KIND = 'section';
 
 const listedPageSchema = z.strictObject({
   url: z.string().min(1).max(MAX_ADDRESS_CHARS),

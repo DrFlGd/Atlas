@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { HOME_PAGE_KIND, type CatalogueGame, type ListedPage } from '@atlas/importer-api';
+import {
+  HOME_PAGE_KIND,
+  SECTION_PAGE_KIND,
+  type CatalogueGame,
+  type ListedPage,
+} from '@atlas/importer-api';
 import {
   choiceGame,
   choicePageKey,
@@ -132,6 +137,31 @@ describe('choiceGame', () => {
       added: true,
       checked: false,
     });
+  });
+
+  it('ticks the pages that lead the sections of a game’s home, until each is added', () => {
+    const section = (slug: string, title: string): ListedPage => ({
+      url: `${SITE}/test-valley/checklists/${slug}`,
+      kind: SECTION_PAGE_KIND,
+      title,
+    });
+    const pages = [section('builds', 'Builds'), section('routes', 'Routes')];
+    const options = { key: 'test-valley', title: 'Test valley', importer, packId: null };
+    const fresh = choiceGame({ ...options, listed: pages, recorded: [], tick: false });
+    expect(fresh.pages.map((page) => [page.title, page.checked])).toEqual([
+      ['Builds', true],
+      ['Routes', true],
+    ]);
+    const again = choiceGame({
+      ...options,
+      listed: pages,
+      recorded: [{ url: pages[0]!.url, mapId: null }],
+      tick: false,
+    });
+    expect(again.pages.map((page) => [page.title, page.added, page.checked])).toEqual([
+      ['Builds', true, false],
+      ['Routes', false, true],
+    ]);
   });
 });
 

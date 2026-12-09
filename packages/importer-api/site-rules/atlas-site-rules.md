@@ -364,6 +364,7 @@ An address is a page of the part when it is on one of `site.hosts`, matches an `
 - Use `menu` when one page lists every page, as guides often do.
 - Use `links` when there is neither. The Importer then starts at `start` and follows links from page to page.
 - With `links`, a page of the part that only a drop-down menu filled by a script, or a list the text leaves out, leads to is found through `scripts` or `also`. Without them, such a page is read only when the text of a page read links to it.
+- With `links`, where `menu.sections` names the page that leads each section (see "The menu of a wiki"), the address of `start` given on its own is the game's home: Atlas lists those pages for the owner to tick, ticked at first, and reads the pages they link to as the owner chose to follow links. The start's own page is listed with them only where it has text where `article.content` says, so a home that is a page of news gives no page of its own.
 
 You do not describe the page tree. The Importer builds it from the menu's levels, each page's path line, the links between pages and their headings, as it does for every wiki.
 
@@ -661,7 +662,7 @@ The section `menu` of a wiki or guide part (and of a reader's defaults) changes 
 }
 ```
 
-A guide site whose top bar holds drop-downs that a script fills names its sections itself. Each page goes to the first section whose `page` or `pages` matches its address, and pieces such as `{game}` are those of the part's `start`:
+A guide site whose top bar holds drop-downs that a script fills names its sections itself. Each page goes to the first section whose `page` or `pages` matches its address, and pieces such as `{game}` are those of the part's `start`. As this part is read from link to link, its start address (`/{game}` with a game's piece) lists the pages that lead the sections, `/{game}/getting-started` and `/{game}/category/builds`, to tick: a game's home that holds only news gives the owner its guides that way:
 
 ```json
 {

@@ -1607,6 +1607,12 @@
   font-size: 13px;
 }
 
+.add-what-why {
+  flex-basis: 100%;
+  min-width: 0;
+  font-size: 13px;
+}
+
 .add-what-next {
   display: flex;
   flex-wrap: wrap;
