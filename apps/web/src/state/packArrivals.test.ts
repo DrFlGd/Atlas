@@ -8,7 +8,13 @@ vi.mock('./actions', () => ({ reloadShownGame, notify, loadGame }));
 
 const openLibrary = vi.fn();
 const showGame = vi.fn(() => Promise.resolve());
-vi.mock('./libraryView', () => ({ libraryOffered: () => true, openLibrary, showGame }));
+const inImport = { now: false };
+vi.mock('./libraryView', () => ({
+  libraryOffered: () => true,
+  inImportWorkspace: () => inImport.now,
+  openLibrary,
+  showGame,
+}));
 
 /** The shell, as far as these steps use it: its two events and the Library. */
 const shell = {
@@ -240,6 +246,17 @@ describe('when the pack file of the game shown goes', () => {
       'error',
     );
     expect(openLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays in the Import workspace when the import was deleted there', () => {
+    inImport.now = true;
+    try {
+      shell.libraryChanged!(listing(2, [{ ...valley, fileVersion: { changed: 200, made: 1 } }]));
+      shell.libraryChanged!(listing(3, [other]));
+      expect(openLibrary).not.toHaveBeenCalled();
+    } finally {
+      inImport.now = false;
+    }
   });
 });
 

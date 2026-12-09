@@ -14,7 +14,7 @@ describe('import messages', () => {
     expect(unrecognisedMessage('ftp://example.com/map', ['Demo'])).toMatch(/starting with https/);
     expect(unrecognisedMessage('https://example.com/map', [])).toMatch(/has no importers/);
     expect(unrecognisedMessage('https://example.com/map', ['Demo', 'Other'])).toBe(
-      'None of the importers in this app recognises that address. It can add maps from: Demo, Other.',
+      'None of the importers in this app recognises that address. Its importers are: Demo, Other.',
     );
   });
 });

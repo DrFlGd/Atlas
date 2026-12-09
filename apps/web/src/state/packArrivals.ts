@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { desktop, type ListedPack, type Listing } from '../desktop';
 import { notify, reloadShownGame } from './actions';
 import { applyListing, openedOutcome, refreshLibrary } from './library';
-import { libraryOffered, openLibrary, showGame } from './libraryView';
+import { libraryOffered, openLibrary, inImportWorkspace, showGame } from './libraryView';
 import { useAtlas } from './store';
 
 /**
@@ -125,12 +125,13 @@ function checkShown(): void {
 /**
  * Takes in a listing the shell sent by itself: the Library updates (and
  * with it the note, see {@link followArrivals}), and the Library opens
- * when the game shown went.
+ * when the game shown went, unless the person is in the Import workspace
+ * (deleting an import from its More menu stays in Import).
  */
 export function takeListing(listing: Listing): void {
   if (applyListing(listing) !== 'gone') return;
   useArrival.setState({ note: null });
-  if (libraryOffered(get())) openLibrary();
+  if (libraryOffered(get()) && !inImportWorkspace()) openLibrary();
 }
 
 /**

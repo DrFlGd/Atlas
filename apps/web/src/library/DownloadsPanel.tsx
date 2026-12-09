@@ -22,6 +22,7 @@ import { stopRun, useImport } from '../state/importing';
 import { stopVideos, useVideoImport, videosGoing } from '../state/videoImport';
 import { stopReasonText } from '../state/importRun';
 import {
+  downloadLabel,
   gameTitle,
   moves,
   noun,
@@ -262,12 +263,11 @@ export function DownloadsPanel() {
                 data-key={entry.key}
               >
                 <span className="library-job-title">
-                  {noun(entry) === 'photos' ? 'Location photos' : 'Map images'} of{' '}
-                  {gameTitle(entry)}
+                  {downloadLabel(entry)} of {gameTitle(entry)}
                 </span>
                 <span className="muted small">
-                  {noun(entry) === 'photos'
-                    ? picturesLine(entry.job, 'photos')
+                  {entry.kind === 'photos'
+                    ? picturesLine(entry.job, noun(entry))
                     : `${numberFormat.format(entry.job.done)} of ${numberFormat.format(entry.job.total)}`}
                   , {downloadPercent(entry.job)}%
                   {entry.job.secondsLeft !== null
@@ -330,8 +330,7 @@ export function DownloadsPanel() {
                     data-state={entry.job.state}
                   >
                     <span className="library-job-title">
-                      {noun(entry) === 'photos' ? 'Location photos' : 'Map images'} of{' '}
-                      {gameTitle(entry)}
+                      {downloadLabel(entry)} of {gameTitle(entry)}
                     </span>
                     <span className="muted small">
                       {entry.job.state === 'paused'
@@ -424,8 +423,7 @@ export function DownloadsPanel() {
                 data-state="stopped"
               >
                 <span className="library-job-title">
-                  {noun(entry) === 'photos' ? 'Location photos' : 'Map images'} of{' '}
-                  {gameTitle(entry)}
+                  {downloadLabel(entry)} of {gameTitle(entry)}
                 </span>
                 <span className="small library-status-problem" data-testid="downloads-reason">
                   {entry.job.reason ?? 'It stopped.'}
@@ -466,8 +464,7 @@ export function DownloadsPanel() {
                   data-state={entry.job.state}
                 >
                   <span className="library-job-title">
-                    {noun(entry) === 'photos' ? 'Location photos' : 'Map images'} of{' '}
-                    {gameTitle(entry)}
+                    {downloadLabel(entry)} of {gameTitle(entry)}
                   </span>
                   <span className="muted small">
                     {entry.job.state === 'cancelled'

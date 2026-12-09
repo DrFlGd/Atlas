@@ -629,6 +629,11 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
   // Forget this wiki, from the pages kept for later: asked first, then all of it goes.
   await openAdd(page);
   await page.getByTestId('add-map-url').focus();
+  // Kept under Unfinished sessions, below the steps, closed until opened: never in step 2.
+  const unfinished = page.getByTestId('add-unfinished');
+  await expect(unfinished).toContainText('1 page left from earlier');
+  await expect(page.getByTestId('add-step-what').getByTestId('add-map-queued')).toHaveCount(0);
+  await unfinished.getByTestId('add-unfinished-open').click();
   const waiting = page.getByTestId('add-map-queued-game');
   await waiting.getByTestId('add-map-queued-forget-wiki').click();
   const forget = page.getByTestId('queued-forget-confirm');
@@ -638,6 +643,7 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
   );
   await forget.getByTestId('queued-forget-confirm-button').click();
   await expect(page.getByTestId('add-map-queued')).toHaveCount(0);
+  await expect(page.getByTestId('add-unfinished')).toHaveCount(0);
   await expect.poll(() => storedSetting(page, 'wikiSites:other-wikis')).toEqual({});
   expect(await storedSetting(page, 'wikiContents:other-wikis')).toEqual({});
   expect(await storedSetting(page, 'pageQueue:other-wikis')).toEqual([]);

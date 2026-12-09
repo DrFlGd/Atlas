@@ -41,7 +41,7 @@ describe('parseAddresses', () => {
     expect(more.tooMany).toBe(true);
     expect(more.addresses).toHaveLength(26);
     expect(tooManyMessage(26)).toBe(
-      'That is 26 addresses. This app adds at most 25 maps at a time, so remove some and add them afterwards.',
+      'That is 26 addresses. This app adds at most 25 pages at a time, so remove some and add them afterwards.',
     );
   });
 });
