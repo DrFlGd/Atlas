@@ -168,6 +168,33 @@ async function start(page: Page, another = false): Promise<void> {
   await expect(page.getByTestId('marker-count')).toHaveText('5,000');
 }
 
+/** Gives the demo world eighteen more maps, stand-ins of its second (`demo:map:deep`). */
+async function manyMaps(page: Page): Promise<void> {
+  await page.route('**/packs/demo/maps.json', async (route) => {
+    const response = await route.fetch();
+    const maps = (await response.json()) as { id: string; name: string }[];
+    const more = Array.from({ length: 18 }, (_, i) => ({
+      ...maps[1]!,
+      id: `demo:map:extra-${i + 1}`,
+      name: `Stand-in map ${i + 4}`,
+    }));
+    await route.fulfill({ json: [...maps, ...more] });
+  });
+  await page.route('**/packs/demo/layers.json', async (route) => {
+    const response = await route.fetch();
+    const layers = (await response.json()) as { id: string; mapId: string }[];
+    const deep = layers.filter((layer) => layer.mapId === 'demo:map:deep');
+    const more = Array.from({ length: 18 }, (_, i) =>
+      deep.map((layer) => ({
+        ...layer,
+        id: `${layer.id}-x${i + 1}`,
+        mapId: `demo:map:extra-${i + 1}`,
+      })),
+    ).flat();
+    await route.fulfill({ json: [...layers, ...more] });
+  });
+}
+
 async function openHome(page: Page): Promise<void> {
   await page.keyboard.press('Control+k');
   await page.getByTestId('game-switcher-home').click();
@@ -324,6 +351,39 @@ test.describe('in a wide window', () => {
     await expect(page.getByTestId('marker-count')).toHaveText('5,000');
     await page.getByTestId('section-guides').click();
     await expect(chip(page)).toHaveAttribute('data-source', 'wiki-b');
+    expect(errors.filter((e) => !e.includes('404'))).toEqual([]);
+  });
+
+  test('a game with many maps shows two rows of them, under its wikis and guides, until All maps is pressed', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    await manyMaps(page);
+    await start(page);
+    await openHome(page);
+    const home = page.getByTestId('game-home');
+    await expect(home.getByTestId('game-home-chip').first()).toHaveText('Maps 21');
+    const cards = home.getByTestId('game-home-map-card');
+    const all = home.getByTestId('game-home-all-maps');
+    await expect(all).toHaveText('All 21 maps');
+    await expect(all).toHaveAttribute('aria-expanded', 'false');
+    // Whole rows, two of them, the map shown last among them.
+    const rows = () =>
+      cards.evaluateAll(
+        (list) => new Set(list.map((card) => card.getBoundingClientRect().top)).size,
+      );
+    expect(await rows()).toBe(2);
+    expect(await cards.count()).toBeLessThan(21);
+    await expect(cards.first()).toHaveAttribute('aria-current', 'true');
+    // The wikis and guides stand above the maps, in view without scrolling past them.
+    const sources = await home.locator('#game-home-sources').boundingBox();
+    const maps = await home.locator('#game-home-maps').boundingBox();
+    expect(sources?.y ?? 0).toBeLessThan(maps?.y ?? 0);
+    await all.click();
+    await expect(cards).toHaveCount(21);
+    await expect(all).toHaveText('Fewer maps');
+    await all.click();
+    expect(await rows()).toBe(2);
     expect(errors.filter((e) => !e.includes('404'))).toEqual([]);
   });
 
