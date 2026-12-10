@@ -3223,7 +3223,7 @@ export function videoOfAddress(
     if (rule.host.replace(/^www\./u, '') !== host) continue;
     const wanted = pathParts(rule.path);
     if (wanted.length !== parts.length) continue;
-    let id: string | null = null;
+    let id = '';
     const fits = wanted.every((part, index) => {
       const at = parts[index]!;
       if (part === '*') return at.length > 0;
@@ -3234,7 +3234,7 @@ export function videoOfAddress(
       }
       return part === at;
     });
-    if (fits && id !== null) return watch.replace(VIDEO_ID_MARK, id);
+    if (fits && id !== '') return watch.replace(VIDEO_ID_MARK, id);
   }
   return null;
 }
@@ -3922,8 +3922,8 @@ export const followSteps = (follow: ContentsFollow | undefined): number =>
  */
 export function limitsOf(part: LimitSections, defaults?: LimitSections): FileLimits {
   const limits = part.pages?.limits ?? defaults?.pages?.limits;
-  const follow =
-    part.contents?.follow !== undefined ? part.contents.follow : defaults?.contents?.follow;
+  // `false` counts: only a follow left out comes from the defaults.
+  const follow = part.contents?.follow ?? defaults?.contents?.follow;
   return {
     picturePauseMs: part.pictures?.pauseMs ?? defaults?.pictures?.pauseMs ?? null,
     pictureConcurrency: part.pictures?.concurrency ?? defaults?.pictures?.concurrency ?? 1,
