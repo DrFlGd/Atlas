@@ -832,7 +832,7 @@ export function moveJob(id: string, by: -1 | 1): void {
 }
 
 /** What a job of pages read now from Add has besides what is kept: for its session only. */
-const readNowExtras = new Map<string, Pick<ReadNow, 'leftOut' | 'onEnd'>>();
+const readNowExtras = new Map<string, Pick<ReadNow, 'leftOut' | 'onEnd' | 'pageVideos'>>();
 
 /**
  * The end of a job of pages read now from Add: paused, it stays as any job
@@ -885,6 +885,7 @@ async function readNowJob(read: ReadNow): Promise<boolean> {
   readNowExtras.set(job.id, {
     ...(read.leftOut ? { leftOut: read.leftOut } : {}),
     ...(read.onEnd ? { onEnd: read.onEnd } : {}),
+    ...(read.pageVideos !== undefined ? { pageVideos: read.pageVideos } : {}),
   });
   showJobInAdd(job.id);
   await startJobNow(job.id);
@@ -1050,6 +1051,7 @@ function runPagesJob(
       ...(job.follow ? { follow: job.follow } : {}),
       ...(what.update ? { update: true } : {}),
       ...(extras?.leftOut ? { leftOut: extras.leftOut } : {}),
+      ...(extras?.pageVideos !== undefined ? { pageVideos: extras.pageVideos } : {}),
       ...(job.once ? { shownJob: job.id } : {}),
     }).finally(() => {
       jobRunsById.delete(job.id);

@@ -217,6 +217,7 @@ import {
   queuePageVideos,
   setPageVideoServices,
   withPageVideosKept,
+  type PageVideoChoice,
 } from './pageVideos';
 import { useAtlas } from './store';
 import {
@@ -2621,6 +2622,11 @@ export interface ReadNow {
   follow?: FollowLinks;
   update?: boolean;
   leftOut?: number;
+  /**
+   * The videos the pages show, as chosen in Add when the pages were read
+   * (null: not downloaded): a job that waits for its site keeps it.
+   */
+  pageVideos?: PageVideoChoice | null;
   /** Called with how the session ended, once it has: pages not read are kept for later. */
   onEnd?: (final: RunState | null) => Promise<void>;
 }
@@ -2664,6 +2670,8 @@ async function readNow(
       ...(follow ? { follow } : {}),
       ...(options.update ? { update: true } : {}),
       ...(leftOut > 0 ? { leftOut } : {}),
+      // As chosen now, for this time too, though the job waits and Add is closed meanwhile.
+      pageVideos: pageVideoChoice(),
       ...(onEnd ? { onEnd } : {}),
     });
     if (made) return;
@@ -2692,13 +2700,15 @@ async function runPages(
     job?: JobSessionHooks;
     /** The job's id, when Add is to show its session (see {@link showJobInAdd}). */
     shownJob?: string;
+    /** The videos the pages show, as chosen when they were read from Add (else as chosen now). */
+    pageVideos?: PageVideoChoice | null;
   } = {},
 ): Promise<RunState | null> {
   const { update = false, firstPauseMs = 0, follow, show = true, job, shownJob } = options;
   const shell = desktop;
   if (!shell) return null;
   // The videos the pages show, downloaded after the session as chosen when it started.
-  const videoChoice = pageVideoChoice();
+  const videoChoice = options.pageVideos !== undefined ? options.pageVideos : pageVideoChoice();
   const pageVideos = new Map<string, { game: string; page: string; links: PageVideoLink[] }>();
   const pages: {
     url: string;
@@ -5444,6 +5454,8 @@ export async function runJobPages(
     leftOut?: number;
     /** The job's id, when Add shows its session (pages read now from Add). */
     shownJob?: string;
+    /** The videos the pages show, as chosen in Add when the pages were read now. */
+    pageVideos?: PageVideoChoice | null;
   } = {},
 ): Promise<RunState | null> {
   const importers = await loadImporters();
@@ -5473,6 +5485,7 @@ export async function runJobPages(
         ...settings,
         job: options.job,
         ...(options.shownJob ? { shownJob: options.shownJob } : {}),
+        ...(options.pageVideos !== undefined ? { pageVideos: options.pageVideos } : {}),
       })
     : startRun(checked, leftOut, settings);
 }
