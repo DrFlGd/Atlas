@@ -319,7 +319,7 @@ pub fn from_base64(text: &str) -> Option<Vec<u8>> {
 
 use std::sync::Arc;
 
-use tauri::{ipc::Response, Runtime, State, WebviewWindow};
+use tauri::{ipc::Response, Runtime, State, Webview};
 
 use crate::{
     activity::{self, Area},
@@ -421,7 +421,7 @@ pub async fn own_pictures_delete_all(
 /// Asks for a picture to add as a photo (PNG, JPEG or WebP) and reads it;
 /// empty when the dialog is closed. The web app makes it smaller.
 #[tauri::command]
-pub async fn own_picture_pick<R: Runtime>(window: WebviewWindow<R>) -> Result<Response, String> {
+pub async fn own_picture_pick<R: Runtime>(window: Webview<R>) -> Result<Response, String> {
     desktop_only()?;
     #[cfg(target_os = "android")]
     {

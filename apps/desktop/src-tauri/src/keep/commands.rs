@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use serde::Deserialize;
-use tauri::{AppHandle, Runtime, State, WebviewWindow};
+use tauri::{AppHandle, Runtime, State, Webview};
 use tauri_plugin_opener::OpenerExt;
 
 use super::{
@@ -34,7 +34,7 @@ pub fn kept_packs_status(keeper: KeeperState<'_>) -> Status {
 /// a pack folder, is refused.
 #[tauri::command]
 pub async fn kept_packs_choose_folder<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     keeper: KeeperState<'_>,
     library: State<'_, Arc<Library>>,
 ) -> Result<Option<Status>, String> {

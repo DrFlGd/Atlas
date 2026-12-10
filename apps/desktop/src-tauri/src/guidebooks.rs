@@ -37,7 +37,7 @@ use atlas_pack::{
     MAX_GUIDEBOOK_TEXT_BYTES,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Runtime, WebviewWindow};
+use tauri::{AppHandle, Runtime, Webview};
 
 use crate::{
     activity::{self, Area},
@@ -387,7 +387,7 @@ fn new_token() -> String {
 /// closes the dialog. Desktop only.
 #[tauri::command]
 pub async fn guidebook_pick<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     picked: PickedState<'_>,
 ) -> Result<Option<PickedGuidebook>, String> {

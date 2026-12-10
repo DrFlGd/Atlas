@@ -58,6 +58,7 @@ import {
   sourceOfEntry,
   sourcePages,
 } from '../state/guideSources';
+import { leaveOfflineSite, readerArea, useOfflineView } from '../state/offlineView';
 import { canChangeOwnPages, changeContents, pageWidthOf, useOwnPages } from '../state/ownPages';
 import { useAtlas, type LoadedGame } from '../state/store';
 import { AddToBuildBar, AddToBuildButton } from './AddToBuild';
@@ -71,6 +72,8 @@ import { GuideAside, GuideBar } from './GuideLayout';
 import { loadPageLayout, pageLayoutOf, usePageLayouts } from '../state/pageLayoutChoice';
 import { ContinueReading, PreviousNext, SourceSwitcher } from './GuideSources';
 import { typingOrDialog, withKey } from './keys';
+import { OfflineSiteArea } from './OfflineSiteArea';
+import { useLookName } from './lookNames';
 import { PageLookMenu } from './PageLookMenu';
 import { PageWidthMenu } from './PageWidthMenu';
 import { applyLook, type PageLook } from '../guideLook';
@@ -83,6 +86,7 @@ import {
   canGoBack,
   canGoForward,
   currentMenuWay,
+  currentVisit,
   currentPlace,
   openPlace,
   readerBack,
@@ -538,6 +542,23 @@ function Reader({
   const place = currentPlace(reader);
   const body = useRef<HTMLDivElement>(null);
   const { contents } = guidesOf(game);
+  // "Offline site": the view's page of the game's offline copy, over the page area, for this visit only.
+  const visit = currentVisit(reader);
+  const offlineAsked = useOfflineView((s) => s.shown);
+  const offline =
+    offlineAsked?.visit === visit && offlineAsked.gameId === game.entry.id ? offlineAsked : null;
+  const backTo = useLookName(game);
+  useEffect(() => {
+    if (offlineAsked && !offline) leaveOfflineSite();
+  }, [offlineAsked, offline]);
+  // Guides on screen can show it; leaving Guides leaves it.
+  useEffect(() => {
+    const release = readerArea();
+    return () => {
+      release();
+      leaveOfflineSite();
+    };
+  }, []);
   // The wiki's own look, on the pages of the game itself (not those of another game read with it).
   const look = useShownLook(game);
   const ownSource = !view.shown || view.shown.gameId === game.pack.manifest.gameId;
@@ -573,9 +594,9 @@ function Reader({
       return;
     }
     root.scrollTop = scroll;
-    // Only when the place changes, not while it is scrolled.
+    // Only when the place changes, or shows again after the offline site, not while it is scrolled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reader.at, reader.visits.length, place, toSection]);
+  }, [reader.at, reader.visits.length, place, toSection, offline === null]);
 
   const frame = useRef(0);
   const onScroll = () => {
@@ -597,11 +618,11 @@ function Reader({
         <button
           type="button"
           className="touch-icon-button"
-          aria-label="Back"
-          title="Back"
+          aria-label={offline ? `Back to ${backTo}` : 'Back'}
+          title={offline ? `Back to ${backTo}` : 'Back'}
           data-testid="guides-back"
-          disabled={!canGoBack(reader)}
-          onClick={readerBack}
+          disabled={!offline && !canGoBack(reader)}
+          onClick={offline ? leaveOfflineSite : readerBack}
         >
           <UiIcon name="back" size={20} />
         </button>
@@ -644,7 +665,7 @@ function Reader({
             </button>
           </div>
         ) : null}
-        <PageLookMenu game={game} source={menu ? view.shown : undefined} />
+        <PageLookMenu game={game} source={menu ? view.shown : undefined} shownSource={view.shown} />
         {wide ? <PageWidthMenu game={game} /> : null}
         {wide ? null : menu ? (
           <button
@@ -685,6 +706,7 @@ function Reader({
         className="guides-body touch-scroll"
         data-scroll-root
         data-testid="guides-body"
+        hidden={offline !== null}
         onScroll={onScroll}
       >
         <div
@@ -733,6 +755,7 @@ function Reader({
           )}
         </div>
       </div>
+      {offline ? <OfflineSiteArea shown={offline} backTo={backTo} /> : null}
     </section>
   );
 }

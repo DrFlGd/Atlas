@@ -23,7 +23,9 @@ import { useGuideLinks } from '../state/guideLinks';
 import { entryLocations, mapEntryOptions, putEntryOnMap, useMapEntries } from '../state/mapEntries';
 import { followMapLink, useMapLinks } from '../state/mapLinks';
 import { notify } from '../state/actions';
-import { desktop, offlineSiteHolds, openOfflineSite, packFolderOf } from '../desktop';
+import { desktop, offlineSiteHolds, packFolderOf } from '../desktop';
+import { canShowInReader, showOfflineSite } from '../state/offlineView';
+import { currentVisit } from '../touch/reader';
 import { PAGE_VIDEO_ATTRIBUTE, TOOL_LINK_ATTRIBUTE } from '../markdown';
 import { shownVideo } from '../state/videoPlayer';
 import { PageVideos } from './PageVideo';
@@ -280,8 +282,8 @@ export function MarkdownBody({
           return;
         }
         // A link to a tool of the game's site (a planner): the game's offline
-        // copy of the site where it holds the page (desktop, Windows), else the
-        // system browser, as any web link.
+        // copy of the site where it holds the page (desktop, Windows), shown in
+        // the reader's page area, else the system browser, as any web link.
         const tool =
           event.target instanceof Element
             ? event.target.closest<HTMLAnchorElement>(`a[href][${TOOL_LINK_ATTRIBUTE}]`)
@@ -292,8 +294,16 @@ export function MarkdownBody({
           const url = tool.href;
           const owner = pageId ? sourceOfEntry(game, pageId) : undefined;
           const packId = packFolderOf((owner?.pack ?? game.pack).baseUrl.href) ?? game.entry.id;
+          const gameId = game.entry.id;
           void offlineSiteHolds(packId, url)
-            .then((holds) => (holds ? openOfflineSite(packId, url) : bridge.openExternal(url)))
+            .then((holds) => {
+              // Shown in the reader, over its page area, for the visit shown: Back leaves it.
+              if (holds && canShowInReader()) {
+                showOfflineSite({ packId, url, gameId, visit: currentVisit() });
+                return;
+              }
+              return bridge.openExternal(url);
+            })
             .catch((error: unknown) => {
               console.error(error);
             });

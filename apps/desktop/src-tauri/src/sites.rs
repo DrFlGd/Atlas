@@ -340,7 +340,7 @@ pub mod commands {
         blocking, desktop_only, file_name, save_text, LibraryState, SavedFile, TextFileKind,
     };
     use serde::Serialize;
-    use tauri::{AppHandle, Runtime, WebviewWindow};
+    use tauri::{AppHandle, Runtime, Webview};
 
     fn folder_of(library: &LibraryState<'_>) -> std::path::PathBuf {
         sites_folder(library.settings().dir())
@@ -366,7 +366,7 @@ pub mod commands {
     /// dialog was closed.
     #[tauri::command]
     pub async fn sites_pick<R: Runtime>(
-        window: WebviewWindow<R>,
+        window: Webview<R>,
     ) -> Result<Option<ChosenSiteFile>, String> {
         desktop_only()?;
         let dialog = crate::commands::file_dialog(&window, "Add a rules file")
@@ -390,7 +390,7 @@ pub mod commands {
     /// when the dialog was closed.
     #[tauri::command]
     pub async fn sites_pick_page<R: Runtime>(
-        window: WebviewWindow<R>,
+        window: Webview<R>,
     ) -> Result<Option<ChosenSiteFile>, String> {
         desktop_only()?;
         let dialog = crate::commands::file_dialog(&window, "Try on a saved page")
@@ -476,7 +476,7 @@ pub mod commands {
     #[tauri::command]
     pub async fn sites_save<R: Runtime>(
         app: AppHandle<R>,
-        window: WebviewWindow<R>,
+        window: Webview<R>,
         what: String,
         contents: String,
     ) -> Result<Option<SavedFile>, String> {

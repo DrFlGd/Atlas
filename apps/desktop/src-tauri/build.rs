@@ -132,7 +132,10 @@ const COMMANDS: &[&str] = &[
     "steam_set",
     "steam_restart",
     "offline_site_facts",
+    "offline_site_held",
     "offline_site_open",
+    "offline_site_place",
+    "offline_site_close",
 ];
 
 /// The commands of a build with the `downloads` feature: "Download map

@@ -1,10 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { LookChoice, PageLayout } from '@atlas/schema';
+import type { PageLayout } from '@atlas/schema';
 import { UiIcon } from '../components/icons';
-import { desktop, offlineSiteHolds, openOfflineSite, packFolderOf } from '../desktop';
-import { notify } from '../state/actions';
-import { sourceOfEntry, type GuideSource } from '../state/guideSources';
-import { guidesOf } from '../state/guides';
+import { desktop, offlineSiteFirstHeld } from '../desktop';
+import type { GuideSource } from '../state/guideSources';
 import { canChangeOwnPages, chooseLook, lookOf, useOwnPages } from '../state/ownPages';
 import { useOriginals } from '../state/originals';
 import {
@@ -13,27 +11,11 @@ import {
   pageLayoutOf,
   usePageLayouts,
 } from '../state/pageLayoutChoice';
+import { leaveOfflineSite, showOfflineSite, useOfflineView } from '../state/offlineView';
 import type { LoadedGame } from '../state/store';
-import { currentPlace, useReader } from './reader';
-
-/** The looks a wiki's pages are shown in, as the menu names them. */
-const LOOK_NAMES: readonly { look: LookChoice; name: string; says: string }[] = [
-  {
-    look: 'atlas',
-    name: 'Atlas look',
-    says: 'The app’s own fonts and colours, as every other page.',
-  },
-  {
-    look: 'wiki',
-    name: 'Wiki’s look',
-    says: 'The wiki’s own fonts, colours, backgrounds and boxes, as close as the app can show them.',
-  },
-  {
-    look: 'original',
-    name: 'Original page',
-    says: 'The page as you saved it, with the wiki’s own style sheets. Nothing of the site runs.',
-  },
-];
+import { NOT_HELD, offlineAskOf } from './offlineChoice';
+import { LOOK_NAMES } from './lookNames';
+import { currentPlace, currentVisit, useReader } from './reader';
 
 /**
  * The two layouts a source's pages are shown in (see `pageLayout.ts` in
@@ -53,35 +35,52 @@ const LAYOUT_NAMES: readonly { layout: PageLayout; name: string; says: string }[
   },
 ];
 
-/** The fourth choice: the page in the game's offline copy of its site, in a window of its own. */
+/** The fourth choice: the page in the game's offline copy of its site, shown in the reader. */
 const OFFLINE_NAME = {
   name: 'Offline site',
-  says: 'The site itself, with its own scripts, from what was saved with the game, in a window of its own. Nothing reaches the internet.',
+  says: 'The site itself, with its own scripts, from what was saved with the game. Nothing reaches the internet.',
 };
 
 /**
- * The game and address of the page shown, when the game keeps an offline
- * copy of its site that holds it and this app opens it (the desktop app on
- * Windows): for "Offline site". Null everywhere else.
+ * "Offline site" for the view shown, when the game keeps an offline copy
+ * of its site and this app shows it (the desktop app on Windows): the
+ * address it opens at, the first of the view's addresses the copy holds
+ * (see `offlineChoice.ts`), or why it cannot open (`url` null). Null
+ * everywhere else: the choice is not shown.
  */
-function useOfflinePage(game: LoadedGame): { packId: string; url: string } | null {
-  const place = useReader(currentPlace);
-  const guideId = place.kind === 'page' ? place.guideId : null;
-  const url = guideId ? guidesOf(game).contents.guide(guideId)?.source?.url : undefined;
-  const owner = guideId ? sourceOfEntry(game, guideId) : undefined;
-  const packId = packFolderOf((owner?.pack ?? game.pack).baseUrl.href) ?? game.entry.id;
-  const [held, setHeld] = useState<{ packId: string; url: string } | null>(null);
+export interface OfflineChoice {
+  packId: string;
+  url: string | null;
+  /** Why it cannot open, when `url` is null. */
+  why: string;
+  /** The visit of the reader it is for. */
+  visit: number;
+}
+
+function useOfflineChoice(game: LoadedGame, source: GuideSource | undefined): OfflineChoice | null {
+  const reader = useReader();
+  const place = currentPlace(reader);
+  const visit = currentVisit(reader);
+  const ask = offlineAskOf(game, place, source);
+  const key = `${ask.packId}\n${ask.what}\n${ask.urls.join('\n')}`;
+  const [found, setFound] = useState<{ key: string; url: string | null } | null>(null);
   useEffect(() => {
-    if (!desktop || !url) return;
+    if (!desktop) return;
     let current = true;
-    void offlineSiteHolds(packId, url).then((holds) => {
-      if (current) setHeld(holds ? { packId, url } : null);
+    // A view with no address of the site is asked about the game's home, only to know whether there is a copy.
+    const urls = ask.urls.length > 0 ? ask.urls : offlineAskOf(game, { kind: 'home' }, source).urls;
+    void offlineSiteFirstHeld(ask.packId, urls).then((held) => {
+      if (!current) return;
+      setFound(held ? { key, url: ask.urls.length > 0 ? held.url : null } : null);
     });
     return () => {
       current = false;
     };
-  }, [packId, url]);
-  return held !== null && held.packId === packId && held.url === url ? held : null;
+    // The key stands for the ask.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (found?.key !== key) return null;
+  return { packId: ask.packId, url: found.url, why: NOT_HELD[ask.what], visit };
 }
 
 /**
@@ -102,14 +101,24 @@ function useOfflinePage(game: LoadedGame): { packId: string; url: string } | nul
  * `GuideLayout.tsx`). The site's rules file says which a source has at
  * first; the person's choice is kept on this device, for that source
  * (see `pageLayoutChoice.ts`).
+ *
+ * Where the game keeps an offline copy of its site that this app shows
+ * (the desktop app on Windows), "Offline site" shows the view's page of
+ * the site in the reader's page area (see `OfflineSiteArea.tsx`): a page,
+ * a section's page or the game's home, as `offlineChoice.ts` says. Where
+ * the copy holds no address of the view, the choice is shown but cannot
+ * be chosen, with why. Any look chosen leaves it.
  */
 export function PageLookMenu({
   game,
   source,
+  shownSource,
 }: {
   game: LoadedGame;
   /** The source shown, where it has a menu: its layout can be chosen. */
   source?: GuideSource | undefined;
+  /** The source of the place shown, for "Offline site" (its home, its sections). */
+  shownSource?: GuideSource | undefined;
 }) {
   const state = useOwnPages();
   const choice = lookOf(game, state);
@@ -126,7 +135,10 @@ export function PageLookMenu({
   const siteLayout = source ? packPageLayout(source) : null;
   // The look is kept with the person's own pages; the layout on the device.
   const canLook = canChangeOwnPages(state);
-  const offline = useOfflinePage(game);
+  const offline = useOfflineChoice(game, shownSource ?? source);
+  const offlineShown = useOfflineView((s) => s.shown);
+  const inOffline =
+    offline !== null && offlineShown !== null && offlineShown.visit === offline.visit;
   const offered = lookOffered || layout !== null || offline !== null;
   const can = canLook || layout !== null || offline !== null;
   const shownChoices =
@@ -153,7 +165,11 @@ export function PageLookMenu({
   }, [open]);
   if (!offered) return null;
   const label = [
-    lookOffered ? `Look of the pages: ${names.find((item) => item.look === look)!.name}` : null,
+    inOffline
+      ? `Look of the pages: ${OFFLINE_NAME.name}`
+      : lookOffered
+        ? `Look of the pages: ${names.find((item) => item.look === look)!.name}`
+        : null,
     layout !== null
       ? `Layout of the pages: ${LAYOUT_NAMES.find((item) => item.layout === layout)!.name}`
       : null,
@@ -196,6 +212,7 @@ export function PageLookMenu({
         data-testid="guides-look"
         data-look={lookOffered ? look : undefined}
         data-layout={layout ?? undefined}
+        data-offline={inOffline ? 'shown' : undefined}
         disabled={!can}
         onClick={() => {
           setOpen(!open);
@@ -218,17 +235,18 @@ export function PageLookMenu({
               }}
               type="button"
               role="menuitemradio"
-              aria-checked={item.look === look}
+              aria-checked={item.look === look && !inOffline}
               className="guides-width-item"
               data-testid={`guides-look-${item.look}`}
               disabled={!canLook}
               onClick={() => {
+                leaveOfflineSite();
                 chooseLook(item.look);
                 setOpen(false);
               }}
             >
               <span className="guides-width-check" aria-hidden="true">
-                {item.look === look ? <UiIcon name="check" size={16} /> : null}
+                {item.look === look && !inOffline ? <UiIcon name="check" size={16} /> : null}
               </span>
               <span className="guides-width-words">
                 <span className="guides-width-name">
@@ -294,25 +312,33 @@ export function PageLookMenu({
                 items.current[shownChoices] = button;
               }}
               type="button"
-              role="menuitem"
+              role="menuitemradio"
+              aria-checked={inOffline}
               className={
                 shownChoices > 0 ? 'guides-width-item guides-width-item-apart' : 'guides-width-item'
               }
               data-testid="guides-look-offline"
+              disabled={offline.url === null}
+              title={offline.url === null ? offline.why : undefined}
               onClick={() => {
                 setOpen(false);
-                openOfflineSite(offline.packId, offline.url).catch((error: unknown) => {
-                  notify(
-                    `The offline site could not be opened: ${error instanceof Error ? error.message : String(error)}`,
-                    'error',
-                  );
+                if (offline.url === null) return;
+                showOfflineSite({
+                  packId: offline.packId,
+                  url: offline.url,
+                  gameId: game.entry.id,
+                  visit: offline.visit,
                 });
               }}
             >
-              <span className="guides-width-check" aria-hidden="true" />
+              <span className="guides-width-check" aria-hidden="true">
+                {inOffline ? <UiIcon name="check" size={16} /> : null}
+              </span>
               <span className="guides-width-words">
                 <span className="guides-width-name">{OFFLINE_NAME.name}</span>
-                <span className="guides-width-says">{OFFLINE_NAME.says}</span>
+                <span className="guides-width-says" data-testid="guides-look-offline-says">
+                  {offline.url === null ? offline.why : OFFLINE_NAME.says}
+                </span>
               </span>
             </button>
           ) : null}

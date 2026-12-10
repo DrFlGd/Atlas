@@ -145,3 +145,45 @@ fn reads_the_lists_as_written() {
         BTreeSet::from(["video_keep".to_owned()])
     );
 }
+
+/// The value of a capability's top-level `key`, if it has one.
+fn capability_list(capability: &str, key: &str) -> Option<Vec<String>> {
+    let value: serde_json::Value = serde_json::from_str(capability).expect("a capability is JSON");
+    value.get(key).map(|list| {
+        list.as_array()
+            .expect("a list")
+            .iter()
+            .map(|item| item.as_str().expect("a label").to_owned())
+            .collect()
+    })
+}
+
+/// The "Offline site" view is a second webview of the app's window
+/// (`offline/play.rs`): a capability that named the window, not the app's
+/// own webview, would grant the view every command too.
+#[test]
+fn capabilities_name_the_apps_own_webview_and_never_its_window() {
+    for (name, capability) in [
+        ("capabilities/main.json", MAIN_CAPABILITY),
+        (
+            "capabilities/downloads/main-downloads.json",
+            DOWNLOADS_CAPABILITY,
+        ),
+    ] {
+        assert_eq!(
+            capability_list(capability, "windows"),
+            None,
+            "{name} names windows: name the main webview instead"
+        );
+        assert_eq!(
+            capability_list(capability, "webviews"),
+            Some(vec![crate::MAIN_WINDOW.to_owned()]),
+            "{name} must name the main webview only"
+        );
+        assert!(
+            !capability.contains(&format!("\"{}\"", crate::offline::play::OFFLINE_VIEW))
+                && !capability.contains("\"remote\""),
+            "{name} must not reach the offline view or a remote page"
+        );
+    }
+}

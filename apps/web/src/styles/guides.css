@@ -2107,3 +2107,42 @@ img[data-opens-large]:focus-visible {
   background: #fff;
   color-scheme: light;
 }
+
+/*
+ * "Offline site" in the reader: a line that says what is shown, with the
+ * way back, over the area the shell's own view of the site stands over
+ * (see `OfflineSiteArea.tsx`). The area is empty: the view is drawn above it.
+ */
+.guides-offline {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.guides-offline-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+}
+
+.guides-offline-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guides-offline-area {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  background: var(--atlas-bg);
+}

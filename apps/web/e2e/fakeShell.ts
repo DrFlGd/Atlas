@@ -231,6 +231,17 @@ export interface MockShell {
     /** Milliseconds a download takes. */
     ms: number;
   };
+  /**
+   * The offline copies of sites the games keep (`offline/play.rs`): the
+   * addresses each game's copy holds, by pack id (none: no copy), whether
+   * this system shows them, and the calls for the view over the reader's
+   * page area, in order (`open` and `place` with the place asked).
+   */
+  offline: {
+    supported: boolean;
+    held: Record<string, string[]>;
+    calls: { command: string; url?: string; place?: Record<string, unknown> }[];
+  };
   /** The Sites folder: its files by name, and which are switched on (`sites.json`). */
   sites: {
     files: Record<string, string>;
@@ -410,6 +421,7 @@ function installFakeShell({
     jobsGoing: 0,
     reports: [],
     sites: { files: {}, switches: { on: {}, off: [] }, pick: null, page: null, saved: [] },
+    offline: { supported: true, held: {}, calls: [] },
     videos: {
       ready: false,
       inspect: {},
@@ -1181,6 +1193,38 @@ function installFakeShell({
       case 'video_stop':
       case 'video_discard':
         return null;
+      case 'offline_site_facts': {
+        const held = shell.offline.held[args.packId as string];
+        return {
+          supported: shell.offline.supported,
+          kept: held !== undefined,
+          holds: held?.includes(args.url as string) ?? false,
+        };
+      }
+      case 'offline_site_held': {
+        const held = shell.offline.held[args.packId as string];
+        return {
+          supported: shell.offline.supported,
+          kept: held !== undefined,
+          url: (args.urls as string[]).find((url) => held?.includes(url)) ?? null,
+        };
+      }
+      case 'offline_site_open':
+        shell.offline.calls.push({
+          command: 'open',
+          url: args.url as string,
+          place: args.place as Record<string, unknown>,
+        });
+        return null;
+      case 'offline_site_place':
+        shell.offline.calls.push({
+          command: 'place',
+          place: args.place as Record<string, unknown>,
+        });
+        return null;
+      case 'offline_site_close':
+        shell.offline.calls.push({ command: 'close' });
+        return true;
       case 'library_save_import': {
         const request = args.request as {
           packId: string;

@@ -368,6 +368,14 @@ impl Store {
             .is_some_and(|saved| is_page_type(&saved.content_type))
     }
 
+    /// The first of `addresses` that is a page the copy holds.
+    pub fn first_held<'a>(&self, addresses: &'a [String]) -> Option<&'a str> {
+        addresses
+            .iter()
+            .map(String::as_str)
+            .find(|address| self.holds_page(address))
+    }
+
     /// The answer to `request`, from the copy alone.
     pub fn answer(&self, request: &Request<'_>) -> Answer {
         let url = standard_url(request.url);
@@ -473,6 +481,99 @@ pub fn refusal(document: bool, cors: Vec<(String, String)>) -> Answer {
             Body::Bytes(b"Not saved for offline use".to_vec())
         },
         saved: false,
+    }
+}
+
+/// Hosts a session's summary of refused addresses names at most, and the
+/// addresses it names of each.
+pub const REFUSED_HOSTS_SHOWN: usize = 12;
+pub const REFUSED_ADDRESSES_SHOWN: usize = 3;
+/// Hosts one session counts refusals of at most.
+const MAX_REFUSED_HOSTS: usize = 200;
+/// An address in the summary is cut at this many characters.
+const MAX_REFUSED_CHARS: usize = 200;
+
+/// What one session of the offline view refused, by host, for one line of
+/// the activity log when it ends: so an address the copy lacks (a picture
+/// of a host its site's rules file does not name, say) shows in the log
+/// instead of only as a broken picture.
+#[derive(Debug, Default)]
+pub struct Refusals {
+    /// By host: how many, and the first addresses.
+    by_host: Vec<(String, usize, Vec<String>)>,
+    total: usize,
+}
+
+impl Refusals {
+    /// Counts a refused address.
+    pub fn note(&mut self, address: &str) {
+        self.total += 1;
+        let host = Url::parse(address)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .unwrap_or_else(|| "(no host)".to_owned());
+        let shown: String = crate::activity::clean(address)
+            .chars()
+            .take(MAX_REFUSED_CHARS)
+            .collect();
+        if let Some((_, count, first)) = self.by_host.iter_mut().find(|(one, ..)| *one == host) {
+            *count += 1;
+            if first.len() < REFUSED_ADDRESSES_SHOWN && !first.contains(&shown) {
+                first.push(shown);
+            }
+        } else if self.by_host.len() < MAX_REFUSED_HOSTS {
+            self.by_host.push((host, 1, vec![shown]));
+        }
+    }
+
+    /// How many addresses were refused.
+    pub fn total(&self) -> usize {
+        self.total
+    }
+
+    /// The line for the log: the hosts of the copy first, then the others,
+    /// each with its count and first addresses, most first; None when
+    /// nothing was refused.
+    pub fn summary(&self, store: &Store) -> Option<String> {
+        if self.total == 0 {
+            return None;
+        }
+        let mut hosts: Vec<&(String, usize, Vec<String>)> = self.by_host.iter().collect();
+        hosts.sort_by(|a, b| {
+            store
+                .has_host(&b.0)
+                .cmp(&store.has_host(&a.0))
+                .then(b.1.cmp(&a.1))
+                .then(a.0.cmp(&b.0))
+        });
+        let named: Vec<String> = hosts
+            .iter()
+            .take(REFUSED_HOSTS_SHOWN)
+            .map(|(host, count, first)| {
+                let whose = if store.has_host(host) {
+                    "a host of the copy, address not kept"
+                } else {
+                    "not a host of the copy"
+                };
+                format!("{host} {count} ({whose}: {})", first.join(", "))
+            })
+            .collect();
+        let more = hosts.len().saturating_sub(REFUSED_HOSTS_SHOWN);
+        Some(format!(
+            "The offline site refused {} {} it does not hold, by host: {}{}",
+            self.total,
+            if self.total == 1 {
+                "address"
+            } else {
+                "addresses"
+            },
+            named.join("; "),
+            if more > 0 {
+                format!("; and {more} other hosts")
+            } else {
+                String::new()
+            }
+        ))
     }
 }
 
@@ -817,6 +918,45 @@ mod tests {
             r##""#notice { display: none !important; }\ndiv:has(> p) { display: none !important; }""##
         ));
         assert!(!script.contains("a{}"));
+    }
+
+    #[test]
+    fn finds_the_first_page_it_holds_of_a_list() {
+        let store = store();
+        let list = [
+            "https://builds.example.org/lq/notes".to_owned(),
+            "https://data.example.org/profiles/lq/abc".to_owned(),
+            "https://builds.example.org/lq/planner/abc#top".to_owned(),
+        ];
+        // A page, not any answer kept: the profile is data.
+        assert_eq!(
+            store.first_held(&list),
+            Some("https://builds.example.org/lq/planner/abc#top")
+        );
+        assert_eq!(store.first_held(&list[..2]), None);
+        assert_eq!(store.first_held(&[]), None);
+    }
+
+    #[test]
+    fn sums_up_what_a_session_refused_by_host() {
+        let store = store();
+        let mut refused = Refusals::default();
+        assert_eq!(refused.summary(&store), None);
+        for n in 0..5 {
+            refused.note(&format!("https://ads.example.net/slot/{n}"));
+        }
+        refused.note("https://builds.example.org/icons/lamp.webp");
+        refused.note("https://builds.example.org/icons/lamp.webp");
+        refused.note("not an address");
+        assert_eq!(refused.total(), 8);
+        let line = refused.summary(&store).unwrap();
+        assert_eq!(
+            line,
+            "The offline site refused 8 addresses it does not hold, by host: \
+             builds.example.org 2 (a host of the copy, address not kept: https://builds.example.org/icons/lamp.webp); \
+             ads.example.net 5 (not a host of the copy: https://ads.example.net/slot/0, https://ads.example.net/slot/1, https://ads.example.net/slot/2); \
+             (no host) 1 (not a host of the copy: not an address)"
+        );
     }
 
     #[test]

@@ -20,7 +20,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager as _;
-use tauri::{AppHandle, Runtime, State, Url, WebviewWindow};
+use tauri::{AppHandle, Runtime, State, Url, Webview};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
@@ -194,14 +194,16 @@ pub fn open_in_browser<R: Runtime>(app: &AppHandle<R>, url: &Url) -> Result<(), 
         .map_err(|error| format!("Could not open the link: {error}"))
 }
 
-/// A file dialog over `window`: on top of it, where the platform has windows.
-pub(crate) fn file_dialog<R: Runtime>(
-    window: &WebviewWindow<R>,
-    title: &str,
-) -> FileDialogBuilder<R> {
-    let dialog = window.dialog().file();
+/// A file dialog over the window of `webview`: on top of it, where the
+/// platform has windows.
+///
+/// Commands take the webview that called them, not a `WebviewWindow`: the
+/// main window holds a second webview while it shows an offline site (see
+/// `offline/play.rs`), and a window with two webviews is no `WebviewWindow`.
+pub(crate) fn file_dialog<R: Runtime>(webview: &Webview<R>, title: &str) -> FileDialogBuilder<R> {
+    let dialog = webview.dialog().file();
     #[cfg(desktop)]
-    let dialog = dialog.set_parent(window);
+    let dialog = dialog.set_parent(&webview.window());
     dialog.set_title(title)
 }
 
@@ -376,7 +378,7 @@ const TRIAL_REPORT_FILE: TextFileKind = TextFileKind {
 #[tauri::command]
 pub async fn save_text_file<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     suggested_name: String,
     contents: String,
 ) -> Result<Option<SavedFile>, String> {
@@ -388,7 +390,7 @@ pub async fn save_text_file<R: Runtime>(
 #[tauri::command]
 pub async fn trial_report_save<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     suggested_name: String,
     contents: String,
 ) -> Result<Option<SavedFile>, String> {
@@ -400,7 +402,7 @@ pub async fn trial_report_save<R: Runtime>(
 #[tauri::command]
 pub async fn list_file_save<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     suggested_name: String,
     contents: String,
 ) -> Result<Option<SavedFile>, String> {
@@ -409,7 +411,7 @@ pub async fn list_file_save<R: Runtime>(
 
 pub(crate) async fn save_text<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     kind: &TextFileKind,
     suggested_name: String,
     contents: String,
@@ -522,7 +524,7 @@ fn read_text_stream_as(
 #[tauri::command]
 pub async fn open_text_file<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
+    window: Webview<R>,
 ) -> Result<Option<OpenedFile>, String> {
     open_text(app, window, &PROGRESS_FILE).await
 }
@@ -532,14 +534,14 @@ pub async fn open_text_file<R: Runtime>(
 #[tauri::command]
 pub async fn list_file_open<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
+    window: Webview<R>,
 ) -> Result<Option<OpenedFile>, String> {
     open_text(app, window, &LIST_FILE).await
 }
 
 async fn open_text<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     kind: &'static TextFileKind,
 ) -> Result<Option<OpenedFile>, String> {
     let dialog = file_dialog(&window, kind.open_title);
@@ -687,7 +689,7 @@ pub async fn tiles_cancel(manager: Manager<'_>, pack_id: String) -> Result<(), S
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn picture_tiles<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     manager: Manager<'_>,
     request: MeasureRequest,
 ) -> Result<Option<Measured>, String> {
@@ -702,7 +704,7 @@ pub async fn picture_tiles<R: Runtime>(
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn picture_cancel<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     manager: Manager<'_>,
 ) -> Result<(), String> {
     if window.label() != crate::MAIN_WINDOW {
@@ -717,7 +719,7 @@ pub async fn picture_cancel<R: Runtime>(
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_fetch<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     url: String,
 ) -> Result<crate::pagefetch::FetchedPage, String> {
     if window.label() != crate::MAIN_WINDOW {
@@ -751,7 +753,7 @@ fn picture_cuts(library: &Library) -> std::path::PathBuf {
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_fetch_picture<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     url: String,
 ) -> Result<crate::picturecuts::FetchedPicture, String> {
@@ -768,7 +770,7 @@ pub async fn import_fetch_picture<R: Runtime>(
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_cut_picture<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     picture: String,
 ) -> Result<crate::picturecuts::PictureCut, String> {
@@ -795,7 +797,7 @@ pub async fn import_cut_picture<R: Runtime>(
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_discard_pictures<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     pictures: Vec<String>,
 ) -> Result<(), String> {
@@ -822,7 +824,7 @@ fn scene_builds(library: &Library) -> std::path::PathBuf {
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_fetch_model<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     url: String,
     build: Option<String>,
@@ -841,7 +843,7 @@ pub async fn import_fetch_model<R: Runtime>(
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_build_scene<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     build: String,
     request: crate::scenebuilds::BuildRequest,
@@ -873,7 +875,7 @@ pub async fn import_build_scene<R: Runtime>(
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_reuse_model<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     pack_id: String,
     folder: String,
@@ -896,7 +898,7 @@ pub async fn import_reuse_model<R: Runtime>(
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_discard_scenes<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     builds: Vec<String>,
 ) -> Result<(), String> {
@@ -1125,7 +1127,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
 /// Asks for a folder. Android has no folder dialog.
 #[cfg(desktop)]
 async fn pick_folder<R: Runtime>(
-    window: &WebviewWindow<R>,
+    window: &Webview<R>,
     title: &str,
 ) -> Result<Option<PathBuf>, String> {
     let mut dialog = file_dialog(window, title);
@@ -1139,7 +1141,7 @@ async fn pick_folder<R: Runtime>(
 #[cfg(mobile)]
 #[allow(clippy::unused_async)]
 async fn pick_folder<R: Runtime>(
-    _window: &WebviewWindow<R>,
+    _window: &Webview<R>,
     _title: &str,
 ) -> Result<Option<PathBuf>, String> {
     Err(NOT_ON_THIS_DEVICE.to_owned())
@@ -1149,7 +1151,7 @@ async fn pick_folder<R: Runtime>(
 /// folders). Android has no folder dialog.
 #[cfg(desktop)]
 pub(crate) async fn pick_folder_at<R: Runtime>(
-    window: &WebviewWindow<R>,
+    window: &Webview<R>,
     title: &str,
     start: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, String> {
@@ -1163,7 +1165,7 @@ pub(crate) async fn pick_folder_at<R: Runtime>(
 #[cfg(mobile)]
 #[allow(clippy::unused_async)]
 pub(crate) async fn pick_folder_at<R: Runtime>(
-    _window: &WebviewWindow<R>,
+    _window: &Webview<R>,
     _title: &str,
     _start: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, String> {
@@ -1181,7 +1183,7 @@ pub async fn library_list(library: LibraryState<'_>) -> Result<Listing, String> 
 /// dialog was closed.
 #[tauri::command]
 pub async fn library_open_pack<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
 ) -> Result<Option<String>, String> {
     let Some(path) = pick_folder(&window, "Open a map pack").await? else {
@@ -1195,7 +1197,7 @@ pub async fn library_open_pack<R: Runtime>(
 /// it, or `None` when the dialog was closed.
 #[tauri::command]
 pub async fn library_add_folder<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
 ) -> Result<Option<usize>, String> {
     let Some(path) = pick_folder(&window, "Add a folder of map packs").await? else {
@@ -1215,7 +1217,7 @@ pub fn library_remove_location(library: LibraryState<'_>, path: String) -> Resul
 /// `library_apply_maps_folder`.
 #[tauri::command]
 pub async fn library_choose_maps_folder<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
 ) -> Result<Option<FolderChoice>, String> {
     let Some(path) = pick_folder(&window, "Choose where maps are saved").await? else {
@@ -1247,7 +1249,7 @@ pub async fn library_apply_maps_folder(
 /// the app's own storage.
 #[tauri::command]
 pub async fn library_choose_packs_folder<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
 ) -> Result<Option<PacksFolderChoice>, String> {
     desktop_only()?;
@@ -1900,7 +1902,7 @@ pub async fn library_look(
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_fetch_look_file<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     pack_id: String,
     url: String,
@@ -1928,7 +1930,7 @@ pub async fn import_fetch_look_file<R: Runtime>(
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_keep_look_text<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     pack_id: String,
     file: String,
@@ -2228,7 +2230,7 @@ pub async fn packfile_export_to_packs<R: Runtime>(
 #[tauri::command]
 pub async fn packfile_export<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     downloads: DownloadsState<'_>,
     jobs: PackFileJobsState<'_>,
@@ -2399,7 +2401,7 @@ pub async fn packfile_export<R: Runtime>(
 /// do. `None` when the person closes the dialog.
 #[tauri::command]
 pub async fn packfile_pick<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     library: LibraryState<'_>,
     downloads: DownloadsState<'_>,
 ) -> Result<Option<packfile::shell::FileInfo>, String> {
@@ -2521,7 +2523,7 @@ fn picked_name<R: Runtime>(app: &AppHandle<R>, file: &FilePath) -> Option<String
 #[tauri::command]
 pub async fn packfile_pick_copy<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     picked: State<'_, PickedPackFiles>,
 ) -> Result<Option<PickedPackFile>, String> {
     if DESKTOP_ONLY {
@@ -3246,14 +3248,35 @@ pub async fn offline_site_facts(
     .await
 }
 
-/// Opens the "Offline site" window on `url`, a page the offline copy of
-/// game `pack_id` holds (see `offline/play.rs`). Windows only.
+/// The first of `urls` the offline copy of game `pack_id` holds, for a view
+/// of Atlas's own (a game's home, a section's list of pages) that stands
+/// for those pages.
+#[tauri::command]
+pub async fn offline_site_held(
+    library: LibraryState<'_>,
+    pack_id: String,
+    urls: Vec<String>,
+) -> Result<crate::offline::play::OfflineHeld, String> {
+    let library = Arc::clone(&library);
+    blocking(move || {
+        Ok(crate::offline::play::first_held(
+            library.pack_folder(&pack_id).as_deref(),
+            &urls,
+        ))
+    })
+    .await
+}
+
+/// Opens the "Offline site" view on `url`, a page the offline copy of game
+/// `pack_id` holds, over the reader's page area at `place` (see
+/// `offline/play.rs`). Windows only.
 #[tauri::command]
 pub async fn offline_site_open<R: Runtime>(
     app: AppHandle<R>,
     library: LibraryState<'_>,
     pack_id: String,
     url: String,
+    place: crate::offline::play::Place,
 ) -> Result<(), String> {
     desktop_only()?;
     if !crate::offline::play::SUPPORTED {
@@ -3263,12 +3286,12 @@ pub async fn offline_site_open<R: Runtime>(
         return Err("The game is not in the Library.".to_owned());
     };
     let page = page_address(&url);
-    match crate::offline::play::open(&app, &dir, &pack_id, &url) {
+    match crate::offline::play::open(&app, &dir, &pack_id, &url, place) {
         Ok(()) => {
             activity::info(
                 Area::Import,
                 format!(
-                    "Opened {page} in the offline site of {}: nothing it asks for reaches the internet",
+                    "Opened {page} in the offline site of {}, in the reader: nothing it asks for reaches the internet",
                     short(&pack_id)
                 ),
             );
@@ -3282,6 +3305,24 @@ pub async fn offline_site_open<R: Runtime>(
             Err(error)
         }
     }
+}
+
+/// Moves the "Offline site" view to `place`, as the reader's page area
+/// moves or changes size, or hides it while a menu or dialog stands over it.
+#[tauri::command]
+pub async fn offline_site_place<R: Runtime>(
+    app: AppHandle<R>,
+    place: crate::offline::play::Place,
+) -> Result<(), String> {
+    desktop_only()?;
+    crate::offline::play::place(&app, place)
+}
+
+/// Closes the "Offline site" view; whether one was open.
+#[tauri::command]
+pub async fn offline_site_close<R: Runtime>(app: AppHandle<R>) -> Result<bool, String> {
+    desktop_only()?;
+    Ok(crate::offline::play::close(&app))
 }
 
 /// Moves the import window, kept for a go, to the go's next page on the
@@ -3482,7 +3523,7 @@ pub async fn import_run_once<R: Runtime>(
 #[tauri::command]
 pub async fn import_show<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     imports: State<'_, Imports>,
     slot: Option<u32>,
 ) -> Result<bool, String> {
@@ -3518,7 +3559,7 @@ pub async fn app_wait(ms: u64) -> Result<(), String> {
 /// Only the app's own window may say.
 #[tauri::command]
 pub fn import_jobs_going<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     jobs: State<'_, crate::imports::JobsGoing>,
     count: u32,
 ) -> Result<(), String> {
