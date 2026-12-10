@@ -724,7 +724,18 @@ pub async fn import_fetch<R: Runtime>(
         return Err("Only the app's own window can read pages.".to_owned());
     }
     crate::keep::reading();
-    crate::pagefetch::fetch_page(&url).await
+    let page = crate::pagefetch::fetch_page(&url).await?;
+    if page.cut {
+        activity::warn(
+            Area::Import,
+            format!(
+                "The answer from {} was longer than {} MiB and was cut off there: a list read from it may be short",
+                page_address(&url),
+                crate::pagefetch::MAX_FETCHED_BYTES >> 20
+            ),
+        );
+    }
+    Ok(page)
 }
 
 /// Where whole pictures of maps and their cuts wait for their import (see
@@ -2939,7 +2950,7 @@ pub async fn import_open<R: Runtime>(
     let browse = browse.unwrap_or(false);
     // Only for the log: what is read from the page. Nothing about the window changes.
     let listing = matches!(purpose.as_deref(), Some("game" | "catalogue"));
-    *lock_listing() = listing;
+    lock_listing().insert(slot, listing);
     let reading = match purpose.as_deref() {
         Some("game") => " to read the list of the game's pages",
         Some("catalogue") => " to read the list of games",
@@ -3268,11 +3279,14 @@ fn lock_poll(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Whether the open page is read for a list (a game's pages, or games)
-/// rather than page data (a map page, or a checklist or guide page), for
-/// the wording of the log.
-fn lock_listing() -> std::sync::MutexGuard<'static, bool> {
-    static LISTING: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+/// Whether the page open in each import window (by its slot, as
+/// `lock_poll`) is read for a list (a game's pages, or games) rather than
+/// page data (a map page, or a checklist or guide page), for the wording of
+/// the log: each window its own, as jobs read side by side.
+fn lock_listing(
+) -> std::sync::MutexGuard<'static, std::collections::BTreeMap<Option<u32>, bool>> {
+    static LISTING: std::sync::Mutex<std::collections::BTreeMap<Option<u32>, bool>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
     LISTING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3286,7 +3300,7 @@ pub async fn import_poll<R: Runtime>(
     slot: Option<u32>,
 ) -> Result<PollResult, String> {
     let result = imports.for_slot(slot).poll(&app).await;
-    let listing = *lock_listing();
+    let listing = lock_listing().get(&slot).copied().unwrap_or(false);
     let what = if listing { "list" } else { "page data" };
     // What the page holds is never logged; only what the app saw happen.
     let (state, line) = match &result {
@@ -3787,11 +3801,16 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
 
 /// Records how an import ended in the activity log.
 #[tauri::command]
-pub fn import_report(report: ImportReport) {
-    match import_report_line(&report) {
-        (true, line) => activity::warn(Area::Import, line),
-        (false, line) => activity::info(Area::Import, line),
-    }
+pub async fn import_report(report: ImportReport) -> Result<(), String> {
+    // The log is written off the main thread: a line is file work.
+    blocking(move || {
+        match import_report_line(&report) {
+            (true, line) => activity::warn(Area::Import, line),
+            (false, line) => activity::info(Area::Import, line),
+        }
+        Ok(())
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------

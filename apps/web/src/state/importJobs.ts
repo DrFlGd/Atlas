@@ -13,11 +13,12 @@ import {
   cancelJobSession,
   loadImporters,
   needsPerson,
-  pagesOfAddresses,
   pagesOfChoice,
   readsInAWindow,
+  resetImport,
   runJobPages,
   sessionGoing,
+  shownSessionSites,
   sitePauseMs,
   useImport,
   type JobPage,
@@ -36,6 +37,7 @@ import {
 import {
   DEFAULT_JOBS_AT_ONCE,
   JobQueue,
+  isActive as jobGoing,
   type JobControls,
   type JobEnd,
   type OpenPage,
@@ -267,21 +269,68 @@ async function siteOf(pages: readonly JobPage[]): Promise<string> {
   return importer?.title ?? 'its site';
 }
 
-/** "Save as a job" beside Add: the map pages pasted in the address box. */
+/**
+ * "Save as a job" beside Add: the addresses pasted in the address box,
+ * checked as "Several addresses" checks them ({@link bulkCandidates}): the
+ * pages become one job, and a game's address a job of its own adding its
+ * maps. Nothing is saved when one of them cannot be a job: the message
+ * says which and why. The first job saved, or null.
+ */
 export async function saveAddressesAsJob(text: string): Promise<ImportJob | null> {
-  const found = await pagesOfAddresses(text);
-  if ('problem' in found) {
-    notify(found.problem, 'error');
+  const candidates = await bulkFromText(text);
+  if (candidates.length === 0) {
+    notify('Paste the address of a page first.', 'error');
     return null;
   }
-  return saveJob({ kind: 'pages', site: await siteOf(found.pages), pages: found.pages });
+  const refused = candidates.find((candidate) => candidate.kind === null);
+  if (refused) {
+    const why = refused.problem ?? 'It cannot be a job.';
+    notify(candidates.length === 1 ? why : `${refused.url}: ${why}`, 'error');
+    return null;
+  }
+  const pages: JobPage[] = candidates.flatMap((candidate) =>
+    candidate.kind === 'pages' && candidate.importerId
+      ? [{ url: candidate.url, title: candidate.title, importerId: candidate.importerId }]
+      : [],
+  );
+  const games = candidates.filter((candidate) => candidate.kind === 'games');
+  const saved: ImportJob[] = [];
+  const quiet = pages.length > 0 && games.length > 0 ? true : games.length > 1;
+  if (pages.length > 0) {
+    const job = await saveJob({ kind: 'pages', site: await siteOf(pages), pages }, { quiet });
+    if (job) saved.push(job);
+  }
+  for (const candidate of games) {
+    const what = whatOf(candidate);
+    const job = what ? await saveJob(what, { quiet }) : null;
+    if (!job) break;
+    renameJob(job.id, `${candidate.site}: ${candidate.title}`);
+    saved.push(job);
+  }
+  if (quiet && saved.length > 0) {
+    notify(
+      `Saved as ${plural(saved.length, 'job', 'jobs')}. Start them from Downloads whenever you like.`,
+      'info',
+      {
+        action: {
+          label: 'Open Downloads',
+          run: () => {
+            setDownloadsOpen(true);
+          },
+        },
+      },
+    );
+  }
+  return saved[0] ?? null;
 }
 
 /** "Save as a job" beside Add in a list of pages: the pages ticked. */
-export async function saveChoiceAsJob(): Promise<ImportJob | null> {
+export async function saveChoiceAsJob(
+  options: { quiet?: boolean } = {},
+): Promise<ImportJob | null> {
   const pages = pagesOfChoice();
   if (pages.length === 0) return null;
-  return saveJob({ kind: 'pages', site: await siteOf(pages), pages });
+  return saveJob({ kind: 'pages', site: await siteOf(pages), pages }, options);
 }
 
 /** "Save as a job" in the plan of games to add one at a time: the games left in it. */
@@ -426,18 +475,78 @@ let engine: JobQueue | null = null;
 /** The pause of each site's rules file, as learnt when one of its jobs started. */
 const sitePauses = new Map<string, number>();
 
+/** Whether the steps shown in Add are free: no session of theirs goes on. */
+const shownFree = () =>
+  !sessionGoing(useImport.getState().phase) && !useGameSession.getState().going;
+
 function jobQueue(): JobQueue {
-  engine ??= new JobQueue({
+  if (engine) return engine;
+  const made = new JobQueue({
     start: (id, controls) => startOne(id, controls),
     limit: () => Number(usedAdding().jobsAtOnce) || DEFAULT_JOBS_AT_ONCE,
     sitePauseMs: (site) => sitePauses.get(site) ?? RUN_PAUSE_MS,
-    shownFree: () => !sessionGoing(useImport.getState().phase) && !useGameSession.getState().going,
+    shownFree,
+    // The site the session shown in Add reads is busy: no job of it starts beside it.
+    busySites: shownSessionSites,
     now: () => Date.now(),
     onChange: (entries) => {
       set({ queue: entries });
     },
   });
-  return engine;
+  engine = made;
+  // When the steps of Add come free (or a session of theirs ends), the jobs waiting on them start.
+  let free = shownFree();
+  const look = () => {
+    const now = shownFree();
+    if (now === free) return;
+    free = now;
+    made.schedule();
+  };
+  useImport.subscribe(look);
+  useGameSession.subscribe(look);
+  return made;
+}
+
+/** The host of an address as the queue names sites: without `www.`. */
+const siteOfAddress = (url: string): string | null => {
+  try {
+    return new URL(url).hostname.replace(/^www\./u, '');
+  } catch {
+    return null;
+  }
+};
+
+/** The job in Downloads that reads the site of one of `urls` now, if any (so Add does not read it too). */
+export function jobReadingSiteOf(
+  urls: readonly string[],
+  queue: readonly QueueEntry[] = get().queue,
+): QueueEntry | null {
+  const sites = new Set(urls.flatMap((url) => siteOfAddress(url) ?? []));
+  return queue.find((entry) => jobGoing(entry.status) && sites.has(entry.site)) ?? null;
+}
+
+/**
+ * "Add to Downloads", in Add while a job reads the same site: the pages
+ * ticked become a job that starts once the site is free, and Add closes
+ * the list. Nothing is read beside the job.
+ */
+export async function addChoiceToDownloads(): Promise<void> {
+  const job = await saveChoiceAsJob({ quiet: true });
+  if (!job) return;
+  await startJob(job.id);
+  resetImport();
+  notify(
+    `${job.name} is in Downloads: it starts when the job that reads its site now is done.`,
+    'info',
+    {
+      action: {
+        label: 'Open Downloads',
+        run: () => {
+          setDownloadsOpen(true);
+        },
+      },
+    },
+  );
 }
 
 /**
@@ -505,9 +614,16 @@ export function runDiagnostics(state: RunState): {
   pagesFound: number;
   needsYou: boolean;
   openPages: OpenPage[];
+  step: string | null;
 } {
   const read = (kind: string) => kind === 'added' || kind === 'failed' || kind === 'listed';
+  const rewriting = state.pages.flatMap((page) =>
+    page.state.kind === 'converting' && page.state.rewriting ? [page.state.rewriting] : [],
+  )[0];
   return {
+    step: rewriting
+      ? `Writing the wiki’s kept pages again for this version of its reader: ${rewriting.done.toLocaleString('en')} of ${rewriting.total.toLocaleString('en')}.`
+      : null,
     openPages: state.pages.flatMap((page): OpenPage[] =>
       page.state.kind === 'open'
         ? [

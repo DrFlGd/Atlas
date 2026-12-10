@@ -1056,11 +1056,13 @@ export function PageState({ state }: { state: RunPageState }) {
           <strong>
             {state.measuring
               ? 'Measuring the map picture…'
-              : state.of === 'pages'
-                ? 'Writing the page into its game…'
-                : state.of === 'list'
-                  ? 'Reading the list…'
-                  : 'Building the map…'}
+              : state.rewriting
+                ? `Writing the wiki’s kept pages again for this version of its reader: ${state.rewriting.done.toLocaleString('en')} of ${state.rewriting.total.toLocaleString('en')}…`
+                : state.of === 'pages'
+                  ? 'Writing the page into its game…'
+                  : state.of === 'list'
+                    ? 'Reading the list…'
+                    : 'Building the map…'}
           </strong>
         </span>
       );

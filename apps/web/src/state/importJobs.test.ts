@@ -138,8 +138,21 @@ describe('what a running job shows', () => {
       pagesFound: 3,
       needsYou: true,
       openPages: [{ url: `${SITE}/c`, since: 0, waiting: true, why: null }],
+      step: null,
     });
     expect(runDiagnostics(endRun(run, null)).needsYou).toBe(false);
+  });
+
+  it('says how far a wiki’s kept pages are written again for a new version of its reader', () => {
+    let run = newRun([`${SITE}/a`]);
+    run = updatePage(run, 0, {
+      kind: 'converting',
+      of: 'pages',
+      rewriting: { done: 120, total: 2400 },
+    });
+    expect(runDiagnostics(run).step).toBe(
+      'Writing the wiki’s kept pages again for this version of its reader: 120 of 2,400.',
+    );
   });
 });
 

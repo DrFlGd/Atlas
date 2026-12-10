@@ -104,6 +104,7 @@ import {
   type StoredPage,
 } from '../desktop';
 import { downloadsOffered, sitesOffered } from '../features';
+import { SharedAnswers } from './sharedAnswers';
 import { AnchoredPages } from './anchoredPages';
 import { askFollowingRules } from './answerLoop';
 import { loadAnswerRules, settingsLayers, useAnswerRules } from './answerRules';
@@ -621,6 +622,9 @@ export function cancelJobSession(run: ImportRun): void {
   }
   run.cancel();
 }
+
+/** The answers kept for the other pages of a session (S1, see `sharedAnswers.ts`). */
+const sharedAnswers = new SharedAnswers(live);
 
 /**
  * The reader and wait for a page: a map page (with the importer's reader
@@ -1486,9 +1490,9 @@ async function fetchPage(
     return { state: 'refused', message };
   };
   try {
-    for (const address of named.addresses) {
+    for (const [index, address] of named.addresses.entries()) {
       // The page of another anchor read before in this go or session: not asked for again.
-      const before = anchoredPages.get(id, url, address);
+      const before = anchoredPages.get(id, url, address) ?? sharedAnswers.get(id, address);
       if (before) {
         fetched.push(before);
         continue;
@@ -1512,6 +1516,8 @@ async function fetchPage(
       const { retryAfter: _, ...page } = answer;
       fetched.push(page);
       if (live(id)) anchoredPages.keep(id, url, address, page);
+      // An address besides the page's own (a wiki's site information) is the same for its other pages.
+      if (index > 0) sharedAnswers.keep(id, address, page);
     }
   } catch (error) {
     if (!live(id)) return { state: 'cancelled' };
@@ -2450,6 +2456,28 @@ export async function confirmChecked(): Promise<void> {
 export const MIXED_MESSAGE =
   'A game’s page, a wiki’s or guide’s contents, or a list of games has to be added on its own: paste it alone, and this app lists its pages for you to choose from. To add several pages at once, paste the addresses of single pages only.';
 
+/**
+ * The sites (hosts, without `www.`) the session shown in Add reads now:
+ * busy for the jobs in Downloads, so a site is never read by two sessions
+ * at once. None when no session of it goes on.
+ */
+export function shownSessionSites(): string[] {
+  const run = currentRun;
+  if (run?.state.status !== 'running') return [];
+  const sites = new Set<string>();
+  for (const page of run.state.pages) {
+    try {
+      sites.add(new URL(page.url).hostname.replace(/^www\./u, ''));
+    } catch {
+      // Not an address: no site.
+    }
+  }
+  return [...sites];
+}
+
+/** How often the progress of a game's kept pages written again is shown, at most. */
+const REWRITE_PROGRESS_MS = 250;
+
 /** Stops the run, or the reading of game pages, after the page that is open now. */
 export function stopRun(): void {
   currentRun?.stop();
@@ -2621,6 +2649,7 @@ async function runPages(
           // A page of a wiki is written into a game of pages: no map is built.
           const of = importer.fetch ? ({ of: 'pages' } as const) : {};
           update({ kind: 'converting', ...of });
+          let rewroteAt = 0;
           // The pages it asks to lay out, with the sheets kept for its site's game, if known yet.
           const layouts = layoutsFor(
             gameOfSite(importer, url, useAtlas.getState().library?.packs ?? []),
@@ -2643,6 +2672,14 @@ async function runPages(
             {
               onWaiting: () => {
                 update({ kind: 'converting', waiting: true, ...of });
+              },
+              // A wiki read by an earlier version of its reader has its kept pages written again
+              // with this page: how far, shown at most about four times a second.
+              onProgress: (step) => {
+                const now = Date.now();
+                if (step.done < step.total && now - rewroteAt < REWRITE_PROGRESS_MS) return;
+                rewroteAt = now;
+                update({ kind: 'converting', ...of, rewriting: step });
               },
               layouts,
             },
@@ -2733,16 +2770,23 @@ async function runPages(
    * read from as kept on this computer: the Library's listing names at
    * most its first 1,000 (`MAX_SOURCE_PAGES` of the shell), and a wiki
    * read from thousands of pages has more. Read once a go for each game,
-   * then each page this go reads joins them.
+   * with the keys of every page of the maps folder ({@link recordedKeys},
+   * also built once a go), then each page this go reads joins them.
    */
   const readInGame = new Map<string, Promise<Set<string>>>();
+  let recordedInGo: Set<string> | null = null;
   const keysReadInGame = (packId: string, importerId: string): Promise<Set<string>> => {
     let keys = readInGame.get(packId);
     if (!keys) {
       keys = shell.library
         .importSourceList(packId, importerId)
         .catch(() => [])
-        .then((pages) => new Set(pages.flatMap((page) => keysOf(page.url))));
+        .then((pages) => {
+          recordedInGo ??= recordedKeys();
+          const all = new Set(recordedInGo);
+          for (const page of pages) for (const key of keysOf(page.url)) all.add(key);
+          return all;
+        });
       readInGame.set(packId, keys);
     }
     return keys;
@@ -2765,7 +2809,7 @@ async function runPages(
       links,
       importer,
       inGo,
-      read: new Set([...recordedKeys(), ...inGame]),
+      read: inGame,
       leftOut: new Set(notes?.leftOut ?? []),
       ...(notes ? { otherNames: notes.otherNames } : {}),
     });
@@ -2817,6 +2861,13 @@ async function runPages(
   await closeWorkerWindows();
   // The style sheets its pages named, once its pages are all read.
   afterSessionStyles(shell, id, final.stopReason !== null);
+  // A job's session ends once what follows its pages is done: nothing of it is kept.
+  if (job) {
+    queueStyles(() => {
+      jobSessions.delete(id);
+      return Promise.resolve();
+    });
+  }
   // The links of the pages read, written every few seconds during the go, are all written now.
   void flushWikiNotes();
   // The pictures of the pages added, once the pages are all read: one download a game.
@@ -2869,6 +2920,7 @@ async function runPages(
     ...(update ? { update } : {}),
   });
   rateStopped.delete(id);
+  sharedAnswers.forget(id);
   if (id !== session) return final;
 
   // Show the game of the last map added, as after a single import.

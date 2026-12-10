@@ -33,10 +33,10 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
     .fill([url('test-valley', 'east-field'), url('test-valley', 'west-ridge')].join('\n'));
   await page.getByTestId('add-map-save-job').click();
   await expect(page.getByText('Saved as a job: Demo map site: 2 pages.')).toBeVisible();
-  // A game's address is opened to choose from, not saved as it is.
-  await page.getByTestId('add-map-url').fill(`${PASTED}/test-valley`);
+  // Checked as "Several addresses" checks them: a list of games is read to tick its games.
+  await page.getByTestId('add-map-url').fill(PASTED);
   await page.getByTestId('add-map-save-job').click();
-  await expect(page.getByText('cannot be saved as a job as it is')).toBeVisible();
+  await expect(page.getByText('This is a list of games: read it under')).toBeVisible();
   await page.getByTestId('add-map-url').fill('');
 
   // The games of the list, to add one at a time.

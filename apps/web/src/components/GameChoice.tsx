@@ -36,7 +36,12 @@ import {
 } from '../state/importing';
 import { MAX_RUN_ADDRESSES, stopReasonText, type RunState } from '../state/importRun';
 import { planGames } from '../state/gameSession';
-import { saveChoiceAsJob } from '../state/importJobs';
+import {
+  addChoiceToDownloads,
+  jobReadingSiteOf,
+  saveChoiceAsJob,
+  useImportJobs,
+} from '../state/importJobs';
 import { SaveAsJob } from './ImportJobs';
 import { selectShown, shownCount } from '../state/selectShown';
 import { FollowLinksChoice } from './FollowLinks';
@@ -434,6 +439,13 @@ export function ChoosePages({ choice }: { choice: Choice }) {
   const pageCount = choice.games.reduce((sum, game) => sum + game.pages.length, 0);
   const chosen = chosenPages(choice);
   const maps = chosen.length;
+  // A job in Downloads reads the site of the pages ticked: Add offers to queue them after it.
+  const busyJob = useImportJobs((s) =>
+    jobReadingSiteOf(
+      chosen.map((page) => page.url),
+      s.queue,
+    ),
+  );
   const over = overCap(choice);
   // With nothing ticked, what the list offers says whether these are maps or pages.
   const counted = (page: ChoicePage) => (maps === 0 ? page.supported : page.checked);
@@ -645,17 +657,34 @@ export function ChoosePages({ choice }: { choice: Choice }) {
         </InfoTip>
         {__ATLAS_DOWNLOADS__ ? <MeasureFromPage urls={chosen.map((page) => page.url)} /> : null}
       </div>
+      {busyJob ? (
+        <p className="muted small" role="status" data-testid="add-map-choose-job-busy">
+          A job in Downloads reads this site now, and a site is read by one session at a time. Press
+          Add to Downloads: these pages are read when that job is done.
+        </p>
+      ) : null}
       <div className="row-actions wrap">
         <SaveAsJob
           testId="add-map-choose-save-job"
           disabled={maps === 0}
           onSave={saveChoiceAsJob}
         />
+        {busyJob ? (
+          <button
+            type="button"
+            className="button button-primary"
+            data-testid="add-map-choose-to-downloads"
+            disabled={maps === 0}
+            onClick={() => void addChoiceToDownloads()}
+          >
+            Add to Downloads
+          </button>
+        ) : null}
         <button
           type="button"
-          className="button button-primary"
+          className={busyJob ? 'button' : 'button button-primary'}
           data-testid="add-map-choose-confirm"
-          disabled={maps === 0 || over !== null}
+          disabled={maps === 0 || over !== null || busyJob !== null}
           onClick={() => void confirmChoice()}
         >
           {maps === 0

@@ -19,6 +19,7 @@ function queue({ limit = 3, pauseMs = 0 } = {}) {
   >();
   let entries: readonly QueueEntry[] = [];
   let shownFree = true;
+  let busy: string[] = [];
   const q = new JobQueue({
     start(id, controls) {
       started.push(id);
@@ -43,6 +44,7 @@ function queue({ limit = 3, pauseMs = 0 } = {}) {
     limit: () => limit,
     sitePauseMs: () => pauseMs,
     shownFree: () => shownFree,
+    busySites: () => busy,
     now: () => now,
     onChange(next) {
       entries = next;
@@ -66,6 +68,9 @@ function queue({ limit = 3, pauseMs = 0 } = {}) {
     },
     setLimit: (value: number) => {
       limit = value;
+    },
+    setBusy: (sites: string[]) => {
+      busy = sites;
     },
   };
 }
@@ -237,6 +242,64 @@ describe('JobQueue', () => {
     t.jobs.get('g1')!.end({ kind: 'done' });
     await t.settle();
     expect(t.started).toEqual(['p', 'g1', 'g2']);
+  });
+
+  it('never starts a job of a site the session shown in Add reads, until it is done', () => {
+    const t = queue({ limit: 3 });
+    t.setBusy(['a.example']);
+    t.q.add('a', 'a.example');
+    t.q.add('b', 'b.example');
+    expect(t.status()).toEqual({ a: 'queued', b: 'running' });
+    t.setBusy([]);
+    t.q.schedule();
+    expect(t.status().a).toBe('running');
+  });
+
+  it('a job paused while it waits for the person does not count against the limit', async () => {
+    const t = queue({ limit: 1 });
+    t.q.add('w', 'w.example');
+    t.q.add('b', 'b.example');
+    t.jobs.get('w')!.controls.report({ needsYou: true });
+    expect(t.status()).toEqual({ w: 'needs-you', b: 'running' });
+    t.jobs.get('b')!.end({ kind: 'done' });
+    await t.settle();
+    t.q.add('c', 'c.example');
+    expect(t.status().c).toBe('running');
+    t.jobs.get('c')!.end({ kind: 'done' });
+    await t.settle();
+    // Paused while it waits: it stays out of the count, and the next job starts.
+    t.q.pause('w');
+    expect(t.status().w).toBe('pausing');
+    t.q.add('d', 'd.example');
+    expect(t.status().d).toBe('running');
+  });
+
+  it('starts each job once, even when the one before it fails as it starts', async () => {
+    const starts: string[] = [];
+    const ends = new Map<string, (end: JobEnd) => void>();
+    const q = new JobQueue({
+      start(id) {
+        starts.push(id);
+        if (id === 'bad') throw new Error('The importer is not in this app now.');
+        return {
+          pause: () => undefined,
+          cancel: () => undefined,
+          done: new Promise<JobEnd>((resolve) => ends.set(id, resolve)),
+        };
+      },
+      limit: () => 1,
+      sitePauseMs: () => 0,
+      now: () => 0,
+      onChange: () => undefined,
+    });
+    q.add('first', 'a.example');
+    q.add('bad', 'b.example');
+    q.add('good', 'c.example');
+    expect(starts).toEqual(['first']);
+    ends.get('first')!({ kind: 'done' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(starts).toEqual(['first', 'bad', 'good']);
+    expect(q.get('good')?.status).toBe('running');
   });
 
   it('a job that throws as it starts fails, and the next starts', () => {

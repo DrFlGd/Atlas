@@ -172,6 +172,11 @@ export type RunPageState =
       of?: 'pages' | 'list';
       /** It waits for another step changing the same game (see `packTurns.ts`). */
       waiting?: boolean;
+      /**
+       * The importer writes the game's kept pages again (a wiki read by an
+       * earlier version of its reader): `done` of `total`.
+       */
+      rewriting?: { done: number; total: number };
     }
   | {
       kind: 'added';

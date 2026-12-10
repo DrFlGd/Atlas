@@ -44,10 +44,11 @@ zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2
 # What a pack file's description is and how it is read, shared with other
 # apps that show pack files without unpacking them (MIT, in this repository).
 atlas-pack = { path = "../../../crates/atlas-pack" }
-# Map image downloads (the `downloads` feature only). rustls with the ring
-# provider and the system's certificate store; no cookies, no compression
-# negotiation.
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy"], optional = true }
+# Map image downloads and pages read by fetching (the `downloads` feature
+# only). rustls with the ring provider and the system's certificate store;
+# no cookies. Compressed answers (gzip) are asked for and unpacked: the
+# owner agreed to it in 0.42 (it cuts what a site sends about five times).
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "system-proxy", "gzip"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"], optional = true }
 httpdate = { version = "1.0.3", optional = true }
