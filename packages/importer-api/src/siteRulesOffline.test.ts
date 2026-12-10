@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_OFFLINE_SITE_HOSTS,
   checkSiteRules,
   siteInfoOf,
   siteOfflineFor,
   siteOfflineOf,
+  withWww,
   type AtlasImporter,
   type SiteRulesProblem,
 } from './index';
@@ -138,10 +140,30 @@ describe('the offline copy for one address', () => {
         game: 'lq',
       }),
     ).toEqual({
-      hosts: ['builds.example.org', 'files.example.org'],
+      // Each host also with www., as a host of a file includes it: a build embedded from
+      // www.builds.example.org is kept and answered too.
+      hosts: [
+        'builds.example.org',
+        'files.example.org',
+        'www.builds.example.org',
+        'www.files.example.org',
+      ],
       tools: ['https://builds.example.org/lq/planner', 'https://builds.example.org/lq/database'],
       hide: ['#adblock-notice'],
     });
+  });
+
+  it('keeps each host with and without www., those written first, up to the most', () => {
+    expect(withWww(['www.builds.example.org', 'Files.example.org', 'files.example.org'])).toEqual([
+      'www.builds.example.org',
+      'files.example.org',
+      'builds.example.org',
+      'www.files.example.org',
+    ]);
+    const many = Array.from({ length: 30 }, (_, n) => `h${n}.example.org`);
+    const kept = withWww(many);
+    expect(kept).toHaveLength(MAX_OFFLINE_SITE_HOSTS);
+    expect(kept.slice(0, 30)).toEqual(many);
   });
 
   it('leaves out a tool page whose pieces the address does not fill', () => {

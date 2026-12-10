@@ -77,6 +77,7 @@ import { READING_WAYS, type ReadingWay } from './fetching';
 import {
   CONFIRMABLE_LICENCES,
   MAX_NOTICE_CHARS,
+  MAX_OFFLINE_SITE_HOSTS,
   rulesLicenceOf,
   siteOfflineOf,
   type RulesLicence,
@@ -935,6 +936,20 @@ function offlineProblems(
 }
 
 /**
+ * Hosts as an offline copy keeps them: each as written, then each with
+ * `www.` (or without, for one written with it), as a host of a file
+ * includes it (see {@link hostProblem}); each once, at most {@link
+ * MAX_OFFLINE_SITE_HOSTS}, those written first. A page of the site that
+ * asks for the same host with `www.` (a build embedded from it) is then
+ * kept and answered too.
+ */
+export function withWww(hosts: readonly string[]): string[] {
+  const written = [...new Set(hosts.map((host) => host.toLowerCase()))];
+  const other = written.map((host) => (host.startsWith('www.') ? host.slice(4) : `www.${host}`));
+  return [...new Set([...written, ...other])].slice(0, MAX_OFFLINE_SITE_HOSTS);
+}
+
+/**
  * The offline copy a part's `offline` section asks for, for one address of
  * the site (see `SiteInfo.offline`): the address's host first, then the
  * site's other hosts named in full and the section's own; its tool pages
@@ -970,7 +985,7 @@ export function siteOfflineFor(
       // An address that cannot be made is left out.
     }
   }
-  return siteOfflineOf({ hosts, tools, hide: offline.hide ?? [] });
+  return siteOfflineOf({ hosts: withWww(hosts), tools, hide: offline.hide ?? [] });
 }
 
 // ---------------------------------------------------------------------------
