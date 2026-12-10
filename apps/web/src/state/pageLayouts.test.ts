@@ -31,6 +31,25 @@ function fakeFrame(answer: 'noted' | 'no-sheets' | 'time' = 'noted') {
 }
 
 describe('laying out the pages of one convert call', () => {
+  it('looks for sheets again at the next page while none are kept, then reads them once', async () => {
+    const frame = fakeFrame();
+    const answers: (typeof SHEETS)[] = [[], SHEETS, []];
+    let reads = 0;
+    const layouts = pageLayouts({
+      sheets: () => {
+        reads++;
+        return Promise.resolve(answers.shift() ?? []);
+      },
+      open: frame.open,
+    });
+    await expect(layouts.layOut(PAGE)).resolves.toBeNull();
+    await expect(layouts.layOut(PAGE)).resolves.toBe(`${PAGE.html}<!-- noted -->`);
+    await expect(layouts.layOut(PAGE)).resolves.toBe(`${PAGE.html}<!-- noted -->`);
+    expect(reads).toBe(2);
+    expect(layouts.tally()).toEqual({ laidOut: 2, noSheets: 1, missed: 0 });
+    layouts.close();
+  });
+
   it('opens one frame at the first page, lays pages out one at a time, and removes it at the end', async () => {
     const frame = fakeFrame();
     let reads = 0;

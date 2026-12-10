@@ -118,13 +118,15 @@ import {
   parseAddresses,
   runCounts,
   stopReasonText,
+  throttledRun,
   tooManyMessage,
   type CheckedAddress,
   type PageOutcome,
   type RunState,
 } from './importRun';
 import { pagesToFollow, type FollowLinks } from './followLinks';
-import { saveWhenFree } from './gameBusy';
+import { gameFull, saveWhenFree } from './gameBusy';
+import { keepSavedPack, takeSavedPack } from './savedPacks';
 import { notePackSaved, packSaves, packTurn } from './packTurns';
 import { packWritten } from './shownGameRefresh';
 import {
@@ -2688,6 +2690,18 @@ async function runPages(
     { pages: PageWindows; bridge: ImportWindowBridge; slot: number }
   >();
   const workerPaces = new Map<number, FetchPace>();
+  /**
+   * The page layouts of the session, one for each game (S4 of the review):
+   * the kept style sheets are read, and the frame opened, once a session,
+   * not for every page. A game without sheets yet looks for them again at
+   * each page (a wiki's first session keeps them as it goes).
+   */
+  const sessionLayouts = new Map<string, PageLayouts | null>();
+  const layoutsOfGame = (game: string | null): PageLayouts | null => {
+    const key = game ?? '';
+    if (!sessionLayouts.has(key)) sessionLayouts.set(key, layoutsFor(game));
+    return sessionLayouts.get(key) ?? null;
+  };
   /** The worker that read each page, for the pause after it. */
   const readBy = new Map<number, number>();
   const closeWorkerWindows = async () => {
@@ -2707,14 +2721,15 @@ async function runPages(
     leftOut,
     {
       sleep,
-      onChange: (state) => {
+      // Shown about four times a second at most, and at once when it ends.
+      onChange: throttledRun((state) => {
         if (id === session) setPhase({ kind: 'run', run: state, shownPackId: null, update });
         else if (shownJobRun === id) {
           mirroredPhase = { kind: 'run', run: state, shownPackId: null, update, job: shownJob! };
           setPhase(mirroredPhase);
         }
         job?.onChange?.(state);
-      },
+      }),
       async groupEnded() {
         await closeWorkerWindows();
         workerPaces.clear();
@@ -2782,10 +2797,12 @@ async function runPages(
           const of = importer.fetch ? ({ of: 'pages' } as const) : {};
           update({ kind: 'converting', ...of });
           let rewroteAt = 0;
-          // The pages it asks to lay out, with the sheets kept for its site's game, if known yet.
-          const layouts = layoutsFor(
+          // The pages it asks to lay out, with the sheets kept for its site's game, if known yet:
+          // one setup for the session and the game.
+          const layouts = layoutsOfGame(
             gameOfSite(importer, url, useAtlas.getState().library?.packs ?? []),
           );
+          const unlaidBefore = layouts?.tally().noSheets ?? 0;
           const outcome = await convertAndSave(
             importer,
             {
@@ -2817,8 +2834,11 @@ async function runPages(
             },
             id,
           );
-          layouts?.close();
-          if (outcome.kind === 'done') noteUnlaid(id, outcome.packId, layouts?.tally() ?? null);
+          if (outcome.kind === 'done' && layouts) {
+            // Pages of this one left without being laid out, for want of sheets kept yet.
+            const tally = layouts.tally();
+            noteUnlaid(id, outcome.packId, { ...tally, noSheets: tally.noSheets - unlaidBefore });
+          }
           reportPhase(importer.id, outcome);
           if (outcome.kind === 'done') {
             keepStylesOf(
@@ -2868,6 +2888,10 @@ async function runPages(
           }
           if (outcome.kind === 'failed' && outcome.refused) {
             return { kind: 'refused', message: withWindowHint(outcome.message, site) };
+          }
+          // At a size limit of the game: no page after it could be added either.
+          if (outcome.kind === 'failed' && gameFull(outcome.message)) {
+            return { kind: 'full', message: outcome.message };
           }
           return {
             kind: 'failed',
@@ -3000,6 +3024,8 @@ async function runPages(
   // The window kept for the go's pages closes with it, however it ended.
   await pageWindows.release(shell.importWindow, id);
   await closeWorkerWindows();
+  for (const layouts of sessionLayouts.values()) layouts?.close();
+  sessionLayouts.clear();
   // The style sheets its pages named, once its pages are all read.
   afterSessionStyles(shell, id, final.stopReason !== null);
   // A job's session ends once what follows its pages is done: nothing of it is kept.
@@ -3238,12 +3264,14 @@ export function importContext(
         ? { key: source.key, url: source.url, importedAt: source.importedAt, data }
         : null;
     },
-    existingPack(packId) {
+    async existingPack(packId) {
       // A pack in the maps folder, else one that comes with the app (to refresh it).
       const url =
         listing?.packs.find((p) => p.id === packId)?.url ??
         state.bundledCatalog.find((p) => p.id === packId)?.url;
-      return openListedPack(url, async (at) => (await loadPack(at)).data);
+      // The pack the page before saved, kept in memory: not opened from disk again.
+      const kept = url ? await takeSavedPack(packId, url) : null;
+      return kept ?? openListedPack(url, async (at) => (await loadPack(at)).data);
     },
     isBundled: (packId) => bundled.has(packId),
     // The sections other names of pages lead to are kept with the pack.
@@ -3673,6 +3701,8 @@ async function convertPage(
       return { kind: 'failed', message: errorText(error) };
     }
     notePackSaved(outcome.packId);
+    // For the next page of the game: the pack as saved, not opened from disk again.
+    keepSavedPack(outcome.packId, { ...outcome.pack, manifest });
     applyListing(listing);
     // The pictures and fonts of the wiki's own look; never for pages read as the person browsed.
     if (desktop && outcome.pack.look && (page.way ?? site?.way) !== 'browse') {

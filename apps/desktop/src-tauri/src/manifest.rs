@@ -18,8 +18,9 @@ use serde_json::{json, Value};
 use crate::packs::is_valid_pack_id;
 
 pub const MANIFEST_FILE: &str = "manifest.json";
-/// Manifests larger than this are not read.
-pub const MAX_MANIFEST_BYTES: u64 = 4 << 20;
+/// Manifests larger than this are not read. A game read from a wiki lists
+/// every page in its manifest: 16 MB is some 60,000 pages.
+pub const MAX_MANIFEST_BYTES: u64 = 16 << 20;
 
 /// What the shell needs to know about a pack before the web app loads it.
 #[derive(Clone, Debug, PartialEq, Eq)]

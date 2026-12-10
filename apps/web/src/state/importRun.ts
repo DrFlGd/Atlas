@@ -228,7 +228,9 @@ export type StopReason =
   /** The dialog was closed, or another import took over. */
   | 'cancelled'
   /** An answer's rule stopped the session (see `answers.ts`), or the site asked to confirm the reader is a person. */
-  | 'refused';
+  | 'refused'
+  /** The game holds as much as one game can (the shell's limits): every page after would stop there too. */
+  | 'full';
 
 export interface RunState {
   pages: RunPage[];
@@ -284,7 +286,9 @@ export type PageOutcome =
   /** An answer's rule stopped the session, or the site asked to confirm the reader is a person; the run stops at once. */
   | { kind: 'refused'; message: string }
   /** The run was cancelled; it stops. */
-  | { kind: 'cancelled'; message: string };
+  | { kind: 'cancelled'; message: string }
+  /** The game is at one of its size limits, so the page was not added; the run stops. */
+  | { kind: 'full'; message: string };
 
 export function newRun(urls: readonly string[], leftOut = 0): RunState {
   return {
@@ -336,6 +340,8 @@ const pageState = (outcome: PageOutcome): RunPageState => {
       return { kind: 'failed', message: outcome.message, cause: 'refused' };
     case 'cancelled':
       return { kind: 'failed', message: outcome.message, cause: 'cancelled' };
+    case 'full':
+      return { kind: 'failed', message: outcome.message, cause: 'other' };
   }
 };
 
@@ -354,6 +360,7 @@ export function settlePage(run: RunState, index: number, outcome: PageOutcome): 
   if (outcome.kind === 'closed') return endRun(next, 'closed');
   if (outcome.kind === 'cancelled') return endRun(next, 'cancelled');
   if (outcome.kind === 'refused') return endRun(next, 'refused');
+  if (outcome.kind === 'full') return endRun(next, 'full');
   const last = index === next.pages.length - 1;
   if (last) return endRun(next, null);
   let inARow = 0;
@@ -440,7 +447,80 @@ export function stopReasonText(reason: StopReason): string {
       return 'The session was cancelled.';
     case 'refused':
       return 'This app stopped at once and read no more pages: the page it stopped at says what the site answered, and the activity log keeps every answer. You can read the rest later.';
+    case 'full':
+      return 'The game holds as much as one game can in this app, so the session stopped and read no more pages: the page it stopped at says which limit. The pages read before are kept.';
   }
+}
+
+/** The most pages a session lists at once in Add; the others are counted (L7 of the review). */
+export const MAX_LISTED_PAGES = 200;
+
+/**
+ * The pages of a session listed in Add when it has more than `most`: those
+ * around the page being read now (or the last one read), mostly before it.
+ * `from` and `to` as in `slice`.
+ */
+export function listedPages(
+  pages: readonly RunPage[],
+  most: number = MAX_LISTED_PAGES,
+): { from: number; to: number } {
+  if (pages.length <= most) return { from: 0, to: pages.length };
+  const going = pages.findIndex(
+    ({ state }) => state.kind === 'open' || state.kind === 'converting',
+  );
+  const last = pages.findLastIndex(
+    ({ state }) => state.kind !== 'waiting' && state.kind !== 'not-started',
+  );
+  const focus = going >= 0 ? going : Math.max(0, last);
+  const from = Math.min(Math.max(0, focus - Math.floor(most * 0.75)), pages.length - most);
+  return { from, to: from + most };
+}
+
+/** How often, at most, a session's state is shown while it runs (about four times a second). */
+export const RUN_SHOWN_MS = 250;
+
+/**
+ * Passes a session's states on at most once every `ms` (L7 of the review:
+ * a large wiki's page list is not drawn again for every small change): the
+ * latest state waiting goes on when the time is up, and a session that
+ * ended goes on at once.
+ */
+export function throttledRun(
+  emit: (state: RunState) => void,
+  ms: number = RUN_SHOWN_MS,
+  clock: {
+    now: () => number;
+    later: (run: () => void, ms: number) => unknown;
+    cancel: (timer: unknown) => void;
+  } = {
+    now: () => Date.now(),
+    later: (run, wait) => setTimeout(run, wait),
+    cancel: (timer) => {
+      clearTimeout(timer as ReturnType<typeof setTimeout>);
+    },
+  },
+): (state: RunState) => void {
+  let last = -Infinity;
+  let waiting: RunState | null = null;
+  let timer: unknown = null;
+  const flush = () => {
+    timer = null;
+    const state = waiting;
+    if (!state) return;
+    waiting = null;
+    last = clock.now();
+    emit(state);
+  };
+  return (state) => {
+    waiting = state;
+    const since = clock.now() - last;
+    if (state.status !== 'running' || since >= ms) {
+      if (timer !== null) clock.cancel(timer);
+      flush();
+      return;
+    }
+    timer ??= clock.later(flush, ms - since);
+  };
 }
 
 /** What the run needs from the app: open and read one page, and wait. */
@@ -599,6 +679,7 @@ export class ImportRun {
         );
         this.set(updatePage(this.state, index, pageState(outcome)));
         if (outcome.kind === 'refused') stop('refused');
+        else if (outcome.kind === 'full') stop('full');
         else if (outcome.kind === 'closed') stop('closed');
         else if (outcome.kind === 'cancelled') stop('cancelled');
         else if (outcome.kind === 'no-data') {

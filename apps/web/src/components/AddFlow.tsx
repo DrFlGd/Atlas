@@ -38,6 +38,7 @@ import {
   MAX_RUN_ADDRESSES,
   foundByLinks,
   foundText,
+  listedPages,
   parseAddresses,
   runSummary,
   stopReasonText,
@@ -1146,6 +1147,9 @@ function Run({
   const guides = run.pages.some(({ state }) => state.kind === 'added' && state.guide);
   const found = foundText(run);
   const foundCount = foundByLinks(run);
+  // A large wiki's pages: those around the page being read, unless the person asks for all.
+  const [every, setEvery] = useState(false);
+  const listed = every ? { from: 0, to: run.pages.length } : listedPages(run.pages);
   return (
     <section
       className="dialog-section"
@@ -1189,8 +1193,24 @@ function Run({
           This app stops after the page that is open now. To stop at once, close the page window.
         </p>
       ) : null}
-      <ol className="add-map-run-list">
-        {run.pages.map((page) => (
+      {listed.to - listed.from < run.pages.length ? (
+        <p className="muted small" data-testid="add-map-run-listed">
+          Pages {numberFormat.format(listed.from + 1)} to {numberFormat.format(listed.to)} of{' '}
+          {numberFormat.format(run.pages.length)} are listed here, around the page being read.{' '}
+          <button
+            type="button"
+            className="link-button"
+            data-testid="add-map-run-all"
+            onClick={() => {
+              setEvery(true);
+            }}
+          >
+            List every page
+          </button>
+        </p>
+      ) : null}
+      <ol className="add-map-run-list" start={listed.from + 1}>
+        {run.pages.slice(listed.from, listed.to).map((page) => (
           <li
             key={page.url}
             data-testid="add-map-run-page"

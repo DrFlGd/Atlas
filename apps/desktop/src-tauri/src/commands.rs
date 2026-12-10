@@ -1672,9 +1672,9 @@ pub async fn library_save_import(
         ));
     };
     let library = Arc::clone(&library);
-    let saved = blocking(move || {
-        match library.save_import(&request) {
-            Ok(dir) => activity::info(
+    let saved = blocking(move || match library.save_import(&request) {
+        Ok(dir) => {
+            activity::info(
                 Area::Import,
                 format!(
                     "Wrote the imported pack {} ({} pack files, page data {} characters) to {}",
@@ -1683,19 +1683,20 @@ pub async fn library_save_import(
                     request.page_data.len(),
                     dir.display()
                 ),
-            ),
-            Err(error) => {
-                activity::warn(
-                    Area::Import,
-                    format!(
-                        "Could not write the imported pack {}: {error}",
-                        short(&request.pack_id)
-                    ),
-                );
-                return Err(error);
-            }
+            );
+            // Only the game saved is read again, where the listing shows it already.
+            Ok(library.after_save(&request.pack_id, &dir))
         }
-        Ok(library.scan())
+        Err(error) => {
+            activity::warn(
+                Area::Import,
+                format!(
+                    "Could not write the imported pack {}: {error}",
+                    short(&request.pack_id)
+                ),
+            );
+            Err(error)
+        }
     })
     .await;
     if let Some(gave) = images_again {

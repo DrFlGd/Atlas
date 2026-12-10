@@ -9,8 +9,12 @@ import {
   parseAddresses,
   runCounts,
   runSummary,
+  listedPages,
   settlePage,
+  stopReasonText,
+  throttledRun,
   tooManyMessage,
+  updatePage,
   type PageOutcome,
   type RunPageState,
   type RunState,
@@ -111,6 +115,19 @@ describe('settlePage', () => {
     expect(run.status).toBe('stopped');
     expect(run.stopReason).toBe('closed');
     expect(states(run)).toEqual(['added', 'failed', 'not-started', 'not-started']);
+  });
+
+  it('stops when the game is full, with a plain sentence, keeping what was done', () => {
+    let run = newRun([page(1), page(2), page(3)]);
+    run = settlePage(run, 0, added(1));
+    run = settlePage(run, 1, {
+      kind: 'full',
+      message: 'This game is full: its file guides.json would be larger than 64 MB.',
+    });
+    expect(run.status).toBe('stopped');
+    expect(run.stopReason).toBe('full');
+    expect(states(run)).toEqual(['added', 'failed', 'not-started']);
+    expect(stopReasonText('full')).toContain('holds as much as one game can');
   });
 
   it('stops after two pages in a row without data, but not after two apart', () => {
@@ -399,5 +416,64 @@ describe('ImportRun', () => {
     const { run } = fakeRun([added(1), checklist]);
     expect(runSummary(await run.run())).toBe('2 pages added');
     expect(runSummary(await fakeRun([added(1)]).run.run())).toBe('1 map added');
+  });
+});
+
+describe('a large session in Add', () => {
+  it('lists the pages around the one being read, mostly before it', () => {
+    let run = newRun(Array.from({ length: 1000 }, (_, n) => page(n + 1)));
+    expect(listedPages(run.pages.slice(0, 150))).toEqual({ from: 0, to: 150 });
+    expect(listedPages(run.pages)).toEqual({ from: 0, to: 200 });
+    for (let n = 0; n < 600; n++) run = settlePage(run, n, added(n + 1));
+    expect(listedPages(run.pages)).toEqual({ from: 449, to: 649 });
+    run = updatePage(run, 600, { kind: 'converting' });
+    expect(listedPages(run.pages)).toEqual({ from: 450, to: 650 });
+    // Near the end: the last pages.
+    run = updatePage(run, 600, { kind: 'not-started' });
+    run = updatePage(run, 990, { kind: 'converting' });
+    expect(listedPages(run.pages)).toEqual({ from: 800, to: 1000 });
+  });
+
+  it('shows its state about four times a second, and at once when it ends', () => {
+    let now = 0;
+    const timers: { at: number; run: () => void }[] = [];
+    const shown: RunState[] = [];
+    const change = throttledRun(
+      (state) => {
+        shown.push(state);
+      },
+      250,
+      {
+        now: () => now,
+        later: (run, ms) => {
+          const timer = { at: now + ms, run };
+          timers.push(timer);
+          return timer;
+        },
+        cancel: (timer) => {
+          timers.splice(timers.indexOf(timer as (typeof timers)[number]), 1);
+        },
+      },
+    );
+    const going = newRun([page(1), page(2)]);
+    change(going);
+    expect(shown).toHaveLength(1);
+    now = 100;
+    const second = updatePage(going, 0, { kind: 'converting' });
+    change(second);
+    const third = updatePage(going, 0, { kind: 'converting', measuring: true });
+    change(third);
+    expect(shown).toHaveLength(1);
+    expect(timers).toHaveLength(1);
+    now = 250;
+    timers.shift()!.run();
+    // The latest state only.
+    expect(shown).toEqual([going, third]);
+    now = 300;
+    change(second);
+    const ended = endRun(second, null);
+    change(ended);
+    expect(shown.at(-1)).toBe(ended);
+    expect(timers).toHaveLength(0);
   });
 });

@@ -67,6 +67,8 @@ export function pageLayouts({ sheets, open, onPage }: PageLayoutsOptions): PageL
     kept ??= sheets().catch(() => []);
     const texts = await kept;
     if (texts.length === 0) {
+      // None kept yet: the next page looks again (a wiki's first session keeps them as it goes).
+      kept = null;
       tally.noSheets++;
       return null;
     }

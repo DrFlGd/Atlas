@@ -43,3 +43,13 @@ export async function saveWhenFree<T>(
     }
   }
 }
+
+/**
+ * How the shell's answer starts when the game is at one of its size limits
+ * (`library::GAME_FULL_START`): the page was not added, and every page
+ * after it would stop there too, so the session stops.
+ */
+export const GAME_FULL_START = 'This game is full:';
+
+/** Whether the shell answered that the game is full. */
+export const gameFull = (message: string): boolean => message.startsWith(GAME_FULL_START);
