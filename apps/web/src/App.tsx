@@ -7,6 +7,7 @@ import { boot, moveMap } from './state/actions';
 import { loadGameGroups } from './state/gameGroups';
 import { loadGuideLinks, lookForGuideGames } from './state/guideLinks';
 import { followBackground } from './state/background';
+import { followCloseAsk } from './state/closeAsk';
 import { followArrivals } from './state/packArrivals';
 import { followKeptPacks } from './state/keptPacks';
 import { startUpdateCheck } from './state/updates';
@@ -67,6 +68,8 @@ export function App() {
     const stopBackground = followBackground();
     // The notice of a run of the kept packs that failed comes wherever the person is.
     const stopKeptPacks = followKeptPacks();
+    // Closing the window while jobs of Downloads run asks first.
+    const stopCloseAsk = followCloseAsk();
     // A quiet look for a new version of Atlas, a few seconds after the start.
     const stopUpdates = startUpdateCheck();
     void boot(parseViewHash(window.location.hash));
@@ -78,6 +81,7 @@ export function App() {
       stopArrivals();
       stopBackground();
       stopKeptPacks();
+      stopCloseAsk();
     };
   }, []);
 

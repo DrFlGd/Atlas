@@ -27,6 +27,8 @@ import {
   loadJobs,
   moveJob,
   pauseJob,
+  readFailedAgain,
+  resumeAllInterrupted,
   showJobWindow,
   removeJob,
   resumeJob,
@@ -158,7 +160,12 @@ export function DownloadsScreen() {
     const job = jobs.find((one) => one.id === entry.id);
     return job && isOver(entry.status) ? [{ job, entry }] : [];
   });
-  const saved = jobs.filter((job) => !queue.some((entry) => entry.id === job.id));
+  const notQueued = jobs.filter((job) => !queue.some((entry) => entry.id === job.id));
+  // Those Atlas was running when it closed, in the order they had, then those never started.
+  const interrupted = notQueued
+    .filter((job) => job.interrupted !== undefined)
+    .sort((a, b) => (a.interrupted ?? 0) - (b.interrupted ?? 0));
+  const saved = notQueued.filter((job) => job.interrupted === undefined);
   const live = downloads.filter(
     (entry) => entry.job.state !== 'done' && entry.job.state !== 'cancelled',
   );
@@ -372,6 +379,46 @@ export function DownloadsScreen() {
                 plain={view === 'list'}
               />
             ))}
+            {loaded && interrupted.length > 0 ? (
+              <section
+                className="downloads-band downloads-band-need"
+                aria-label="Interrupted"
+                data-testid="downloads-interrupted"
+              >
+                <header className="downloads-band-head">
+                  <UiIcon name="pause" size={18} />
+                  <Heading
+                    level={2}
+                    line="Atlas closed while these jobs ran or waited their turn. The pages they read are kept: Resume reads the rest."
+                  >
+                    Interrupted
+                  </Heading>
+                  <span className="imp-grow" />
+                  {interrupted.length > 1 ? (
+                    <button
+                      type="button"
+                      className="button button-small button-primary"
+                      data-testid="downloads-resume-all"
+                      onClick={() => void resumeAllInterrupted()}
+                    >
+                      Resume them all
+                    </button>
+                  ) : null}
+                </header>
+                <ul className="downloads-rows">
+                  {interrupted.map((job) => (
+                    <JobItem
+                      key={job.id}
+                      job={job}
+                      entry={null}
+                      ahead={0}
+                      order={null}
+                      packId={packOfJob(job)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             {loaded && saved.length > 0 ? (
               <section
                 className="downloads-band"
@@ -762,6 +809,7 @@ function JobItem({
       ? roughDuration(((d.pagesFound - d.pagesDone) / d.pagesPerMinute) * 60)
       : null;
   const answers = d ? Object.entries(d.answers).sort(([a], [b]) => a.localeCompare(b)) : [];
+  const failedCount = job.failed?.length ?? 0;
   return (
     <li
       className={active ? 'downloads-job' : 'downloads-job downloads-job-waiting'}
@@ -815,11 +863,26 @@ function JobItem({
             className="button button-small"
             data-testid="saved-job-start"
             disabled={person !== null}
-            title="Puts it in the queue: it starts when its site and the jobs at once allow"
+            title={
+              job.interrupted !== undefined
+                ? 'Puts it back in the queue: it reads the pages it had left'
+                : 'Puts it in the queue: it starts when its site and the jobs at once allow'
+            }
             onClick={() => void startJob(job.id)}
           >
             <UiIcon name="play" size={14} />
-            Start
+            {job.interrupted !== undefined ? 'Resume' : 'Start'}
+          </button>
+        ) : null}
+        {!inQueue && failedCount > 0 ? (
+          <button
+            type="button"
+            className="button button-small"
+            data-testid="saved-job-read-failed"
+            disabled={person !== null}
+            onClick={() => void readFailedAgain(job.id)}
+          >
+            {readFailedWords(job)}
           </button>
         ) : null}
         {status === 'queued' || status === 'paused' ? (
@@ -999,6 +1062,12 @@ function JobItem({
             : ''}
         </p>
       ) : null}
+      {job.interrupted !== undefined && !inQueue ? (
+        <p className="downloads-job-lines" data-testid="saved-job-interrupted">
+          {interruptedWords(job)}
+        </p>
+      ) : null}
+      {failedCount > 0 && (more || !inQueue) && !active ? <FailedPages job={job} /> : null}
       {more || editing === 'what' || removing ? (
         <div className="downloads-job-more" data-testid="saved-job-details">
           {job.last && !active ? (
@@ -1137,6 +1206,52 @@ function JobItem({
   );
 }
 
+/** "Read the failed pages again", with how many. */
+function readFailedWords(job: ImportJob): string {
+  const failed = job.failed?.length ?? 0;
+  return job.what.kind === 'games'
+    ? `Read the failed games again (${count(failed)})`
+    : `Read the failed pages again (${count(failed)})`;
+}
+
+/** What an interrupted job says: how far it got before Atlas closed. */
+function interruptedWords(job: ImportJob): string {
+  const what = job.what.kind === 'games' ? ['game', 'games'] : ['page', 'pages'];
+  const [one, many] = what as [string, string];
+  const got = job.progress
+    ? ` It had read ${count(job.progress.done)} of ${plural(job.progress.found, one, many)}.`
+    : '';
+  const left =
+    job.left && job.left.length > 0
+      ? ` Resume reads the ${plural(job.left.length, one, many)} left.`
+      : ' Resume starts it again.';
+  return `Atlas closed before it was done.${got}${left}`;
+}
+
+/** The pages (games) a job could not read in its last sessions, and why. */
+function FailedPages({ job }: { job: ImportJob }) {
+  const failed = job.failed ?? [];
+  const games = job.what.kind === 'games' ? job.what.games : [];
+  const name = (item: string) => games.find((game) => game.id === item)?.name ?? item;
+  return (
+    <details className="downloads-job-lines" data-testid="saved-job-failed">
+      <summary>
+        {job.what.kind === 'games'
+          ? `${plural(failed.length, 'game', 'games')} failed`
+          : `${plural(failed.length, 'page', 'pages')} failed`}
+      </summary>
+      <ul>
+        {failed.slice(0, 200).map((one) => (
+          <li key={one.item}>
+            {name(one.item)}: {one.message}
+          </li>
+        ))}
+        {failed.length > 200 ? <li>…and {count(failed.length - 200)} more.</li> : null}
+      </ul>
+    </details>
+  );
+}
+
 /** A job that is over, under "Done today": what it brought, and the way to its import. */
 function DoneJob({
   job,
@@ -1186,6 +1301,16 @@ function DoneJob({
               {job.left && job.left.length > 0
                 ? `Read the other ${count(job.left.length)}`
                 : 'Try it again'}
+            </button>
+          ) : null}
+          {job.failed && job.failed.length > 0 ? (
+            <button
+              type="button"
+              className="link-button"
+              data-testid="saved-job-read-failed"
+              onClick={() => void readFailedAgain(job.id)}
+            >
+              {readFailedWords(job)}
             </button>
           ) : null}
           {packId ? (

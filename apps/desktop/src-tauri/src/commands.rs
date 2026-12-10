@@ -3400,6 +3400,22 @@ pub async fn import_show<R: Runtime>(
     Ok(shown)
 }
 
+/// How many jobs of Downloads are in its queue now: while there are any,
+/// closing the app's window asks first (see `imports::ask_before_close`).
+/// Only the app's own window may say.
+#[tauri::command]
+pub fn import_jobs_going<R: Runtime>(
+    window: WebviewWindow<R>,
+    jobs: State<'_, crate::imports::JobsGoing>,
+    count: u32,
+) -> Result<(), String> {
+    if window.label() != crate::MAIN_WINDOW {
+        return Err("Only the app's own window can say how many jobs run.".to_owned());
+    }
+    jobs.set(count);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn import_close<R: Runtime>(
     app: AppHandle<R>,

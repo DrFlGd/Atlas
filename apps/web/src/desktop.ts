@@ -2061,6 +2061,12 @@ export interface DesktopBridge {
      * asked to see it ("Show its window"): false when it is not open.
      */
     show(slot?: number): Promise<boolean>;
+    /**
+     * How many jobs of Downloads are in its queue now: while there are any,
+     * closing the window does not end Atlas at once, and `events.closeAsked`
+     * comes for the app to ask the person.
+     */
+    jobsGoing(count: number): Promise<void>;
     close(slot?: number): Promise<void>;
     /** Records how an import ended in the activity log. */
     report(report: ImportReport): Promise<void>;
@@ -2396,6 +2402,8 @@ export interface DesktopBridge {
     backgroundChanged(handler: (state: BackgroundState) => void): Promise<() => void>;
     /** Another program asked to show a game; take it with `background.takeShow`. */
     showRequested(handler: () => void): Promise<() => void>;
+    /** The person closed the window while `jobs` jobs of Downloads have not finished: ask before closing. */
+    closeAsked(handler: (jobs: number) => void): Promise<() => void>;
   };
   /** Pack files (`.atlaspack`): one game in one file, for another device. */
   packFiles: {
@@ -2712,6 +2720,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
             call('import_keep_offline', { packId, ...(slot !== undefined ? { slot } : {}) })
         : () => Promise.resolve(null),
       show: (slot) => (slot === undefined ? call('import_show') : call('import_show', { slot })),
+      jobsGoing: (count) => call('import_jobs_going', { count }),
       close: (slot) => (slot === undefined ? call('import_close') : call('import_close', { slot })),
       report: (report) => call('import_report', { report }),
     },
@@ -2898,6 +2907,10 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       showRequested: (handler) =>
         listen('show-requested', () => {
           handler();
+        }),
+      closeAsked: (handler) =>
+        listen('close-asked', (payload) => {
+          handler(typeof payload === 'number' ? payload : 1);
         }),
     },
     packFiles: {

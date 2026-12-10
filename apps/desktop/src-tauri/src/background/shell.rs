@@ -283,6 +283,13 @@ pub fn start<R: Runtime>(
 }
 
 /// The window's own events: closing it, and where it is.
+/// Whether closing the window only hides it now (Atlas keeps running).
+pub fn hides_on_close<R: Runtime>(app: &AppHandle<R>) -> bool {
+    background(app).is_some_and(|background| {
+        decide::on_close(background.settings().keep_running) == CloseAction::Hide
+    })
+}
+
 pub fn window_event<R: Runtime>(
     app: &AppHandle<R>,
     window: &WebviewWindow<R>,

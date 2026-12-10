@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { UiIcon } from '../components/icons';
+import { closeAskText, stopAsking, useCloseAsk } from '../state/closeAsk';
 import { exitAtlas, useExitOffered } from '../state/exit';
 
 /**
@@ -101,6 +102,69 @@ function ExitDialog({ onClose }: { onClose: () => void }) {
           </button>
           <button type="button" className="button" disabled={working} onClick={onClose}>
             Stay
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+/**
+ * The question when the person closes Atlas while jobs of Downloads have
+ * not finished (see `state/closeAsk.ts`): close anyway, or keep it open.
+ */
+export function CloseAskDialog() {
+  const jobs = useCloseAsk((s) => s.jobs);
+  return jobs === null ? null : <CloseAsk jobs={jobs} />;
+}
+
+function CloseAsk({ jobs }: { jobs: number }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const textId = useId();
+  const [working, setWorking] = useState(false);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="dialog exit-dialog"
+      aria-labelledby={titleId}
+      aria-describedby={textId}
+      data-testid="close-ask-dialog"
+      onClose={stopAsking}
+    >
+      <div className="dialog-body">
+        <header className="dialog-head">
+          <h2 id={titleId}>Close Atlas while jobs run?</h2>
+        </header>
+        <p id={textId}>{closeAskText(jobs)}</p>
+        <div className="row-actions">
+          <button
+            type="button"
+            className="button"
+            data-testid="close-ask-close"
+            disabled={working}
+            onClick={() => {
+              setWorking(true);
+              void exitAtlas().then((ended) => {
+                if (!ended) stopAsking();
+              });
+            }}
+          >
+            Close Atlas
+          </button>
+          <button
+            type="button"
+            className="button button-primary"
+            data-testid="close-ask-stay"
+            disabled={working}
+            autoFocus
+            onClick={stopAsking}
+          >
+            Keep Atlas open
           </button>
         </div>
       </div>

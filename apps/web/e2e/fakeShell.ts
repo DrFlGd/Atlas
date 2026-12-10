@@ -194,6 +194,8 @@ export interface MockShell {
   slowSources: number;
   /** The style sheets kept for each game, by pack id, as `library_style_texts` hands them over. */
   styleTexts: Record<string, { address?: string; text: string }[]>;
+  /** How many jobs of Downloads the app last said are in its queue (`import_jobs_going`). */
+  jobsGoing: number;
   reports: {
     outcome: string;
     message?: string;
@@ -403,6 +405,7 @@ function installFakeShell({
     pictures: {},
     slowSources: 0,
     styleTexts: {},
+    jobsGoing: 0,
     reports: [],
     sites: { files: {}, switches: { on: {}, off: [] }, pick: null, page: null, saved: [] },
     videos: {
@@ -770,8 +773,29 @@ function installFakeShell({
     /* eslint-enable @typescript-eslint/only-throw-error */
     return structuredClone(state);
   };
+  // The shell's events: the app listens as with Tauri's event plugin; `__fakeEmit` sends one.
+  const callbacks = new Map<number, (message: { payload: unknown }) => void>();
+  const listening: { event: string; handler: number }[] = [];
+  const transformCallback = (callback: (message: { payload: unknown }) => void) => {
+    const id = callbacks.size + 1;
+    callbacks.set(id, callback);
+    return id;
+  };
+  (window as unknown as { __fakeEmit: unknown }).__fakeEmit = (event: string, payload: unknown) => {
+    for (const one of listening) {
+      if (one.event === event) callbacks.get(one.handler)?.({ payload });
+    }
+  };
   const invoke = async (command: string, args: Record<string, unknown> = {}) => {
     switch (command) {
+      case 'plugin:event|listen':
+        listening.push({ event: args.event as string, handler: args.handler as number });
+        return listening.length;
+      case 'plugin:event|unlisten':
+        return null;
+      case 'import_jobs_going':
+        shell.jobsGoing = args.count as number;
+        return null;
       case 'desktop_info':
         return {
           name: 'Atlas',
@@ -1430,7 +1454,10 @@ function installFakeShell({
         throw `Unknown command ${command}`;
     }
   };
-  (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke };
+  (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
+    invoke,
+    transformCallback,
+  };
 }
 
 /** Lists the demo importer in `config.json`, serves it, and serves the packs the fake shell writes. */
@@ -1701,6 +1728,18 @@ export const setKeptPacks = (
       Object.assign(shell.status, status ?? {});
     },
     { kept, status },
+  );
+
+/** Sends an event of the shell to the app (see `eventListener` of `src/desktop.ts`). */
+export const emitShellEvent = (page: Page, event: string, payload: unknown) =>
+  page.evaluate(
+    ([event, payload]) => {
+      (window as unknown as { __fakeEmit: (event: string, payload: unknown) => void }).__fakeEmit(
+        event,
+        payload,
+      );
+    },
+    [event, payload] as const,
   );
 
 export const setMock = (

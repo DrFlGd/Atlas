@@ -12,6 +12,7 @@ import {
   gamesLeft,
   runGamesJob as runGamesJobSession,
   useGameSession,
+  type GameSession,
   type GamesJobControl,
   type SessionGame,
 } from './gameSession';
@@ -127,6 +128,30 @@ export interface ImportJob {
    * Paused, it stays, as any job.
    */
   once?: boolean;
+  /**
+   * Its place in the queue (0 is the front) while it is started or waits
+   * its turn, kept so that Atlas knows, when it starts again, which jobs it
+   * was running when it closed.
+   */
+  going?: number;
+  /**
+   * Atlas closed (or ended) while it was in the queue: Downloads offers
+   * Resume, which reads the pages it had left. Its place in the queue then.
+   */
+  interrupted?: number;
+  /** Pages (a games job: games) read and known of, as kept every few pages while it ran. */
+  progress?: { done: number; found: number };
+  /**
+   * The pages (a games job: the ids of its games) that failed in its last
+   * session, with why, for "Read the failed pages again".
+   */
+  failed?: FailedItem[];
+}
+
+/** A page or game a job could not read, and why. */
+export interface FailedItem {
+  item: string;
+  message: string;
 }
 
 /** The most jobs kept. */
@@ -203,10 +228,30 @@ export function keptJobs(value: unknown): ImportJob[] {
     })
     .slice(0, MAX_JOBS)
     .map((job) => {
-      const { follow, autoPack, left, once, ...rest } = job;
+      const { follow, autoPack, left, once, going, interrupted, progress, failed, ...rest } = job;
+      const place = (value: unknown): value is number =>
+        typeof value === 'number' && Number.isInteger(value) && value >= 0;
+      const keptFailed = Array.isArray(failed)
+        ? failed
+            .filter(
+              (one): one is FailedItem =>
+                typeof (one as Partial<FailedItem> | null)?.item === 'string' &&
+                typeof (one as Partial<FailedItem>).message === 'string',
+            )
+            .slice(0, MAX_JOB_ITEMS)
+        : [];
       return {
         ...rest,
         ...(once === true ? { once: true } : {}),
+        ...(place(going) ? { going } : {}),
+        ...(place(interrupted) ? { interrupted } : {}),
+        ...(progress &&
+        typeof progress === 'object' &&
+        Number.isFinite(progress.done) &&
+        Number.isFinite(progress.found)
+          ? { progress: { done: progress.done, found: progress.found } }
+          : {}),
+        ...(keptFailed.length > 0 ? { failed: keptFailed } : {}),
         ...(isFollowLinks(follow) ? { follow } : {}),
         ...(typeof autoPack === 'boolean' ? { autoPack } : {}),
         ...(Array.isArray(left) && left.every((one) => typeof one === 'string') && left.length > 0
@@ -220,15 +265,64 @@ export function keptJobs(value: unknown): ImportJob[] {
 // Kept on this device
 
 let reading: Promise<void> | null = null;
+/** How many jobs the shell was last told are in the queue (it asks before Atlas closes then). */
+let toldGoing = 0;
 
 export function loadJobs(): Promise<void> {
   reading ??= (async () => {
     const value = await progressStore()
       .getSetting(SETTINGS.importJobs)
       .catch(() => null);
-    set({ jobs: keptJobs(value), loaded: true });
+    // No job runs yet: the shell may still count those of before the app was loaded again.
+    toldGoing = 0;
+    void desktop?.importWindow.jobsGoing(0).catch(() => undefined);
+    const kept = keptJobs(value);
+    const jobs = afterRestart(kept);
+    set({ jobs, loaded: true });
+    if (jobs.some((job, index) => job !== kept[index])) write(jobs);
   })();
   return reading;
+}
+
+/**
+ * As Atlas starts: says so when jobs stopped as it closed, with the way to
+ * Downloads, where each waits with Resume.
+ */
+let interruptedNoted = false;
+export async function noteInterrupted(): Promise<void> {
+  if (interruptedNoted) return;
+  interruptedNoted = true;
+  await loadJobs();
+  const count = get().jobs.filter((job) => job.interrupted !== undefined).length;
+  if (count === 0) return;
+  notify(
+    count === 1
+      ? 'A job in Downloads stopped when Atlas closed. Resume it from Downloads.'
+      : `${count.toLocaleString('en')} jobs in Downloads stopped when Atlas closed. Resume them from Downloads.`,
+    'info',
+    {
+      action: {
+        label: 'Open Downloads',
+        run: () => {
+          setDownloadsOpen(true);
+        },
+      },
+    },
+  );
+}
+
+/**
+ * The jobs as Atlas starts: no session of theirs goes on any more. Those
+ * that were in the queue when it closed are "interrupted", at the place
+ * they had, for Resume; one read now from Add is a job as any other then
+ * (Add has forgotten it). The jobs unchanged are the same objects.
+ */
+export function afterRestart(jobs: readonly ImportJob[]): ImportJob[] {
+  return jobs.map((job) => {
+    if (job.going === undefined && !job.once) return job;
+    const { going, once: _, ...rest } = job;
+    return going === undefined ? rest : { ...rest, interrupted: going };
+  });
 }
 
 function write(jobs: ImportJob[]): void {
@@ -421,15 +515,113 @@ function noteRun(id: string, text: string): void {
   );
 }
 
-/** Keeps the pages a job did not read, for when it runs again; none once it read them all. */
-function keepLeft(id: string, left: readonly string[]): void {
+/** How far a job got, as kept: what it has left, its counts, and what failed. */
+export interface KeptProgress {
+  /** The pages (a games job: the ids of its games) it has not read. */
+  left: string[];
+  progress: { done: number; found: number };
+  failed: FailedItem[];
+}
+
+/** Keeps how far a job got, for when it runs again (or Atlas closes before it is done). */
+function keepProgress(id: string, kept: KeptProgress): void {
   write(
     get().jobs.map((job) => {
       if (job.id !== id) return job;
-      const { left: _, ...rest } = job;
-      return left.length > 0 ? { ...rest, left: [...left] } : rest;
+      const { left: _, failed: __, progress: ___, ...rest } = job;
+      return {
+        ...rest,
+        ...(kept.left.length > 0 ? { left: [...kept.left] } : {}),
+        progress: kept.progress,
+        ...(kept.failed.length > 0 ? { failed: kept.failed } : {}),
+      };
     }),
   );
+}
+
+/** While a job reads, how far it got is kept every this many pages (and when it ends). */
+export const KEEP_EVERY_PAGES = 5;
+
+/**
+ * How far a session of a pages job got: the pages left (while it reads,
+ * those open now too, since a page half read is read again), and the pages
+ * that failed: those of this session, after those of the sessions before
+ * that it did not read again.
+ */
+export function pagesProgress(
+  state: RunState,
+  before: readonly FailedItem[],
+  over: boolean,
+): KeptProgress {
+  const leftKinds = over
+    ? ['not-started', 'waiting']
+    : ['not-started', 'waiting', 'open', 'converting'];
+  const now = new Set(state.pages.map((page) => pageKey(page.url)));
+  return {
+    left: state.pages.filter((page) => leftKinds.includes(page.state.kind)).map((page) => page.url),
+    progress: { done: runDiagnostics(state).pagesDone, found: state.pages.length },
+    failed: [
+      ...before.filter((one) => !now.has(pageKey(one.item))),
+      ...state.pages.flatMap(({ url, state: page }) =>
+        page.kind === 'failed' && page.cause !== 'cancelled'
+          ? [{ item: url, message: page.message }]
+          : [],
+      ),
+    ].slice(-MAX_JOB_ITEMS),
+  };
+}
+
+/** How far a session of a games job got (see {@link pagesProgress}): by the ids of its games. */
+export function gamesProgress(
+  session: Pick<GameSession, 'games' | 'results'>,
+  before: readonly FailedItem[],
+): KeptProgress {
+  const now = new Set(session.games.map((game) => game.id));
+  return {
+    left: gamesLeft(session as GameSession).map((game) => game.id),
+    progress: { done: Object.keys(session.results).length, found: session.games.length },
+    failed: [
+      ...before.filter((one) => !now.has(one.item)),
+      ...session.games.flatMap((game) => {
+        const result = session.results[game.id];
+        return result?.kind === 'failed' ? [{ item: game.id, message: result.message }] : [];
+      }),
+    ].slice(-MAX_JOB_ITEMS),
+  };
+}
+
+/**
+ * "Read the failed pages again", on a job that is over: the pages (games)
+ * that failed in its last sessions become those it has left, and it is
+ * started.
+ */
+export async function readFailedAgain(id: string): Promise<void> {
+  await loadJobs();
+  const job = get().jobs.find((one) => one.id === id);
+  if (!job?.failed || job.failed.length === 0) return;
+  const failed = job.failed.map((one) => one.item);
+  write(
+    get().jobs.map((one) => {
+      if (one.id !== id) return one;
+      const { failed: _, ...rest } = one;
+      return { ...rest, left: failed };
+    }),
+  );
+  await startJob(id);
+}
+
+/** Resume, on a job Atlas was running when it closed: it reads the pages it had left. */
+export async function resumeInterrupted(id: string): Promise<void> {
+  await startJob(id);
+}
+
+/** "Resume them all": the jobs Atlas was running when it closed, in the order they had. */
+export async function resumeAllInterrupted(): Promise<void> {
+  await loadJobs();
+  const waiting = get()
+    .jobs.filter((job) => job.interrupted !== undefined)
+    .sort((a, b) => (a.interrupted ?? 0) - (b.interrupted ?? 0));
+  for (const job of waiting) await startJob(job.id);
 }
 
 // ---------------------------------------------------------------------------
@@ -510,6 +702,7 @@ function jobQueue(): JobQueue {
     now: () => Date.now(),
     onChange: (entries) => {
       set({ queue: entries });
+      keepGoing(entries);
     },
   });
   engine = made;
@@ -524,6 +717,37 @@ function jobQueue(): JobQueue {
   useImport.subscribe(look);
   useGameSession.subscribe(look);
   return made;
+}
+
+/**
+ * Keeps which jobs are in the queue (started, or waiting their turn) and
+ * their places, so that Atlas knows them if it closes before they are done
+ * (see {@link afterRestart}); a job back in the queue is no longer
+ * "interrupted". Tells the shell how many there are.
+ */
+function keepGoing(entries: readonly QueueEntry[]): void {
+  const places = new Map(
+    entries
+      .filter((entry) => entry.status === 'queued' || jobGoing(entry.status))
+      .map((entry, index) => [entry.id, index] as const),
+  );
+  const before = get().jobs;
+  const jobs = before.map((job) => {
+    const place = places.get(job.id);
+    if (place === undefined) {
+      if (job.going === undefined) return job;
+      const { going: _, ...rest } = job;
+      return rest;
+    }
+    if (job.going === place && job.interrupted === undefined) return job;
+    const { interrupted: _, ...rest } = job;
+    return { ...rest, going: place };
+  });
+  if (jobs.some((job, index) => job !== before[index])) write(jobs);
+  if (places.size !== toldGoing) {
+    toldGoing = places.size;
+    void desktop?.importWindow.jobsGoing(places.size).catch(() => undefined);
+  }
 }
 
 /** The host of an address as the queue names sites: without `www.`. */
@@ -722,6 +946,14 @@ function pagesNow(job: ImportJob, what: Extract<JobWhat, { kind: 'pages' }>): Jo
   );
 }
 
+/** The games of a job it reads now: those left from before, else all of them. */
+function gamesNow(job: ImportJob, what: Extract<JobWhat, { kind: 'games' }>): SessionGame[] {
+  if (!job.left || job.left.length === 0) return what.games;
+  const left = new Set(job.left);
+  const games = what.games.filter((game) => left.has(game.id));
+  return games.length > 0 ? games : what.games;
+}
+
 /** What a run shows a job's queue: its page, its counts, whether it needs the person. */
 export function runDiagnostics(state: RunState): {
   currentPage: string | null;
@@ -774,6 +1006,9 @@ function runPagesJob(
   const reported = new Set<number>();
   /** The answers the sites gave, counted by code. */
   const answers: Record<string, number> = {};
+  /** What failed in its sessions before, and the pages read when how far it got was last kept. */
+  const failedBefore = job.failed ?? [];
+  let keptAt = 0;
   const hooks: JobSessionHooks = {
     onRun(started) {
       run = started;
@@ -789,6 +1024,11 @@ function runPagesJob(
       });
       const { needsYou, ...diagnostics } = runDiagnostics(state);
       controls.report({ diagnostics, needsYou });
+      // Every few pages, so that a restart loses little: the pages left, those found, those failed.
+      if (diagnostics.pagesDone >= keptAt + KEEP_EVERY_PAGES) {
+        keptAt = diagnostics.pagesDone;
+        keepProgress(job.id, pagesProgress(state, failedBefore, false));
+      }
     },
     onAnswer(status) {
       answers[String(status)] = (answers[String(status)] ?? 0) + 1;
@@ -819,10 +1059,9 @@ function runPagesJob(
       noteRun(job.id, 'Not run: this app cannot read pages here.');
       return { kind: 'failed', message: 'This app cannot read pages here.' };
     }
-    const left = final.pages
-      .filter((page) => page.state.kind === 'not-started' || page.state.kind === 'waiting')
-      .map((page) => page.url);
-    keepLeft(job.id, left);
+    const kept = pagesProgress(final, failedBefore, true);
+    const left = kept.left;
+    keepProgress(job.id, kept);
     let text = `${runSummary(final)}.${final.stopReason ? ` ${stopReasonText(final.stopReason)}` : ''}`;
     if (final.stopReason === 'refused') {
       engine?.holdSite(site, 'Held: a job on its site was refused. Resume it when you choose.');
@@ -865,6 +1104,8 @@ function runGamesJob(
   const control: GamesJobControl = { stopped: false };
   /** The session of the game read now (its game page, then its pages), to stop it. */
   let run: ImportRun | null = null;
+  const failedBefore = job.failed ?? [];
+  let keptAt = 0;
   const answers: Record<string, number> = {};
   // Each game's page and pages are read in sessions of the job's own, beside the steps of Add.
   const hooks: JobSessionHooks = {
@@ -898,12 +1139,18 @@ function runGamesJob(
           site: what.site,
           catalogue: what.catalogue,
           system: what.system,
-          games: what.games,
+          games: gamesNow(job, what),
         },
         hooks,
         control,
         (state, current) => {
           const game = state.games.find((one) => one.id === current);
+          const done = Object.keys(state.results).length;
+          // After each game, so that a restart loses little.
+          if (done !== keptAt) {
+            keptAt = done;
+            keepProgress(job.id, gamesProgress(state, failedBefore));
+          }
           controls.report({
             diagnostics: {
               currentPage: game?.address ?? null,
@@ -916,6 +1163,7 @@ function runGamesJob(
       const added = Object.values(session.results).flatMap((result) =>
         result.kind === 'added' && result.partial !== true ? [result.packId] : [],
       );
+      keepProgress(job.id, gamesProgress(session, failedBefore));
       const left = gamesLeft(session).length;
       let text = `${plural(added.length, 'game', 'games')} added${left > 0 ? `, ${plural(left, 'game', 'games')} left` : ''}.${session.stopped ? ` ${session.stopped}` : ''}`;
       if (session.stopped === null && makesPack(job)) {

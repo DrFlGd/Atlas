@@ -3,6 +3,8 @@ import { expect, test } from './layout';
 import {
   DOWNLOADS_BUILD,
   SITE as PASTED,
+  emitShellEvent,
+  mock,
   openedPages,
   realErrors,
   setMock,
@@ -171,5 +173,74 @@ test('pages read now from Add are a job of Downloads, and Add stays free beside 
   await expect(page.getByTestId('downloads-panel').getByTestId('saved-job')).toHaveCount(0, {
     timeout: 60_000,
   });
+  expect(realErrors(errors)).toEqual([]);
+});
+
+test('a job running when Atlas closes asks first, then waits with Resume; its failed pages can be read again', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await setUp(page);
+  await openAdd(page);
+  await page
+    .getByTestId('add-map-url')
+    .fill([url('test-valley', 'east-field'), url('test-valley', 'west-ridge')].join('\n'));
+  await page.getByTestId('add-map-save-job').click();
+  await expect(page.getByText('Saved as a job: Demo map site: 2 pages.')).toBeVisible();
+  await page.getByTestId('all-downloads').click();
+  const job = page.getByTestId('downloads-panel').getByTestId('saved-job');
+
+  // East Field holds the job while it runs.
+  await setMock(page, { hold: ['east-field'] });
+  await job.getByTestId('saved-job-start').click();
+  await expect(job).toHaveAttribute('data-state', /running|needs-you/u);
+  // The shell knows a job runs: closing the window asks first, and Keep Atlas open keeps it going.
+  await expect.poll(async () => (await mock(page)).jobsGoing).toBe(1);
+  await emitShellEvent(page, 'close-asked', 1);
+  const ask = page.getByTestId('close-ask-dialog');
+  await expect(ask).toContainText('A job in Downloads has not finished.');
+  await page.getByTestId('close-ask-stay').click();
+  await expect(ask).toHaveCount(0);
+  await expect(job).toHaveAttribute('data-state', /running|needs-you/u);
+  const kept = (await storedSetting(page, 'importJobs')) as { going?: number }[];
+  expect(kept[0]?.going).toBe(0);
+
+  // Atlas ends while it reads (here: the app is loaded again): the job is interrupted, with Resume.
+  await page.reload();
+  await expect(page.getByTestId('marker-count')).toHaveText('5,000');
+  await openAdd(page);
+  await page.getByTestId('all-downloads').click();
+  const interrupted = page.getByTestId('downloads-interrupted');
+  await expect(interrupted.getByTestId('saved-job-interrupted')).toContainText(
+    'Atlas closed before it was done.',
+  );
+  await expect(interrupted.getByTestId('saved-job-start')).toHaveText('Resume');
+
+  // Resumed, it reads its pages; the person closes West Ridge's window, so that one fails.
+  await setMock(page, { close: ['west-ridge'] });
+  await interrupted.getByTestId('saved-job-start').click();
+  await expect(interrupted).toHaveCount(0);
+  await expect(job).toHaveAttribute('data-state', /done|stopped/u, { timeout: 60_000 });
+  const again = job.getByTestId('saved-job-read-failed');
+  await expect(again).toHaveText('Read the failed pages again (1)');
+
+  // Read again, it reads only that page.
+  await setMock(page, { close: [] });
+  // (Its window was closed by the person, so the pages opened are counted from the shell's events.)
+  const openedNow = async () =>
+    (await mock(page)).events.flatMap((event) => (event.what === 'open' ? [event.url] : []));
+  const opened = (await openedNow()).length;
+  await again.click();
+  await expect(job).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
+  await expect(job.getByTestId('saved-job-read-failed')).toHaveCount(0);
+  expect((await openedNow()).slice(opened)).toEqual([url('test-valley', 'west-ridge')]);
+
+  // Close Atlas, when asked, ends it.
+  await emitShellEvent(page, 'close-asked', 2);
+  await expect(ask).toContainText('2 jobs in Downloads have not finished.');
+  await page.getByTestId('close-ask-close').click();
+  await expect
+    .poll(async () => (await mock(page)).background.calls.map((call) => call.command))
+    .toContain('app_exit');
   expect(realErrors(errors)).toEqual([]);
 });

@@ -31,6 +31,7 @@ const COMMANDS: &[&str] = &[
     "import_poll",
     "import_close",
     "import_show",
+    "import_jobs_going",
     "import_navigate",
     "import_run_once",
     "import_report",

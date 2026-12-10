@@ -12,6 +12,7 @@ import { type TouchMapOptions } from '../components/MapPane';
 import { MapStage } from '../components/MapStage';
 import { ProfileDialog } from '../components/ProfileDialog';
 import { downloadsOffered, keyboardHintsOffered } from '../features';
+import { noteInterrupted } from '../state/importJobs';
 import { leaveMap, setPadHost } from '../controller';
 import { HintBar } from '../input/HintBar';
 import { setShortcutOverrides } from '../keyboard';
@@ -41,7 +42,7 @@ import {
 import { ImportRailButtons, ImportWorkspace } from '../importer/ImportWorkspace';
 import { WorkspaceBar } from '../importer/WorkspaceBar';
 import { LibraryScreen } from '../library/LibraryScreen';
-import { ExitButton } from '../library/ExitAtlas';
+import { CloseAskDialog, ExitButton } from '../library/ExitAtlas';
 import { SettingsScreen } from '../library/SettingsScreen';
 import { pickFloor, useScene3d, useSceneShown } from '../state/scene3d';
 import { useAtlas } from '../state/store';
@@ -176,6 +177,11 @@ export function TouchShell({
   // Entries of a wiki page on the map: several shown alone, and one put on the map where
   // Edit locations has room.
   const canPutEntries = room && wide;
+  // Jobs of Downloads that stopped when Atlas closed: said once, as it starts.
+  const jobsOffered = useAtlas(downloadsOffered);
+  useEffect(() => {
+    if (jobsOffered) void noteInterrupted();
+  }, [jobsOffered]);
   useEffect(() => {
     provideEntryActions({
       showAll: (ids, label) => {
@@ -349,6 +355,7 @@ export function TouchShell({
       <PackArrivalNote />
       <UpdateNotice />
       <TouchToast wide={wide} />
+      <CloseAskDialog />
       <ProfileDialog />
       {saveDialogOpen ? (
         <Suspense fallback={null}>
