@@ -399,6 +399,15 @@
   font-weight: 600;
 }
 
+/* Under "Maps for <game>": the name of each map source of the game's title. */
+.game-switcher-source-name {
+  margin: 0;
+  padding: 8px 10px 2px;
+  color: var(--atlas-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .game-switcher-others-head {
   display: flex;
   align-items: center;

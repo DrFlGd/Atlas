@@ -50,6 +50,7 @@ import type { Section } from './backStack';
 import { FiltersSheet, FiltersPanel, ChipRow } from './FiltersView';
 import { GameHome } from './GameHome';
 import { GameChip, GameSwitcher } from './GameSwitcher';
+import { GuideSwitcher } from './GuideSwitcher';
 import { useFollowRecentGames } from './gameSwitching';
 import { GamesScreen } from './GamesScreen';
 import { GuidesScreen } from './GuidesScreen';
@@ -346,6 +347,7 @@ export function TouchShell({
       {wide && editorMode !== 'edit' && !locating && !page ? <NextUpCard /> : null}
       <MapsMenu wide={wide} />
       <GameSwitcher wide={wide} />
+      <GuideSwitcher wide={wide} />
       <PackArrivalNote />
       <UpdateNotice />
       <TouchToast wide={wide} />

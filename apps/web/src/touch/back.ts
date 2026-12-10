@@ -7,6 +7,7 @@ import { backStep } from './backStack';
 import { closePageEditor, usePageEditor } from './pages/pageEditorState';
 import { canGoBack, readerBack, useReader } from './reader';
 import { closePanel, setPicking, setPreview, stopEditing, useEditor } from './editor/editorState';
+import { closeGuideSwitcher, useGuideSwitcher } from './guideSwitcherState';
 import { revealShift, type Rect } from './ordering';
 import {
   closeSearch,
@@ -24,6 +25,11 @@ export function handleBack(): boolean {
   const touch = useTouch.getState();
   const atlas = useAtlas.getState();
   const dialogs = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')];
+  // The list of a game's wikis and guides is on top of everything but a dialog.
+  if (dialogs.length === 0 && useGuideSwitcher.getState().open) {
+    closeGuideSwitcher();
+    return true;
+  }
   const wide = touch.arrangement === 'wide';
   const page = atlas.checklistPages.at(-1);
   const editor = useEditor.getState();

@@ -2767,6 +2767,20 @@ th[aria-sort='descending'] .table-sort-arrow::after {
   overflow-wrap: anywhere;
 }
 
+/* A source's type beside its name: "Map", "Wiki", "Guide" or "Video guide". */
+.title-source-type {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 999px;
+  color: var(--atlas-muted);
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
 .title-rename {
   flex-wrap: wrap;
 }

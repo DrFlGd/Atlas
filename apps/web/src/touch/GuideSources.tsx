@@ -1,16 +1,11 @@
 import type { GuideEntry } from '@atlas/schema';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId } from 'react';
 import { UiIcon } from '../components/icons';
-import { guidesOf, hasMap } from '../state/guides';
-import {
-  chooseGuideSource,
-  isReadInOrder,
-  readingOrder,
-  useGuideSources,
-} from '../state/guideSources';
-import { useOwnPages } from '../state/ownPages';
+import { guidesOf } from '../state/guides';
+import { readingOrder, useGuideSources } from '../state/guideSources';
 import type { LoadedGame } from '../state/store';
-import { GuidesFromGames } from './GuidesFromGames';
+import { SourceTypeTag } from './GuideSwitcher';
+import { closeGuideSwitcher, openGuideSwitcher, useGuideSwitcherOpen } from './guideSwitcherState';
 import { typingOrDialog } from './keys';
 import { keysOf } from '../input/bindings';
 import { openPlace } from './reader';
@@ -19,12 +14,12 @@ import '../styles/guideSources.css';
 
 /**
  * Which source of pages Guides shows (see `state/guideSources.ts`): a
- * switcher at the top of Guides, as the maps menu is at the top of the
- * map, that lists the game's own pages and those of each game read with
- * it, each with its site where known and whether it is a guide or a wiki.
- * It is there when there are two sources or more. The contents, the
- * landing page and the way above a page show the source chosen; a page of
- * another source, opened by a link or a search, shows its source.
+ * chip at the top of Guides, as the maps menu is at the top of the map,
+ * that names the wiki or guide shown and opens the list of the game's
+ * wikis and guides (see `GuideSwitcher.tsx`). It is there when there are
+ * two sources or more. The contents, the landing page and the way above a
+ * page show the source chosen; a page of another source, opened by a link
+ * or a search, shows its source.
  *
  * A guide is read in order: each page ends with Previous and Next, and
  * its landing page offers to continue at the page read last.
@@ -34,169 +29,48 @@ import '../styles/guideSources.css';
 // The switcher
 
 /**
- * The source shown, at the top of Guides, which opens the list of sources.
- * There when there are two or more; with one, a game with a map still
- * offers guides of other games under its landing page.
+ * The source shown, at the top of Guides, which opens the list of the
+ * game's wikis and guides. There when there are two or more; with one, a
+ * game with a map still offers guides of other games under its landing
+ * page. It names the source on two lines, its site's name and the host of
+ * its site, so two sources of one name are told apart however narrow the
+ * chip is.
  */
-export function SourceSwitcher({ game, view }: { game: LoadedGame; view: SourceView }) {
-  const [open, setOpen] = useState(false);
-  const chip = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
-  const { sources, shown, names } = view;
+export function SourceSwitcher({ view }: { game: LoadedGame; view: SourceView }) {
+  const from = useId();
+  const open = useGuideSwitcherOpen(from);
+  const { sources, shown } = view;
   if (sources.length < 2 || !shown) return null;
-  const close = (focusChip = true) => {
-    setOpen(false);
-    if (focusChip) chip.current?.focus();
-  };
+  const { name, host } = shown.label;
   return (
     <div className="guides-sources" data-testid="guides-sources">
       <button
-        ref={chip}
         type="button"
         className="guides-source-chip"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-label={`Pages shown: ${names.get(shown.gameId) ?? shown.title}, ${view.inOrder ? 'a guide' : 'a wiki'}. Choose which to read`}
+        aria-label={`Shown: ${name}${host ? `, ${host}` : ''}, a ${view.type.toLowerCase()}. Choose a wiki or guide to read`}
+        title={host ? `${name} · ${host}` : name}
         data-testid="guides-source-chip"
         data-source={shown.gameId}
-        onClick={() => {
-          setOpen(!open);
+        onClick={(event) => {
+          if (open) closeGuideSwitcher();
+          else openGuideSwitcher(event.currentTarget, { from });
         }}
       >
-        <UiIcon name="book" size={18} />
-        <span className="guides-source-chip-name">{names.get(shown.gameId) ?? shown.title}</span>
-        <TypeTag inOrder={view.inOrder} />
+        <UiIcon name={view.type === 'Video guide' ? 'video' : 'book'} size={18} />
+        <span className="guides-source-chip-words">
+          <span className="guides-source-chip-name">{name}</span>
+          {host ? (
+            <span className="guides-source-chip-host" data-testid="guides-source-chip-host">
+              {host}
+            </span>
+          ) : null}
+        </span>
+        <SourceTypeTag type={view.type} />
         <UiIcon name="chevronDown" size={14} strokeWidth={2} />
       </button>
-      {open ? (
-        <SourcesMenu
-          id={menuId}
-          game={game}
-          view={view}
-          onClose={close}
-          onChoose={(source) => {
-            close();
-            chooseGuideSource(game.pack.manifest.gameId, source);
-            openPlace({ kind: 'home', source });
-          }}
-        />
-      ) : null}
     </div>
-  );
-}
-
-/** "Guide" or "Wiki", beside a source's name. */
-function TypeTag({ inOrder }: { inOrder: boolean }) {
-  return (
-    <span className="guides-source-type" data-testid="guides-source-type">
-      {inOrder ? 'Guide' : 'Wiki'}
-    </span>
-  );
-}
-
-function SourcesMenu({
-  id,
-  game,
-  view,
-  onClose,
-  onChoose,
-}: {
-  id: string;
-  game: LoadedGame;
-  view: SourceView;
-  onClose: (focusChip?: boolean) => void;
-  onChoose: (source: string) => void;
-}) {
-  const list = useRef<HTMLDivElement>(null);
-  const state = useGuideSources();
-  const own = useOwnPages();
-  const { sources, shown, names } = view;
-  // The source shown has the focus, so the arrow keys and Enter choose from there.
-  useEffect(() => {
-    list.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus();
-  }, []);
-  return (
-    <>
-      <div
-        className="guides-sources-scrim"
-        aria-hidden="true"
-        onClick={() => {
-          onClose(false);
-        }}
-      />
-      <div
-        ref={list}
-        id={id}
-        className="guides-sources-menu"
-        role="dialog"
-        aria-label="Pages to read"
-        data-testid="guides-sources-menu"
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            onClose();
-          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            const rows = [
-              ...(list.current?.querySelectorAll<HTMLButtonElement>('.guides-source-row') ?? []),
-            ];
-            const at = rows.indexOf(document.activeElement as HTMLButtonElement);
-            const step = event.key === 'ArrowDown' ? 1 : rows.length - 1;
-            rows[(at + step) % rows.length]?.focus();
-          }
-        }}
-      >
-        <h2 className="guides-sources-title">Pages to read</h2>
-        <ul className="touch-plain-list">
-          {sources.map((source) => {
-            const current = source.gameId === shown?.gameId;
-            const inOrder = isReadInOrder(source, state, own);
-            return (
-              <li key={source.gameId}>
-                <button
-                  type="button"
-                  className="guides-source-row"
-                  aria-current={current ? 'true' : undefined}
-                  data-testid="guides-source"
-                  data-source={source.gameId}
-                  onClick={() => {
-                    onChoose(source.gameId);
-                  }}
-                >
-                  <UiIcon name="book" size={20} />
-                  <span className="guides-source-row-text">
-                    <span className="guides-source-row-name">
-                      {names.get(source.gameId) ?? source.title}
-                    </span>
-                    {source.site ? (
-                      <span className="guides-source-row-site" data-testid="guides-source-site">
-                        {source.site}
-                      </span>
-                    ) : null}
-                  </span>
-                  <TypeTag inOrder={inOrder} />
-                  <span className="touch-menu-row-check">
-                    {current ? <UiIcon name="check" size={18} strokeWidth={2.2} /> : null}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {hasMap(game) ? (
-          <div className="guides-sources-add">
-            <GuidesFromGames
-              game={game}
-              addOnly
-              onAdded={(source) => {
-                onChoose(source);
-              }}
-            />
-          </div>
-        ) : null}
-      </div>
-    </>
   );
 }
 

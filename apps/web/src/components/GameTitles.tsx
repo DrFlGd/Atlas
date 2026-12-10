@@ -10,11 +10,14 @@ import {
   renameTitle,
   showSeparately,
   showWithAnother,
+  sourceTypeOf,
   takeOutOfTitle,
   useGameGroups,
   useOfferFor,
+  useSourceFacts,
+  useSourceLabels,
   useSourceNames,
-  useSourceSites,
+  useTitleHolds,
   useTitleOf,
   whyGroupsCannotChange,
 } from '../state/gameGroups';
@@ -33,20 +36,22 @@ import { useAtlas } from '../state/store';
 export const KEPT_APART =
   'Each source stays a whole game: found marks, lists, locations, notes and progress stay with the source they were made on.';
 
-/** "Sources: A, B", for a title's row. */
+/**
+ * What a title holds, for its row: "2 map sources, 3 wikis and guides".
+ * The names of its sources show on hover.
+ */
 export function SourcesLine({ group, className }: { group: GameGroup; className?: string }) {
   const names = useSourceNames(group);
+  const holds = useTitleHolds(group);
   const catalog = useAtlas((s) => s.catalog);
   const listed = presentMembers(group, catalog).map((entry) => names.get(entry.id) ?? entry.title);
-  const text = `Sources: ${listed.join(', ')}`;
-  // Cut short where the line is one line (Games): the whole of it shows on hover.
   return (
     <span
       className={className ? `${className} wrap-anywhere` : 'wrap-anywhere'}
-      title={text}
+      title={`Sources: ${listed.join(', ')}`}
       data-testid="title-sources"
     >
-      {text}
+      {holds.words}
     </span>
   );
 }
@@ -168,26 +173,28 @@ export function ShowWithAnotherForm({ gameId, onClose }: { gameId: string; onClo
 }
 
 /**
- * A title's sources, each with its name, its game's title and the site it
- * was made from where that is known, the one shown marked, a way to open
- * each (`onOpen`) and to take it out; renaming the title, adding another
- * game, and "Show separately again".
+ * A title's sources, each with its name (its site's), the host of its site
+ * as a second line where that is known, and its type ("Map", "Wiki",
+ * "Guide" or "Video guide"), the one shown marked, a way to open each
+ * (`onOpen`) and to take it out; renaming the title, adding another game,
+ * and "Show separately again".
  */
 export function TitleSourcesPanel({
   group,
   shownId,
-  openLabel = 'Show',
+  openLabel,
   onOpen,
 }: {
   group: GameGroup;
   /** The source shown, or open in the Library. */
   shownId: string | null;
+  /** What opening a source is called; without it, "Show" for one with a map and "Read" for a wiki or guide. */
   openLabel?: string;
   onOpen: (gameId: string) => void;
 }) {
   const catalog = useAtlas((s) => s.catalog);
-  const names = useSourceNames(group);
-  const sites = useSourceSites(group);
+  const labels = useSourceLabels(group);
+  const facts = useSourceFacts(group);
   const editable = useGameGroups((s) => canChangeGameGroups(s));
   const why = useGameGroups((s) => whyGroupsCannotChange(s));
   const [mode, setMode] = useState<'rename' | 'add' | null>(null);
@@ -197,8 +204,10 @@ export function TitleSourcesPanel({
     <div className="title-panel" data-testid="title-panel" data-group={group.id}>
       <ul className="title-sources-list">
         {present.map((entry) => {
-          const name = names.get(entry.id) ?? entry.title;
-          const site = sites.get(entry.id);
+          const label = labels.get(entry.id);
+          const name = label?.name ?? entry.title;
+          const type = sourceTypeOf(facts[entry.id]);
+          const open = openLabel ?? (type === null || type === 'Map' ? 'Show' : 'Read');
           const shown = entry.id === shownId;
           return (
             <li
@@ -208,24 +217,31 @@ export function TitleSourcesPanel({
               data-pack={entry.id}
             >
               <span className="title-source-text">
-                <span className="title-source-name">{name}</span>
-                <span className="muted small wrap-anywhere" data-testid="title-source-detail">
-                  {entry.title}
-                  {site ? ` · ${site}` : ''}
-                  {shown ? ' · shown' : ''}
+                <span className="title-source-name">
+                  {name}
+                  {type ? (
+                    <span className="title-source-type" data-testid="title-source-type">
+                      {type}
+                    </span>
+                  ) : null}
                 </span>
+                {label?.host || shown ? (
+                  <span className="muted small wrap-anywhere" data-testid="title-source-detail">
+                    {[label?.host, shown ? 'shown' : null].filter(Boolean).join(' · ')}
+                  </span>
+                ) : null}
               </span>
               {!shown ? (
                 <button
                   type="button"
                   className="button button-small"
                   data-testid="title-source-open"
-                  aria-label={`${openLabel} ${name}`}
+                  aria-label={`${open} ${name}`}
                   onClick={() => {
                     onOpen(entry.id);
                   }}
                 >
-                  {openLabel}
+                  {open}
                 </button>
               ) : null}
               {editable ? (

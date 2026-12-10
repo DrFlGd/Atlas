@@ -48,7 +48,9 @@ import { GuidebookList } from '../guidebook/Guidebooks';
 import { IssuesOfGame } from '../guidebook/Magazines';
 import { useGameCoverage } from '../state/magazines';
 import { updateGame, wikiSourceOf, type WikiSource } from '../state/importing';
-import { useSourceNames, useTitleOf } from '../state/gameGroups';
+import { useSourceNames, useTitleHolds, useTitleOf } from '../state/gameGroups';
+import { showInTitle } from '../touch/gameSwitching';
+import { TitleGuidesButton } from '../touch/GuideSwitcher';
 import {
   focusAddBox,
   leaveLibrary,
@@ -212,7 +214,12 @@ export function GamePane({ id, updatable }: { id: string; updatable: boolean }) 
             }
             onClick={() => {
               if (shown) leaveLibrary();
-              else void showGame(id);
+              else if (kind === 'wiki') {
+                // A wiki or guide of a title is read with the title's map source (see `showInTitle`).
+                void showInTitle(id).then((withMap) => {
+                  if (!withMap) leaveLibrary();
+                });
+              } else void showGame(id);
             }}
           >
             <UiIcon name={kind === 'wiki' || kind === 'guidebooks' ? 'book' : 'map'} size={16} />
@@ -408,6 +415,7 @@ export function GamePane({ id, updatable }: { id: string; updatable: boolean }) 
 function TitleCard({ id }: { id: string }) {
   const group = useTitleOf(id);
   const names = useSourceNames(group);
+  const holds = useTitleHolds(group);
   if (!group) return null;
   return (
     <Card icon="layers" title={`One title: ${group.title}`} testId="library-title-card">
@@ -415,6 +423,12 @@ function TitleCard({ id }: { id: string }) {
         This is the source <span className="wrap-anywhere">{names.get(id) ?? id}</span>. Show the
         map shows this source; the maps menu lists the maps of every source.
       </p>
+      <div className="row-actions wrap">
+        <span className="library-card-state" data-testid="library-title-holds">
+          {holds.words}
+        </span>
+        <TitleGuidesButton group={group} className="button" words />
+      </div>
       <TitleSourcesPanel
         group={group}
         shownId={id}

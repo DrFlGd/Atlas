@@ -1573,6 +1573,14 @@ img[data-opens-large]:focus-visible {
   color: var(--atlas-muted);
 }
 
+/* Under a page's name: the wiki or guide it is of, where the game has several. */
+.guide-links-source {
+  margin: 0 0 0 26px;
+  color: var(--atlas-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .guide-links-target {
   display: flex;
   flex-wrap: wrap;
