@@ -218,7 +218,10 @@ pub fn keep(
     hosts: &[String],
     hide: &[String],
 ) -> Result<Kept, String> {
-    let _lock = PackLock::acquire(pack)?;
+    // The window holds these answers no more: wait a while for a picture
+    // download or a pack being written rather than lose them.
+    let _lock = PackLock::acquire_waiting(pack, std::time::Duration::from_secs(30))
+        .map_err(|error| format!("{error} The offline copy of these pages is not kept."))?;
     let dir = store::store_dir(pack);
     let bodies = dir.join(BODIES_DIR);
     fs::create_dir_all(&bodies)

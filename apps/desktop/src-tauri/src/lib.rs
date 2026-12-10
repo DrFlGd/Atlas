@@ -328,6 +328,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         videos::commands::video_progress,
         videos::commands::video_stop,
         videos::commands::video_discard,
+        commands::video_keep,
     ];
     #[cfg(not(feature = "downloads"))]
     viewer_commands![]

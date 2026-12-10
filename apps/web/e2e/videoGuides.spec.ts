@@ -10,7 +10,7 @@ import {
 } from '@atlas/schema';
 import type { Page, Route } from '@playwright/test';
 import { DOWNLOADS_BUILD, mock, setUp } from './fakeShell';
-import { collectErrors, openAdd } from './helpers';
+import { collectErrors, openAdd, storedSetting } from './helpers';
 import { expect, test } from './layout';
 import { choosePlace, search } from './touch';
 
@@ -651,7 +651,10 @@ test.describe('the captions of a video guide', () => {
       .poll(async () => (await videoState(page)).tracks)
       .toEqual(['English: disabled', 'German (automatic): showing']);
 
-    // Kept for the next time, on this device.
+    // Kept for the next time, on this device: once the choice is stored, not before.
+    await expect
+      .poll(() => storedSetting(page, 'captions'))
+      .toEqual({ on: true, track: 'de:automatic' });
     await page.reload();
     await page.getByTestId('section-guides').click();
     await page.getByTestId('guides-search').first().fill('Crossing the Thornwood');

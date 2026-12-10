@@ -603,7 +603,14 @@ const menuSectionSchema = z.strictObject({
  *   path patterns); a page is in the first section whose patterns match
  *   its address. For a site whose own menu is a bar of sections whose
  *   pages its saved pages do not list (drop-downs filled by a script).
- *   The menu `from` names follows, without the pages they placed.
+ *   The menu `from` names follows, without the pages they placed. In a
+ *   part read from link to link (`contents.from` is `links`), the pages
+ *   that lead the sections (each `page` that is one address, without `*`)
+ *   are also what the part's start address lists: given on its own, the
+ *   start is the game's home, which lists them to tick (as
+ *   `SECTION_PAGE_KIND`, which Atlas ticks at first), and its own page is
+ *   a page only where it has text where `article.content` says (a home
+ *   of news has none).
  */
 const menuSchema = z.strictObject({
   from: z.enum(MENU_FROM).optional(),
@@ -885,7 +892,9 @@ const pagesSchema = z.strictObject({
  * before anything is removed (a list of related pages at the end of the
  * text, a rail beside it); and `scripts`, the addresses of the part's
  * pages that the page's own scripts hold, followed too (the data a script
- * fills a drop-down menu from, which the page shows as no link).
+ * fills a drop-down menu from, which the page shows as no link). Where
+ * such a part's menu names the pages that lead its sections
+ * (`menu.sections`), its start address lists them (see `menuSchema`).
  */
 const contentsSchema = z.strictObject({
   from: z.enum(['sitemap', 'menu', 'links']),

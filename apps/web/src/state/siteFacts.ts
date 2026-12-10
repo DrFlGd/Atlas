@@ -2,6 +2,7 @@ import {
   cataloguesOf,
   findReader,
   findersOf,
+  refusalFor,
   siteInfoOf,
   type AtlasImporter,
   type FoundHolds,
@@ -12,7 +13,7 @@ import { useEffect, useState } from 'react';
 import { sitesOffered } from '../features';
 import { loadImporters, readsInAWindow, sitePaceOf } from './importing';
 import { RUN_PAUSE_MS } from './importRun';
-import { loadSites, rulesTypesFor, useSites, type SiteEntry } from './siteRules';
+import { loadSites, rulesShowVideos, rulesTypesFor, useSites, type SiteEntry } from './siteRules';
 import { useAtlas } from './store';
 
 /**
@@ -166,6 +167,12 @@ export interface AddressWhat {
   importer: string;
   /** The pictures of its pages come with them as they are read (`picturesWithPages`). */
   picturesWithPages: boolean;
+  /**
+   * Its pages may show videos from video sites, which can be downloaded
+   * after the session: its site's rules file names them (`article.videos`),
+   * or its importer says its pages may (`pageVideos`).
+   */
+  pageVideos: boolean;
 }
 
 const hostOrNull = (url: string): string | null => {
@@ -217,6 +224,7 @@ export async function whatAddressesAre(urls: readonly string[]): Promise<Address
         holds: holdsOf(reader.importer, url),
         importer: reader.importer.title,
         picturesWithPages: reader.importer.picturesWithPages === true,
+        pageVideos: reader.importer.pageVideos === true || rulesShowVideos(url),
       },
     ];
   });
@@ -239,6 +247,42 @@ export function useAddressesWhat(urls: readonly string[]): AddressWhat[] | null 
   if (key === '') return [];
   return found?.key === key ? found.what : null;
 }
+
+/**
+ * Why the app does not read each address an importer refuses (`refuses`: a
+ * site it never reads, an address a site's rules file keeps it off, a tool
+ * of a site that is no page), by address: what Add would say, said before.
+ */
+export async function refusalsOf(urls: readonly string[]): Promise<Record<string, string>> {
+  const importers = await loadImporters().catch(() => []);
+  const found: Record<string, string> = {};
+  for (const url of urls) {
+    const refusal = refusalFor(importers, url);
+    if (refusal) found[url] = refusal;
+  }
+  return found;
+}
+
+/** Why the addresses typed are not read, once looked up (see {@link refusalsOf}); empty meanwhile. */
+export function useAddressRefusals(urls: readonly string[]): Readonly<Record<string, string>> {
+  const key = urls.join('\n');
+  const [found, setFound] = useState<{ key: string; refusals: Record<string, string> } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (key === '') return;
+    let live = true;
+    void refusalsOf(key.split('\n')).then((refusals) => {
+      if (live) setFound({ key, refusals });
+    });
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return found?.key === key ? found.refusals : NO_REFUSALS;
+}
+
+const NO_REFUSALS: Readonly<Record<string, string>> = Object.freeze({});
 
 /** What all of `what` hold, when they hold one thing; null when not known or mixed. */
 export function holdsOfAll(what: readonly AddressWhat[] | null): FoundHolds | null {

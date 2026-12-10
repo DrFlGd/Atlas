@@ -16,11 +16,14 @@ import { UiIcon } from '../components/icons';
 import { downloadsOffered, sitesOffered } from '../features';
 import {
   PICTURES_DEFAULT_LABELS,
+  VIDEO_QUALITIES,
+  VIDEO_QUALITY_LABELS,
   clearThisTime,
   loadAddingDefaults,
   setThisTime,
   useAdding,
   useUsedAdding,
+  type VideoQuality,
 } from '../state/addingDefaults';
 import {
   closeAdding,
@@ -39,6 +42,7 @@ import {
   hostOf,
   pauseWords,
   siteFactsOf,
+  useAddressRefusals,
   useAddressesWhat,
   useSiteFacts,
   type AddressWhat,
@@ -316,6 +320,7 @@ function OneAddress() {
               urls={typed === 'address' ? addresses : []}
               holds={holds}
               picturesWithPages={what?.some((one) => one.picturesWithPages) ?? false}
+              pageVideos={what?.some((one) => one.pageVideos) ?? false}
             />
           </Step>
           {/* Sessions of earlier addresses: reachable here, never in place of the address typed now. */}
@@ -387,6 +392,7 @@ function WhatTheAddressHas({
   const draft = useImport((s) => s.draft);
   const busy = useAddingBusy();
   const { addresses } = useAddressTyped();
+  const refusals = useAddressRefusals(typed === 'address' ? addresses : []);
   if (typed === 'none') {
     return (
       <p className="imp-note-line" data-testid="add-what-empty">
@@ -411,40 +417,59 @@ function WhatTheAddressHas({
   }
   const known = new Set(what.map((one) => one.url));
   const unknown = addresses.filter((url) => !known.has(url));
-  const lists = what.some((one) => one.reads !== 'page');
+  // An address an importer refuses is never read, whoever recognises it: said here, as Add says it.
+  const read = what.filter((one) => refusals[one.url] === undefined);
+  const lists = read.some((one) => one.reads !== 'page');
   const shown = what.slice(0, 25);
+  const refused = (url: string) => (
+    <li key={url} data-testid="add-what-address" data-reads="none" data-refused="true">
+      <strong>Atlas does not read this address</strong>
+      <span className="add-what-why" data-testid="add-what-refused">
+        {refusals[url]}
+      </span>
+      <span className="imp-mono add-what-url">{url}</span>
+    </li>
+  );
   return (
     <div className="add-what" data-testid="add-what">
       <ul className="add-what-list" data-testid="add-what-list">
-        {shown.map((one) => (
-          <li
-            key={one.url}
-            data-testid="add-what-address"
-            data-reads={one.reads}
-            data-holds={one.holds ?? undefined}
-          >
-            <strong>{addressWords(one)}</strong>{' '}
-            <span className="muted small">read by {one.importer}</span>
-            <span className="imp-mono add-what-url">{one.url}</span>
-          </li>
-        ))}
-        {unknown.slice(0, Math.max(0, 25 - shown.length)).map((url) => (
-          <li key={url} data-testid="add-what-address" data-reads="none">
-            <strong>No importer of this app reads this address</strong>
-            <span className="imp-mono add-what-url">{url}</span>
-          </li>
-        ))}
+        {shown.map((one) =>
+          refusals[one.url] !== undefined ? (
+            refused(one.url)
+          ) : (
+            <li
+              key={one.url}
+              data-testid="add-what-address"
+              data-reads={one.reads}
+              data-holds={one.holds ?? undefined}
+            >
+              <strong>{addressWords(one)}</strong>{' '}
+              <span className="muted small">read by {one.importer}</span>
+              <span className="imp-mono add-what-url">{one.url}</span>
+            </li>
+          ),
+        )}
+        {unknown.slice(0, Math.max(0, 25 - shown.length)).map((url) =>
+          refusals[url] !== undefined ? (
+            refused(url)
+          ) : (
+            <li key={url} data-testid="add-what-address" data-reads="none">
+              <strong>No importer of this app reads this address</strong>
+              <span className="imp-mono add-what-url">{url}</span>
+            </li>
+          ),
+        )}
       </ul>
       {what.length + unknown.length > 25 ? (
         <p className="muted small">
           And {plural(what.length + unknown.length - 25, 'more address', 'more addresses')}.
         </p>
       ) : null}
-      {what.length === 0 ? null : lists ? (
+      {read.length === 0 ? null : lists ? (
         <p className="add-what-next" data-testid="add-what-next">
           <span>
-            Atlas reads {what.length === 1 ? 'this address' : 'these addresses'} to list{' '}
-            {what.length === 1 ? 'its' : 'their'} pages; then they show here, for you to tick.
+            Atlas reads {read.length === 1 ? 'this address' : 'these addresses'} to list{' '}
+            {read.length === 1 ? 'its' : 'their'} pages; then they show here, for you to tick.
             Nothing else is read until you say so.
           </span>
           <button
@@ -462,7 +487,7 @@ function WhatTheAddressHas({
         </p>
       ) : (
         <p className="imp-note-line" data-testid="add-what-next">
-          {what.length === 1
+          {read.length === 1
             ? 'This page is read as it is, so there is nothing to tick. Press Add in step 1 to read it.'
             : 'These pages are read as they are, in this order, so there is nothing to tick. Press Add in step 1 to read them.'}
         </p>
@@ -528,12 +553,15 @@ function AfterChoices({
   urls,
   holds,
   picturesWithPages,
+  pageVideos,
 }: {
   urls: readonly string[];
   /** What the addresses typed add, when that is one thing and known. */
   holds: FoundHolds | null;
   /** The pictures of their pages come with them as they are read. */
   picturesWithPages: boolean;
+  /** Their pages may show videos of video sites (their site's rules file reads them). */
+  pageVideos: boolean;
 }) {
   const used = useUsedAdding();
   const changed = useAdding((s) => Object.keys(s.thisTime).length > 0);
@@ -580,6 +608,50 @@ function AfterChoices({
               </InfoTip>
             </div>
           )}
+          {pageVideos ? (
+            <div className="add-after-row" data-testid="this-time-page-videos">
+              <Switch
+                checked={used.pageVideos}
+                testId="this-time-pageVideos"
+                onChange={(on) => {
+                  setThisTime('pageVideos', on);
+                }}
+              >
+                <strong>The pages’ videos</strong>
+                <small>
+                  {used.pageVideos
+                    ? 'Downloaded in Downloads after the session, for your own use; the pages then play them in place.'
+                    : 'Off: the pages keep a link to each video.'}
+                </small>
+              </Switch>
+              {used.pageVideos ? (
+                <label className="add-after-quality">
+                  <span>Quality</span>
+                  <select
+                    className="select"
+                    data-testid="this-time-pageVideos-quality"
+                    value={used.videoQuality}
+                    onChange={(event) => {
+                      setThisTime('videoQuality', event.target.value as VideoQuality);
+                    }}
+                  >
+                    {VIDEO_QUALITIES.map((quality) => (
+                      <option key={quality} value={quality}>
+                        {VIDEO_QUALITY_LABELS[quality]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <InfoTip label="About the pages’ videos" testId="add-page-videos-info">
+                A page that shows a video of a video site keeps a link to it. On, the videos are
+                downloaded once the pages are read, one at a time, under the video site’s rules
+                file, at the quality chosen here (or the best the site’s file allows) and with the
+                captions set under Settings, Adding. A video that cannot be downloaded stays a link,
+                and the activity log says why.
+              </InfoTip>
+            </div>
+          ) : null}
           <div className="add-after-row">
             <Switch
               checked={used.autoPack}
@@ -719,7 +791,7 @@ function WhatWillHappen({
           ? 'Done: the address was read.'
           : finding
             ? phase.kind === 'failed'
-              ? 'The address could not be read.'
+              ? 'Stopped: step 2 says why.'
               : 'Reading the address now.'
             : 'Atlas reads the address and lists what it has.',
         state: found ? 'done' : finding ? 'now' : 'todo',

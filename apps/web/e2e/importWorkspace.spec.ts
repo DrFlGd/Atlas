@@ -554,6 +554,13 @@ test('step 2 shows what the address typed has, and step 3 speaks of what is adde
   await expect(after.getByTestId('this-time-downloadImages')).toHaveCount(1);
   await expect(after).toContainText('Download the map’s images');
 
+  // A tool of the wiki, which its importer refuses: step 2 says why before anything is pressed.
+  await page.getByTestId('add-map-url').fill('https://wiki.example.org/tools/planner');
+  await expect(address).toHaveAttribute('data-refused', 'true');
+  await expect(address.getByTestId('add-what-refused')).toContainText('is a tool of Example Wiki');
+  await expect(what.getByTestId('add-what-next')).toHaveCount(0);
+  await what.screenshot({ path: `${ADD_SHOTS}/4-tool-step-2.png` });
+
   // Listing the wiki's pages: they take step 2's place.
   await page.getByTestId('add-map-url').fill(`${WIKI}/Contents`);
   await what.getByTestId('add-what-list-pages').click();

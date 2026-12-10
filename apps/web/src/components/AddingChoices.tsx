@@ -377,6 +377,19 @@ export function AddingForm({
           {say('videoQuality')}
         </div>
       ) : null}
+      {__ATLAS_DOWNLOADS__ && shows('pageVideos') ? (
+        <div className="adding-setting">
+          <Tick
+            label="Download the videos the pages show"
+            checked={values.pageVideos}
+            testId={`${testPrefix}-pageVideos`}
+            onChange={(value) => {
+              change('pageVideos', value);
+            }}
+          />
+          {say('pageVideos')}
+        </div>
+      ) : null}
       {__ATLAS_DOWNLOADS__ && shows('videoSize') ? (
         <div className="adding-setting">
           <div className="settings-grid">

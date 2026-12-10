@@ -194,6 +194,12 @@ export const SETTINGS = {
    */
   importJobs: 'importJobs',
   /**
+   * The downloads of the videos games' pages show, each with what is left
+   * of it and how each video went (see `pageVideos.ts`). Kept on this
+   * device, with the Importer's other settings.
+   */
+  pageVideoJobs: 'pageVideoJobs',
+  /**
    * The default settings of adding in the Importer: how a site's pages are
    * read, pictures, licences, map images and more (see `addingDefaults.ts`).
    */

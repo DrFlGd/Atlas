@@ -348,6 +348,13 @@ export interface ImportContext {
    */
   keepsToolLinks?: boolean;
   /**
+   * Optional: true when the app takes the videos a page shows from video
+   * sites ({@link ImportSuccess.pageVideos}), to download them after the
+   * page's session where the person asks for that. An importer returns
+   * them only when this is true.
+   */
+  pageVideos?: boolean;
+  /**
    * Optional: true when the app keeps a guide's `filedUnder`, the guides
    * the site itself files the page under (a wiki's categories, the title
    * of a navigation box). An app that does not say so refuses a pack that
@@ -1541,6 +1548,20 @@ export interface ImportSuccess {
    */
   sceneBuilds?: SceneBuildUse[];
   /**
+   * Optional, for a page that became a guide, and only when the context
+   * says the app takes them ({@link ImportContext.pageVideos}): the videos
+   * the page shows from other sites (a video site's player in the page),
+   * each as the guide's text links to it on a line of its own (`url`, as
+   * written in the link) with the words of the link. The app keeps at most
+   * {@link MAX_PAGE_VIDEOS}, each a web address once, and leaves out any
+   * other entry. Where the person asked for the pages' videos, it
+   * downloads each after the session with the video tools, under the
+   * video site's rules file, and the page shows the video in place of the
+   * link while its file is here (see `pageLinks` of a video in
+   * `@atlas/schema`). Apps that do not know this field leave it out.
+   */
+  pageVideos?: PageVideoLink[];
+  /**
    * Optional: the name of the site the page was read from, as the importer
    * shows it to the person (for a site described by a site rules file, the
    * file's `name`). The app records it as the pack manifest's
@@ -1644,6 +1665,42 @@ export function pictureFilesOf(value: unknown, pack: PackData): PictureFile[] {
   return kept;
 }
 
+/** A video a page shows from another site, as its guide's text links to it (see {@link ImportSuccess.pageVideos}). */
+export interface PageVideoLink {
+  /** The address the link names, as written in the guide's text. */
+  url: string;
+  /** The link's words: the video's title or caption on the page. */
+  words: string;
+}
+
+/** Videos of one page the app keeps at most (see {@link ImportSuccess.pageVideos}). */
+export const MAX_PAGE_VIDEOS = 100;
+
+/**
+ * The videos of a page as the app takes them (see {@link
+ * ImportSuccess.pageVideos}): each a web address (`https`, or `http` made
+ * no other way) of at most {@link MAX_ADDRESS_CHARS} characters, once,
+ * with its words on one line, at most 200 characters (the address when
+ * it has none); at most {@link MAX_PAGE_VIDEOS}, in the order given.
+ * Anything else is left out.
+ */
+export function pageVideosOf(value: unknown): PageVideoLink[] {
+  if (!Array.isArray(value)) return [];
+  const kept: PageVideoLink[] = [];
+  const seen = new Set<string>();
+  for (const entry of value as unknown[]) {
+    if (kept.length >= MAX_PAGE_VIDEOS) break;
+    if (typeof entry !== 'object' || entry === null) continue;
+    const { url, words } = entry as { url?: unknown; words?: unknown };
+    if (typeof url !== 'string' || url.length > MAX_ADDRESS_CHARS) continue;
+    if (!/^https?:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/iu.test(url) || seen.has(url)) continue;
+    seen.add(url);
+    const said = typeof words === 'string' ? (siteNameOf(words.slice(0, 200)) ?? '') : '';
+    kept.push({ url, words: (said || url).slice(0, 200) });
+  }
+  return kept;
+}
+
 /** Links of one page that the app keeps at most (see {@link ImportSuccess.links}). */
 export const MAX_PAGE_LINKS = 1000;
 
@@ -1714,7 +1771,8 @@ export interface ListedPage {
    * its address ({@link AtlasImporter.matches}); a map page must be one it
    * recognises. Other pages are listed as not supported yet, so an importer
    * that learns to read them later only has to accept their addresses.
-   * {@link HOME_PAGE_KIND} is the site's own home page.
+   * {@link HOME_PAGE_KIND} is the site's own home page;
+   * {@link SECTION_PAGE_KIND} a page that leads a section of the site's menu.
    */
   kind: string;
   /** The page's name as the site shows it. */
@@ -1991,6 +2049,15 @@ export interface AtlasImporter {
    */
   picturesWithPages?: boolean;
   /**
+   * Optional: the pages it reads may show videos from video sites, each
+   * written in the guide's text as a link to the video on a line of its
+   * own ({@link ImportSuccess.pageVideos}). An app that downloads then
+   * offers to download them after a session, with the video tools and the
+   * video site's rules file. A site rules file whose part names its videos
+   * (`article.videos`) says the same for its pages.
+   */
+  pageVideos?: boolean;
+  /**
    * Optional: making 3D maps from a game's own files on the person's
    * computer (see `gameFiles.ts`). An importer with it may read no pages
    * at all ({@link pageReader} and {@link fetch} are then not needed, and
@@ -2076,6 +2143,14 @@ export interface ImporterSites {
    * app adds it to the end of the guide it saves for the person.
    */
   guide?: string;
+  /**
+   * Optional: a tutorial in Markdown on adding a site and on fixing a file
+   * by editing it, for the people and agents who write this importer's
+   * files. The Site rules screen offers it ("Rules file tutorial") and
+   * shows it inside the app as it shows a guide's page: as untrusted
+   * Markdown, with no raw HTML, and with its links leading nowhere.
+   */
+  tutorial?: string;
   /**
    * Optional: what a file of the person's widens against the files the
    * importer comes with, for the person to see before they switch it on:
@@ -2207,6 +2282,7 @@ export const importerSchema = z
     finders: z.custom<NonNullable<AtlasImporter['finders']>>(isFunction).optional(),
     refreshesBundledGames: z.boolean().optional(),
     picturesWithPages: z.boolean().optional(),
+    pageVideos: z.boolean().optional(),
     gameFiles: z
       .object({
         kinds: z
@@ -2233,6 +2309,7 @@ export const importerSchema = z
         check: z.custom<ImporterSites['check']>(isFunction, 'must be a function'),
         apply: z.custom<ImporterSites['apply']>(isFunction, 'must be a function'),
         guide: z.string().max(500_000).optional(),
+        tutorial: z.string().max(500_000).optional(),
         widens: z.custom<NonNullable<ImporterSites['widens']>>(isFunction).optional(),
         tryPage: z.custom<NonNullable<ImporterSites['tryPage']>>(isFunction).optional(),
         cannotTry: z.custom<NonNullable<ImporterSites['cannotTry']>>(isFunction).optional(),
@@ -2387,6 +2464,8 @@ const outcomeSchema = z.discriminatedUnion('ok', [
     sceneBuilds: z.unknown().optional(),
     // Kept when it is a name (`siteNameOf`).
     site: z.unknown().optional(),
+    // Checked entry by entry (`pageVideosOf`).
+    pageVideos: z.unknown().optional(),
     pack: z.unknown(),
     summary: summarySchema,
   }),
@@ -2555,8 +2634,10 @@ export function checkOutcome(value: unknown, pageUrl?: string): ImportOutcome {
     cutPictures: cuts,
     sceneBuilds: builds,
     site: siteGiven,
+    pageVideos: videosGiven,
     ...rest
   } = success;
+  const pageVideos = success.guideId !== undefined ? pageVideosOf(videosGiven) : [];
   const site = siteNameOf(siteGiven);
   const pageAddress = ownAddress(arrived, pageUrl);
   // Links are kept as links of the page where it is.
@@ -2574,6 +2655,7 @@ export function checkOutcome(value: unknown, pageUrl?: string): ImportOutcome {
     ...(links.length > 0 ? { links } : {}),
     ...(writtenAgain.length > 0 ? { writtenAgain } : {}),
     ...(pictureFiles.length > 0 ? { pictureFiles } : {}),
+    ...(pageVideos.length > 0 ? { pageVideos } : {}),
     pack: pack.data,
   };
 }
@@ -2734,6 +2816,16 @@ const failureSchema = z.object({
  * kind lists it as any other page.
  */
 export const HOME_PAGE_KIND = 'home-page';
+
+/**
+ * The kind of a listed page that leads a section of the site's menu (a
+ * game's guides, its tier lists), where the address read lists the sections
+ * of a game's home that has no text of its own: an app that knows it ticks
+ * it at first, as the home page, so the pages the sections lead to are read
+ * with them as the person chose to follow links. An app that does not know
+ * the kind lists it as any other page.
+ */
+export const SECTION_PAGE_KIND = 'section';
 
 const listedPageSchema = z.strictObject({
   url: z.string().min(1).max(MAX_ADDRESS_CHARS),

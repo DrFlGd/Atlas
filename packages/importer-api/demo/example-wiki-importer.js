@@ -27,6 +27,8 @@
  *   are not read.
  * - Built again from its saved pages (`rebuild`), every page kept is
  *   written again from its data, and one the pack lacks is added back.
+ * - Its tools (`/tools/<name>`, a planner say) are no pages: it refuses
+ *   them (`refuses`), saying why, so the app never opens one as a page.
  *
  * It is a single plain ES module with no imports, as every importer module
  * must be.
@@ -57,6 +59,15 @@ function slugOf(/** @type {string} */ text) {
 }
 
 const isContents = (/** @type {string} */ text) => slugOf(text) === 'Contents';
+/** Whether an address is one of the wiki's tools (`/tools/<name>`), which are no pages. */
+const isTool = (/** @type {string} */ text) => {
+  try {
+    const url = new URL(text.trim());
+    return url.origin === SITE && /^\/tools\/[A-Za-z0-9_-]+\/?$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+};
 const isPage = (/** @type {string} */ text) => {
   const slug = slugOf(text);
   return slug !== null && slug !== 'Contents';
@@ -240,6 +251,10 @@ const importer = {
   version: '1.0.0',
   example: `${SITE}/wiki/Welcome`,
   matches: isPage,
+  refuses: (url) =>
+    isTool(url)
+      ? `This address is a tool of ${NAME}, not a page of it, so it is not read as a page.`
+      : null,
   fetch: {
     addresses: (url) => (isPage(url) ? [url.trim()] : []),
   },

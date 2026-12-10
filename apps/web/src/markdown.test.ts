@@ -839,3 +839,41 @@ describe('videos', () => {
     expect(renderGuideMarkdown('![nothing](demo:video:none)', options)).toContain('picture-alt');
   });
 });
+
+describe('videos a page shows from a video site', () => {
+  const kept = 'https://clips.example.org/watch/crossing';
+  const pageVideo = (href: string) => (href === kept ? 'demo:video:crossing' : null);
+
+  it('makes a line that is only a link to a video kept a place for its player, the link inside', () => {
+    for (const line of [
+      `*Video:* [The crossing](${kept})`,
+      `_Video:_ [The crossing](${kept})`,
+      `**Clip:** [The crossing](${kept})`,
+      `Video: [The crossing](${kept})`,
+      `[The crossing](${kept})`,
+    ]) {
+      const html = renderGuideMarkdown(`Before.\n\n${line}\n\nAfter.`, { pageVideo });
+      expect(html).toContain(
+        '<div class="guide-page-video" data-atlas-page-video="demo:video:crossing">',
+      );
+      expect(html).toContain(`href="${kept}"`);
+      expect(html).toContain('<p>Before.</p>');
+      expect(html).toContain('<p>After.</p>');
+    }
+  });
+
+  it('leaves a link in a sentence, a video not kept, and a page without the option as they are', () => {
+    const sentence = renderGuideMarkdown(`See [the crossing](${kept}) first.`, { pageVideo });
+    expect(sentence).not.toContain('data-atlas-page-video');
+    const other = renderGuideMarkdown('*Video:* [Gone](https://clips.example.org/watch/gone)', {
+      pageVideo,
+    });
+    expect(other).not.toContain('data-atlas-page-video');
+    expect(other).toContain('<p><em>Video:</em>');
+    expect(renderGuideMarkdown(`*Video:* [The crossing](${kept})`)).not.toContain(
+      'data-atlas-page-video',
+    );
+    const two = renderGuideMarkdown(`[One](${kept}) [Two](${kept})`, { pageVideo });
+    expect(two).not.toContain('data-atlas-page-video');
+  });
+});

@@ -10,6 +10,7 @@ import {
   type VideoToolsStatus,
 } from '../desktop';
 import { notify } from './actions';
+import { holdPageVideos } from './pageVideos';
 import {
   captionLanguagesOf,
   loadAddingDefaults,
@@ -335,6 +336,8 @@ export async function readAddress(): Promise<void> {
   if (!desktop || !site) return;
   set({ step: 'reading', message: null, said: null });
   let answer: VideoAnswer | null;
+  // The videos of pages being downloaded wait, as the video tools read one address at a time.
+  const release = await holdPageVideos();
   try {
     const read = await desktop.videos.inspect(address, limitsFor(site, quality));
     if (read.problem) {
@@ -345,6 +348,8 @@ export async function readAddress(): Promise<void> {
   } catch (error) {
     set({ step: 'failed', message: errorText(error) });
     return;
+  } finally {
+    release();
   }
   if (!answer) {
     set({
@@ -437,7 +442,21 @@ export async function goVideos(): Promise<void> {
   const { site, rows, quality, captions, captionLanguages } = get();
   if (!shell || !site || get().step !== 'choose' || !rows.some((row) => row.ticked)) return;
   set({ step: 'going', stopRequested: false, message: null, said: null });
-  const limits = limitsFor(site, quality, captions, captionLanguages);
+  // The videos of pages being downloaded wait until this session is saved.
+  const release = await holdPageVideos();
+  try {
+    await goTicked(shell, site, rows, limitsFor(site, quality, captions, captionLanguages));
+  } finally {
+    release();
+  }
+}
+
+async function goTicked(
+  shell: NonNullable<typeof desktop>,
+  site: VideoSiteRules,
+  rows: readonly VideoRow[],
+  limits: VideoLimits,
+): Promise<void> {
   const gap = site.limits.pause ?? 5;
   let first = true;
   for (let index = 0; index < rows.length; index++) {

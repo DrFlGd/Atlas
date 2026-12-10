@@ -2119,6 +2119,19 @@ th[aria-sort='descending'] .table-sort-arrow::after {
   width: min(980px, calc(100% - 24px));
 }
 
+/* "Rules file tutorial" on the Site rules screen: a long text, scrolled inside the dialog. */
+.rules-tutorial-dialog {
+  width: min(860px, calc(100% - 24px));
+}
+
+.rules-tutorial-body .dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: 8px;
+  background: var(--atlas-surface);
+}
+
 .log-toolbar {
   display: flex;
   flex-wrap: wrap;

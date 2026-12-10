@@ -1532,6 +1532,14 @@
   min-width: 0;
 }
 
+.add-after-quality {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--atlas-muted);
+  font-size: 0.9em;
+}
+
 .add-after .adding-this-time {
   padding-top: 10px;
   border-top: 1px solid var(--atlas-border);
@@ -1604,6 +1612,12 @@
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--atlas-muted);
+  font-size: 13px;
+}
+
+.add-what-why {
+  flex-basis: 100%;
+  min-width: 0;
   font-size: 13px;
 }
 

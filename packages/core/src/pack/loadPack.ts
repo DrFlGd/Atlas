@@ -177,8 +177,12 @@ export async function loadPack(
       if (name === 'checklistItems') return items;
       if (name === 'categories') return types;
       if (name === 'sections') return hasGuides.then((yes) => (yes ? read(name) : undefined));
-      if (name === 'videos')
-        return guides.then((raw) => (namesVideos(raw) ? read(name) : undefined));
+      if (name === 'videos') {
+        // Also for a pack whose pages show videos in place of their links.
+        return guides.then((raw) =>
+          namesVideos(raw) || manifest.pageVideos === true ? read(name) : undefined,
+        );
+      }
       if (name === 'pictures') {
         return Promise.all([hasGuides, locations, items, types]).then(([yes, l, i, t]) =>
           yes || namesPhotos(l) || namesPhotos(i) || namesPictures(t) ? read(name) : undefined,

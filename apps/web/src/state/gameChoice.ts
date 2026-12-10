@@ -1,5 +1,6 @@
 import {
   HOME_PAGE_KIND,
+  SECTION_PAGE_KIND,
   MAP_KIND,
   canAddPage,
   cataloguesOf,
@@ -134,9 +135,13 @@ export function choiceGame(options: {
       group: page.group ?? null,
       supported,
       added: recorded.has(pageKey(page.url)),
-      // The site's home page is ticked at first: it is the page its guides open on.
+      // The site's home page is ticked at first: it is the page its guides open on. So are the
+      // pages that lead the sections of a game's home: the guides are read through them.
       checked:
-        supported && (tick || (page.kind === HOME_PAGE_KIND && !recorded.has(pageKey(page.url)))),
+        supported &&
+        (tick ||
+          ((page.kind === HOME_PAGE_KIND || page.kind === SECTION_PAGE_KIND) &&
+            !recorded.has(pageKey(page.url)))),
       unlisted: false,
     });
   }

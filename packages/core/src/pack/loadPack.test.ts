@@ -460,5 +460,21 @@ describe('loadPack: a game with no map', () => {
     });
     await loadPack(BASE, { fetch: links.fetchFn });
     expect(asked(links.requested)).toEqual([`${BASE}videos.json`]);
+
+    // Pages that show videos in place of their links: the manifest says so.
+    const address = 'https://clips.example.org/watch/crossing';
+    const shownInPlace = { ...video, pageLinks: [address] };
+    const manifest = files()['manifest.json'] as object;
+    const inPlace = servePack({
+      ...files(),
+      'manifest.json': { ...manifest, pageVideos: true },
+      'guides.json': pack.guides.map((guide, i) =>
+        i === 0 ? { ...guide, body: `*Video:* [Crossing](${address})` } : guide,
+      ),
+      'videos.json': [shownInPlace],
+    });
+    const read = await loadPack(BASE, { fetch: inPlace.fetchFn });
+    expect(asked(inPlace.requested)).toEqual([`${BASE}videos.json`]);
+    expect(read.data.videos![0]!.pageLinks).toEqual([address]);
   });
 });

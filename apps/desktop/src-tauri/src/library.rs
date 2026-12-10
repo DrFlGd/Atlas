@@ -260,10 +260,11 @@ impl PackLock {
     }
 
     /// Takes the folder's lock, waiting up to `wait` while another window or
-    /// app holds it, as saving a page does: one line in the activity log
-    /// when it starts to wait, and one when it has the folder or gives up.
-    /// Blocking. Busy all along, it answers a sentence that starts with
-    /// [`GAME_BUSY_START`].
+    /// app holds it (a picture download, a pack being written), for work
+    /// that would otherwise fail or be lost: saving a page, an offline
+    /// copy's answers. One line in the activity log when it starts to wait,
+    /// and one when it has the folder or gives up. Blocking. Busy all
+    /// along, it answers a sentence that starts with [`GAME_BUSY_START`].
     pub fn acquire_waiting(pack_dir: &Path, wait: std::time::Duration) -> Result<Self, String> {
         let started = std::time::Instant::now();
         let mut waiting = false;
@@ -273,7 +274,7 @@ impl PackLock {
                     activity::info(
                         Area::Library,
                         format!(
-                            "{} is free again after {} s: the page is saved",
+                            "{} is free again after {} s: the work that waited goes on",
                             pack_dir.display(),
                             started.elapsed().as_secs()
                         ),
@@ -286,7 +287,7 @@ impl PackLock {
                 activity::info(
                     Area::Library,
                     format!(
-                        "{} is in use by another Atlas window or app (a pack file being made, a move); saving the page waits for it, up to {} s",
+                        "{} is in use by another Atlas window or app (a pack file being made, a move); the work waits for it, up to {} s",
                         pack_dir.display(),
                         wait.as_secs()
                     ),
@@ -296,14 +297,19 @@ impl PackLock {
                 activity::warn(
                     Area::Library,
                     format!(
-                        "{} was still in use after {} s: the page is not saved now",
+                        "{} was still in use after {} s: the work that waited is not done now",
                         pack_dir.display(),
                         wait.as_secs()
                     ),
                 );
+                let secs = wait.as_secs();
+                let how_long = if secs >= 120 {
+                    format!("{} minutes", secs.div_ceil(60))
+                } else {
+                    format!("{secs} seconds")
+                };
                 return Err(format!(
-                    "{GAME_BUSY_START} another Atlas window or app has been working on its files for {} minutes. The page is read again later.",
-                    wait.as_secs().div_ceil(60)
+                    "{GAME_BUSY_START} another Atlas window or app has been working on its files for {how_long}."
                 ));
             }
             std::thread::sleep(
@@ -653,6 +659,20 @@ pub struct SaveImport {
     /// each moved from the hidden folder of downloads into the pack's
     /// `videos/` (a video's file or its subtitles) or `pictures/` (its
     /// picture), in place of what was there. The app with downloads only.
+    #[serde(default)]
+    pub video_files: Vec<VideoFileUse>,
+}
+
+/// Videos a game's pages show from a video site, downloaded after their
+/// session, as the web app asks the shell to keep them (see
+/// [`Library::keep_videos`]): the game's `videos.json` and `pictures.json`
+/// with them, as JSON text, and their files.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepVideos {
+    pub pack_id: String,
+    /// `videos.json`, and `pictures.json` when the videos' pictures change it.
+    pub files: BTreeMap<String, String>,
     #[serde(default)]
     pub video_files: Vec<VideoFileUse>,
 }
@@ -2195,7 +2215,8 @@ impl Library {
             return Err("A pack with this id that was not imported from a web page is already there, so it is not replaced.".to_owned());
         }
         // A pack file being made, or another window's work: saving waits for it.
-        let _lock = PackLock::acquire_waiting(&dir, SAVE_WAIT)?;
+        let _lock = PackLock::acquire_waiting(&dir, SAVE_WAIT)
+            .map_err(|error| format!("{error} The page is read again later."))?;
         // Where the pack kept its map images until now; see the end.
         #[cfg(feature = "downloads")]
         let mut tiles_before = crate::tiles::downscale::tile_addresses(&dir);
@@ -2276,38 +2297,7 @@ impl Library {
         }
         // The files of videos downloaded for this import.
         #[cfg(feature = "downloads")]
-        {
-            let staging = self.maps_folder().join(crate::videos::STAGING_DIR);
-            for file in &request.video_files {
-                if !usable_video_file(file) {
-                    return Err(format!("{} is not a file of a video download.", file.to));
-                }
-                let source = staging.join(&file.staged).join(&file.file);
-                let Some(relative) = crate::tiles::pyramid::relative_path(&file.to) else {
-                    return Err(format!("{} is not a file of a video download.", file.to));
-                };
-                let target = dir.join(relative);
-                let moved = target
-                    .parent()
-                    .map_or(Ok(()), fs::create_dir_all)
-                    .and_then(|()| match fs::symlink_metadata(&target) {
-                        Ok(_) => fs::remove_file(&target),
-                        Err(_) => Ok(()),
-                    })
-                    .and_then(|()| move_file(&source, &target));
-                if let Err(error) = moved {
-                    return Err(format!("Could not keep {}: {error}", file.to));
-                }
-            }
-            let staged: std::collections::BTreeSet<&str> = request
-                .video_files
-                .iter()
-                .map(|file| file.staged.as_str())
-                .collect();
-            for name in staged {
-                let _ = fs::remove_dir_all(staging.join(name));
-            }
-        }
+        self.move_video_files(&dir, &request.video_files)?;
         // Original models kept for maps the game has no 3D model of any more.
         if let Some(maps) = request.files.get("maps.json") {
             remove_unused_source_models(&dir, maps);
@@ -2355,6 +2345,115 @@ impl Library {
         if let Some(cache) = &self.picture_cache {
             seed_measured_pictures(&request.pack_id, &dir, cache);
         }
+        Ok(dir)
+    }
+
+    /// Moves the files of video downloads into the pack folder `dir`, each
+    /// in place of what was there, and throws their downloads' folders
+    /// away.
+    #[cfg(feature = "downloads")]
+    fn move_video_files(&self, dir: &Path, files: &[VideoFileUse]) -> Result<(), String> {
+        let staging = self.maps_folder().join(crate::videos::STAGING_DIR);
+        for file in files {
+            if !usable_video_file(file) {
+                return Err(format!("{} is not a file of a video download.", file.to));
+            }
+            let source = staging.join(&file.staged).join(&file.file);
+            let Some(relative) = crate::tiles::pyramid::relative_path(&file.to) else {
+                return Err(format!("{} is not a file of a video download.", file.to));
+            };
+            let target = dir.join(relative);
+            let moved = target
+                .parent()
+                .map_or(Ok(()), fs::create_dir_all)
+                .and_then(|()| match fs::symlink_metadata(&target) {
+                    Ok(_) => fs::remove_file(&target),
+                    Err(_) => Ok(()),
+                })
+                .and_then(|()| move_file(&source, &target));
+            if let Err(error) = moved {
+                return Err(format!("Could not keep {}: {error}", file.to));
+            }
+        }
+        let staged: std::collections::BTreeSet<&str> =
+            files.iter().map(|file| file.staged.as_str()).collect();
+        for name in staged {
+            let _ = fs::remove_dir_all(staging.join(name));
+        }
+        Ok(())
+    }
+
+    /// Keeps videos a game's pages show from a video site, downloaded
+    /// after their session (see [`KeepVideos`]): moves their files into
+    /// the pack folder, writes its `pictures.json` (their pictures) and
+    /// `videos.json`, then marks the manifest `pageVideos` where a video
+    /// is shown in place of a page's link. Only for a game imported from
+    /// web pages that is in the maps folder; nothing else of it changes.
+    #[cfg(feature = "downloads")]
+    pub fn keep_videos(&self, request: &KeepVideos) -> Result<PathBuf, String> {
+        if !is_valid_pack_id(&request.pack_id) {
+            return Err("This is not a game of the maps folder.".to_owned());
+        }
+        let mut videos: Option<Vec<serde_json::Value>> = None;
+        for (name, text) in &request.files {
+            if name != atlas_pack::VIDEOS_FILE && name != crate::packfile::PICTURES_FILE {
+                return Err(format!("{name} is not a file of the videos a page shows."));
+            }
+            if text.len() > MAX_PACK_FILE_BYTES {
+                return Err(format!("{name} is too large."));
+            }
+            let Ok(serde_json::Value::Array(list)) = serde_json::from_str(text) else {
+                return Err(format!("{name} is not a list."));
+            };
+            if name == atlas_pack::VIDEOS_FILE {
+                videos = Some(list);
+            }
+        }
+        let Some(videos) = videos else {
+            return Err("The videos of the pages came without their list.".to_owned());
+        };
+        if let Some(file) = request.video_files.iter().find(|f| !usable_video_file(f)) {
+            return Err(format!("{} is not a file of a video download.", file.to));
+        }
+        let dir = self
+            .pack_folder(&request.pack_id)
+            .filter(|dir| read_import_index(dir).is_some())
+            .ok_or_else(|| {
+                "This game was not read from web pages into the maps folder, so its pages keep no videos."
+                    .to_owned()
+            })?;
+        let manifest_path = dir.join(MANIFEST_FILE);
+        let mut manifest: serde_json::Value = fs::read_to_string(&manifest_path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .filter(serde_json::Value::is_object)
+            .ok_or_else(|| "The game's manifest could not be read.".to_owned())?;
+        // Downloads and other windows may hold the folder a while: the videos wait for it.
+        let _lock = PackLock::acquire_waiting(&dir, std::time::Duration::from_secs(30))
+            .map_err(|error| format!("{error} The videos are kept when it is free."))?;
+        self.move_video_files(&dir, &request.video_files)?;
+        let write = |name: &str, text: &str| {
+            write_atomic(&dir.join(name), text.as_bytes())
+                .map_err(|error| format!("Could not write {name}: {error}"))
+        };
+        // The pictures first, then the list that names them, the manifest last.
+        if let Some(pictures) = request.files.get(crate::packfile::PICTURES_FILE) {
+            write(crate::packfile::PICTURES_FILE, pictures)?;
+        }
+        write(
+            atlas_pack::VIDEOS_FILE,
+            &request.files[atlas_pack::VIDEOS_FILE],
+        )?;
+        let in_place = videos.iter().any(|video| video.get("pageLinks").is_some());
+        if let Some(fields) = manifest.as_object_mut() {
+            if in_place {
+                fields.insert("pageVideos".to_owned(), serde_json::Value::Bool(true));
+            } else {
+                fields.remove("pageVideos");
+            }
+        }
+        let text = serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
+        write(MANIFEST_FILE, &format!("{text}\n"))?;
         Ok(dir)
     }
 
@@ -3651,6 +3750,25 @@ mod tests {
         fs::write(dir.join("maps.json"), "[]").unwrap();
     }
 
+    #[test]
+    fn a_waiting_lock_is_taken_once_the_folder_is_let_go() {
+        let dir = TempDir::new("pack-lock-waiting");
+        let held = PackLock::acquire(&dir.0).unwrap();
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            drop(held);
+        });
+        let started = std::time::Instant::now();
+        let lock = PackLock::acquire_waiting(&dir.0, std::time::Duration::from_secs(10));
+        free.join().unwrap();
+        assert!(lock.is_ok());
+        assert!(started.elapsed() >= std::time::Duration::from_millis(300));
+        drop(lock);
+        let other = PackLock::acquire(&dir.0).unwrap();
+        assert!(PackLock::acquire_waiting(&dir.0, std::time::Duration::from_millis(300)).is_err());
+        drop(other);
+    }
+
     struct Setup {
         dir: TempDir,
         registry: PackRegistry,
@@ -3947,6 +4065,86 @@ mod tests {
             scene_builds: Vec::new(),
             video_files: Vec::new(),
         }
+    }
+
+    #[cfg(feature = "downloads")]
+    #[test]
+    fn keeps_the_videos_a_page_shows_and_marks_the_manifest() {
+        let s = setup("library-keep-videos", Vec::new());
+        s.library.save_import(&import("isles", "page-one")).unwrap();
+        s.library.scan();
+        let staging = s.library.maps_folder().join(crate::videos::STAGING_DIR);
+        fs::create_dir_all(staging.join("v1-0")).unwrap();
+        fs::write(staging.join("v1-0").join("video.mp4"), "mp4").unwrap();
+        fs::write(staging.join("v1-0").join("video.en.vtt"), "WEBVTT").unwrap();
+        fs::write(staging.join("v1-0").join("thumb.jpg"), "jpg").unwrap();
+        let videos = r#"[{"id":"isles:video:a","file":"videos/a.mp4","pageLinks":["https://clips.example.org/watch/a"]}]"#;
+        let file = |file: &str, to: &str| VideoFileUse {
+            staged: "v1-0".into(),
+            file: file.into(),
+            to: to.into(),
+        };
+        let keep = KeepVideos {
+            pack_id: "isles".into(),
+            files: [
+                ("videos.json".to_owned(), videos.to_owned()),
+                (
+                    "pictures.json".to_owned(),
+                    r#"[{"id":"isles:picture:a-poster"}]"#.to_owned(),
+                ),
+            ]
+            .into(),
+            video_files: vec![
+                file("video.mp4", "videos/a.mp4"),
+                file("video.en.vtt", "videos/a.en.vtt"),
+                file("thumb.jpg", "pictures/a-poster.jpg"),
+            ],
+        };
+        let dir = s.library.keep_videos(&keep).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("videos").join("a.mp4")).unwrap(),
+            "mp4"
+        );
+        assert!(dir.join("videos").join("a.en.vtt").exists());
+        assert!(dir.join("pictures").join("a-poster.jpg").exists());
+        assert!(!staging.join("v1-0").exists());
+        assert_eq!(fs::read_to_string(dir.join("videos.json")).unwrap(), videos);
+        assert!(fs::read_to_string(dir.join("pictures.json"))
+            .unwrap()
+            .contains("a-poster"));
+        // The manifest says so, and keeps all else it had.
+        let manifest: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest["pageVideos"], true);
+        assert_eq!(manifest["title"], "Imported");
+        // No video shown in place of a link any more: the mark goes.
+        let mut plain = keep.clone();
+        plain.files = [("videos.json".to_owned(), "[]".to_owned())].into();
+        plain.video_files = Vec::new();
+        s.library.keep_videos(&plain).unwrap();
+        let manifest: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
+        assert!(manifest.get("pageVideos").is_none());
+        // Other files, a list that is none, a game not here, a download of another form: refused.
+        let mut other = plain.clone();
+        other.files.insert("guides.json".into(), "[]".into());
+        assert!(s.library.keep_videos(&other).is_err());
+        let mut odd = plain.clone();
+        odd.files.insert("videos.json".into(), "{}".into());
+        assert!(s.library.keep_videos(&odd).is_err());
+        let mut none = plain.clone();
+        none.files = [("pictures.json".to_owned(), "[]".to_owned())].into();
+        assert!(s.library.keep_videos(&none).is_err());
+        let mut elsewhere = plain.clone();
+        elsewhere.pack_id = "nowhere".into();
+        assert!(s.library.keep_videos(&elsewhere).is_err());
+        let mut climbing = plain.clone();
+        climbing.video_files = vec![VideoFileUse {
+            staged: "../x".into(),
+            file: "video.mp4".into(),
+            to: "videos/b.mp4".into(),
+        }];
+        assert!(s.library.keep_videos(&climbing).is_err());
     }
 
     #[test]

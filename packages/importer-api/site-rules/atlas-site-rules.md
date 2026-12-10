@@ -25,9 +25,9 @@ You write a description of a site. You do not download the site. These rules hol
 
 **What you may read**
 
-- **Pages the owner saved come first.** Ask for a saved copy of the start page, two or three ordinary pages, and one page of each unusual form (a list page, a page with a table, a map page with its files).
-- **If you read the live site yourself,** read its `robots.txt` first and follow it. Then read at most ten pages, one at a time, with a pause of some seconds between them, under your own honest name. Never crawl the site to "see what is there": the sitemap or the menu tells you.
-- **Stop at the first refusal.** A refusal is an answer of 403 or 429, a page that asks whether you are a person, or a sign-in page. Do not try again another way. Write it in your report.
+- **Only pages the owner saved.** Ask for a saved copy of the start page, two or three ordinary pages, and one page of each unusual form (a list page, a page with a table, a map page with its files). Work from those files alone.
+- **Never read the live site yourself.** Do not send any request to the site, its `robots.txt` or its sitemap from your own machine or a cloud machine, not even one page. If you need another page, ask the owner to save it.
+- **If a saved page is a refusal** (a 403 or 429 page, a page that asks whether you are a person, or a sign-in page), do not look for another way in. Write it in your report.
 
 **What you never do**
 
@@ -47,7 +47,7 @@ You write a description of a site. You do not download the site. These rules hol
 Eight steps, in this order. Most sites need steps 1 to 3 and a file of ten lines.
 
 1. **Name the parts.** Decide what the site holds: a wiki (pages that link to each other), a guide (pages in a set order, such as a walkthrough), a map (locations on a picture), or several. One file holds all parts of one site, and they become one game in Atlas.
-2. **Look for a built-in reader.** Many wikis run on an engine the Importer already reads. The readers and the signs of each engine are in the last section of the guide your Importer saves (Settings, "Sites", "Save the guide…"); this public copy names none. With a built-in reader the part needs its type and its reader, and you can skip to step 6.
+2. **Look for a built-in reader.** Many wikis run on an engine the Importer already reads. The readers and the signs of each engine are in the last section of the guide your Importer saves (Settings, "Sites", "Save the guide…"); this public copy names none. Where your Importer comes with a tutorial, its Site rules screen shows it ("Rules file tutorial"): a step-by-step way in, with its messages and examples of the sites it reads. With a built-in reader the part needs its type and its reader, and you can skip to step 6.
 3. **Read `robots.txt` and the terms.** They decide which ways of reading you offer (see `reading`).
 4. **Find the list of pages.** In order of preference: a sitemap, a menu that lists every page, or the links from the start page.
 5. **Find the content in a page.** On three saved pages of different forms, find the one element that holds the article and nothing else, the title, and what inside the article is not content (menus, edit links, comment forms, advertising).
@@ -364,6 +364,7 @@ An address is a page of the part when it is on one of `site.hosts`, matches an `
 - Use `menu` when one page lists every page, as guides often do.
 - Use `links` when there is neither. The Importer then starts at `start` and follows links from page to page.
 - With `links`, a page of the part that only a drop-down menu filled by a script, or a list the text leaves out, leads to is found through `scripts` or `also`. Without them, such a page is read only when the text of a page read links to it.
+- With `links`, where `menu.sections` names the page that leads each section (see "The menu of a wiki"), the address of `start` given on its own is the game's home: Atlas lists those pages for the owner to tick, ticked at first, and reads the pages they link to as the owner chose to follow links. The start's own page is listed with them only where it has text where `article.content` says, so a home that is a page of news gives no page of its own.
 
 You do not describe the page tree. The Importer builds it from the menu's levels, each page's path line, the links between pages and their headings, as it does for every wiki.
 
@@ -661,7 +662,7 @@ The section `menu` of a wiki or guide part (and of a reader's defaults) changes 
 }
 ```
 
-A guide site whose top bar holds drop-downs that a script fills names its sections itself. Each page goes to the first section whose `page` or `pages` matches its address, and pieces such as `{game}` are those of the part's `start`:
+A guide site whose top bar holds drop-downs that a script fills names its sections itself. Each page goes to the first section whose `page` or `pages` matches its address, and pieces such as `{game}` are those of the part's `start`. As this part is read from link to link, its start address (`/{game}` with a game's piece) lists the pages that lead the sections, `/{game}/getting-started` and `/{game}/category/builds`, to tick: a game's home that holds only news gives the owner its guides that way:
 
 ```json
 {

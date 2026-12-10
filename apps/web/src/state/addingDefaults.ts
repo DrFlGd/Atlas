@@ -96,6 +96,12 @@ export interface AddingDefaults {
   jobsAtOnce: JobsAtOnce;
   /** 15. A job makes the game's .atlaspack file in the packs folder once its pages and pictures are in. */
   autoPack: boolean;
+  /**
+   * 16. The videos the pages read show from video sites are downloaded
+   * after the session, at the quality of videos (10), and play in the
+   * pages. Off: they stay links. Each import can choose (step 3 of Add).
+   */
+  pageVideos: boolean;
 }
 
 export const DEFAULT_ADDING: Readonly<AddingDefaults> = Object.freeze({
@@ -115,6 +121,7 @@ export const DEFAULT_ADDING: Readonly<AddingDefaults> = Object.freeze({
   videoCaptionLanguages: 'en',
   jobsAtOnce: '3',
   autoPack: false,
+  pageVideos: false,
 });
 
 const isWayDefault = (value: unknown): value is WayDefault =>
@@ -162,6 +169,7 @@ function partOf(key: keyof AddingDefaults, value: unknown): unknown {
     case 'downloadImages':
     case 'measure':
     case 'oneTitle':
+    case 'pageVideos':
       return typeof value === 'boolean' ? value : undefined;
   }
 }
@@ -347,6 +355,8 @@ export const DEFAULT_SENTENCES: Record<keyof AddingDefaults, string> = {
     'The most jobs in Downloads that run at the same time. Only jobs on different sites run together; jobs on one site run one after another, with the pause and the pages at once its site rules file sets. A job waiting for you in its window does not count.',
   autoPack:
     'When this is ticked, a new job makes the game’s .atlaspack file in your packs folder once its pages are read and its pictures are downloaded. Each job can change it.',
+  pageVideos:
+    'When this is on, the videos a wiki’s or guide’s pages show from a video site are downloaded once a session’s pages are read, at the quality of videos, with the video tools and the video site’s file, and play in the pages. Off, they stay links. Videos can be large; each import can choose.',
 };
 
 /**
@@ -387,6 +397,7 @@ export function defaultsInWords(used: AddingDefaults, options: { downloads: bool
   if (options.downloads && used.videoCaptions === 'auto') {
     words.push('automatic video captions too');
   }
+  if (options.downloads && used.pageVideos) words.push('the pages’ videos downloaded');
   if (
     options.downloads &&
     used.videoCaptions !== 'none' &&

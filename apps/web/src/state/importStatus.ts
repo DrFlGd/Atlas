@@ -4,6 +4,7 @@ import { useImport } from './importing';
 import { waitingForPerson } from './importRun';
 import { isActive } from './jobQueue';
 import { sessionRun } from './nowLine';
+import { usePageVideos } from './pageVideos';
 import { useVideoImport, videosGoing } from './videoImport';
 
 /**
@@ -65,6 +66,7 @@ export function useImportStatus(): ImportStatus {
   const queue = useImportJobs((s) => s.queue);
   const downloads = useDownloadsView((s) => s.jobs);
   const videos = useVideoImport(videosGoing);
+  const pageVideos = usePageVideos((s) => s.jobs);
   const run = sessionRun(phase);
   return importStatusOf({
     session: run ? { needsYou: waitingForPerson(run) } : null,
@@ -78,6 +80,10 @@ export function useImportStatus(): ImportStatus {
       status: entry.status,
       shown: entry.lane === 'shown' && isActive(entry.status),
     })),
-    downloads: downloads.map((entry) => entry.job.state),
+    // The downloads of the videos pages show count as downloads too.
+    downloads: [
+      ...downloads.map((entry) => entry.job.state),
+      ...pageVideos.flatMap((job) => (job.state === 'done' ? [] : [job.state])),
+    ],
   });
 }

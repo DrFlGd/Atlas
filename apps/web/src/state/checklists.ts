@@ -3,7 +3,7 @@ import { parseId } from '@atlas/schema';
 import { applyProgress, goToLocation, goToRegion, notify, showMap } from './actions';
 import { guidesOf, pictureOf } from './guides';
 import { mapLinkOf } from './mapLinks';
-import { followVideoLink, shownVideo } from './videoPlayer';
+import { followVideoLink, pageVideoOf, shownVideo } from './videoPlayer';
 import type { GuideVideo } from '../markdown';
 
 /** A video as a page's text shows it where its Markdown names it as a picture. */
@@ -213,5 +213,6 @@ export function markdownOptionsFor(game: LoadedGame) {
     video: (id: string) => videoTileOf(game, id),
     mapLink: (href: string) => mapLinkOf(game, href),
     toolLink: (href: string) => toolLinkFits(game.pack.manifest.toolLinks ?? [], href),
+    pageVideo: (href: string) => pageVideoOf(game, href)?.video.id ?? null,
   };
 }
