@@ -204,6 +204,11 @@ export interface SourceFacts {
   gameId: string;
   /** The game's own title. */
   title: string;
+  /**
+   * The name of the site it was made from, as its importer showed it (its
+   * manifest's `source.site`), when it records one.
+   */
+  siteName?: string | null;
   /** The title of the importer that made it (its manifest's `source.importer.title`). */
   importerTitle?: string | null;
   /** It was made in the app. */
@@ -213,9 +218,86 @@ export interface SourceFacts {
 }
 
 /**
- * The name of each source of a title, by game id. A source is first named
- * by the importer that made it, "Your own" for a game made in the app, else
- * the game's own title. When two or more sources would have the same name
+ * The plain name of a source, before sources of one name are told apart,
+ * and whether it names where the source came from (`named`): the site's
+ * name where its pack records one, else the importer that made it, "Your
+ * own" for a game made in the app, else the host of its site. Only a
+ * source of which none of these is known goes by its game's own title
+ * (`named` false), so a list of a game's sources does not say the game's
+ * name over and over.
+ */
+function plainName(source: SourceFacts): { name: string; named: boolean } {
+  const siteName = source.siteName?.trim();
+  if (siteName) return { name: siteName, named: true };
+  const importer = source.importerTitle?.trim();
+  if (importer) return { name: importer, named: true };
+  if (source.madeInApp) return { name: 'Your own', named: true };
+  const site = source.site?.trim().toLowerCase();
+  if (site) return { name: site, named: true };
+  return { name: source.title.trim() || source.gameId, named: false };
+}
+
+/** A source as a list names it on two lines. */
+export interface SourceLabel {
+  /** Its name: the site's name where known (see {@link sourceLabels}). */
+  name: string;
+  /** The host of its site, for the second line; null when not known, or when it is the name. */
+  host: string | null;
+  /** Whether the name says where it came from; false when it is only its game's own title. */
+  named: boolean;
+}
+
+/**
+ * Each source of a game as a list names it, by game id: its plain name (the
+ * site's name, else its importer, "Your own", its host, and only then its
+ * game's own title), with the host of its site as a second line. Sources of
+ * one name are told apart by that second line; only those whose name and
+ * host are both the same are numbered ("Example Wiki 1", "Example Wiki 2"),
+ * in the order given.
+ */
+export function sourceLabels(sources: readonly SourceFacts[]): Map<string, SourceLabel> {
+  const plain = sources.map(plainName);
+  const hosts = sources.map((source) => {
+    const site = source.site?.trim().toLowerCase();
+    return site === undefined || site === '' ? null : site;
+  });
+  const key = (i: number) => `${titleKey(plain[i]!.name)}\n${hosts[i] ?? ''}`;
+  const alike = new Map<string, number[]>();
+  sources.forEach((_, i) => {
+    alike.set(key(i), [...(alike.get(key(i)) ?? []), i]);
+  });
+  const labels = new Map<string, SourceLabel>();
+  sources.forEach((source, i) => {
+    const same = alike.get(key(i))!;
+    const { name, named } = plain[i]!;
+    labels.set(source.gameId, {
+      name: same.length > 1 ? `${name} ${same.indexOf(i) + 1}` : name,
+      host: hosts[i] === name.toLowerCase() ? null : hosts[i]!,
+      named,
+    });
+  });
+  return labels;
+}
+
+/**
+ * What a title holds, in a few words: "2 map sources, 3 wikis and guides".
+ * Empty when it holds neither.
+ */
+export function titleHolds(mapSources: number, pageSources: number): string {
+  const words: string[] = [];
+  if (mapSources > 0) words.push(mapSources === 1 ? '1 map source' : `${mapSources} map sources`);
+  if (pageSources > 0) {
+    words.push(pageSources === 1 ? '1 wiki or guide' : `${pageSources} wikis and guides`);
+  }
+  return words.join(', ');
+}
+
+/**
+ * The name of each source of a title, by game id, on one line. A source is
+ * first named by its site's name where its pack records one, else by the
+ * importer that made it, "Your own" for a game made in the app, the host of
+ * its site, and only then the game's own title (see {@link sourceLabels}
+ * for the same name on two lines). When two or more sources would have the same name
  * (compared as titles are, see {@link titleKey}), those sources are told
  * apart, and only those:
  *
@@ -234,12 +316,7 @@ export interface SourceFacts {
  * names are always different.
  */
 export function sourceNames(sources: readonly SourceFacts[]): Map<string, string> {
-  const base = sources.map((source) => {
-    const importer = source.importerTitle?.trim();
-    if (importer) return importer;
-    if (source.madeInApp) return 'Your own';
-    return source.title.trim() || source.gameId;
-  });
+  const base = sources.map((source) => plainName(source).name);
   const sites = sources.map((source) => {
     const site = source.site?.trim().toLowerCase();
     return site === undefined || site === '' ? null : site;

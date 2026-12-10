@@ -8,10 +8,12 @@ import {
   renameGroup,
   sameTitleGames,
   siteOf,
+  sourceLabels,
   sourceNames,
   sourceToOpen,
   takeOut,
   titleKey,
+  titleHolds,
   titleRows,
   ungroup,
 } from './gameGroups';
@@ -230,6 +232,62 @@ describe('a list of games with titles', () => {
     ]);
     expect([...names.values()]).toEqual(['Example Wiki 1', 'Example Wiki 2', 'Example Wiki 1 2']);
     expect(new Set(names.values()).size).toBe(3);
+  });
+
+  it('names a source by its site before its importer, and by its host before its game', () => {
+    const names = sourceNames([
+      { gameId: 'a', title: 'Fenmoor', importerTitle: 'Wikis', siteName: 'Fenmoor Wiki' },
+      { gameId: 'b', title: 'Fenmoor', importerTitle: 'Wikis' },
+      { gameId: 'c', title: 'Fenmoor', site: 'maps.fenmoor.example' },
+      { gameId: 'd', title: 'Fenmoor' },
+    ]);
+    expect([...names.values()]).toEqual([
+      'Fenmoor Wiki',
+      'Wikis',
+      'maps.fenmoor.example',
+      'Fenmoor',
+    ]);
+  });
+
+  it('labels each source on two lines: its name, then its host, numbered only when both are the same', () => {
+    const labels = sourceLabels([
+      {
+        gameId: 'a',
+        title: 'Fenmoor',
+        importerTitle: 'Example Wiki',
+        site: 'wiki.fenmoor.example',
+      },
+      {
+        gameId: 'b',
+        title: 'Fenmoor',
+        importerTitle: 'Example Wiki',
+        site: 'fenmoor.pages.example',
+      },
+      { gameId: 'c', title: 'Fenmoor', siteName: 'Demo map site', importerTitle: 'Maps' },
+      { gameId: 'd', title: 'Fenmoor', site: 'Guides.Fenmoor.example' },
+      { gameId: 'e', title: 'Fenmoor' },
+      { gameId: 'f', title: 'Fenmoor', madeInApp: true },
+      { gameId: 'g', title: 'Fenmoor', madeInApp: true },
+    ]);
+    expect([...labels.values()]).toEqual([
+      { name: 'Example Wiki', host: 'wiki.fenmoor.example', named: true },
+      { name: 'Example Wiki', host: 'fenmoor.pages.example', named: true },
+      { name: 'Demo map site', host: null, named: true },
+      // Its host is its name: not said twice.
+      { name: 'guides.fenmoor.example', host: null, named: true },
+      // Nothing known of where it came from: its game's own title.
+      { name: 'Fenmoor', host: null, named: false },
+      { name: 'Your own 1', host: null, named: true },
+      { name: 'Your own 2', host: null, named: true },
+    ]);
+  });
+
+  it('says what a title holds', () => {
+    expect(titleHolds(2, 3)).toBe('2 map sources, 3 wikis and guides');
+    expect(titleHolds(1, 1)).toBe('1 map source, 1 wiki or guide');
+    expect(titleHolds(0, 2)).toBe('2 wikis and guides');
+    expect(titleHolds(1, 0)).toBe('1 map source');
+    expect(titleHolds(0, 0)).toBe('');
   });
 
   it('opens the source last used, else the first here, a map before a wiki', () => {
