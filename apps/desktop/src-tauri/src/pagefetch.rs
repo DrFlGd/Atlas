@@ -169,11 +169,14 @@ pub async fn fetch_page(address: &str) -> Result<FetchedPage, String> {
             break;
         }
     }
+    // A packed file (a sitemap.xml.gz) is unpacked here (see `packedbody`).
+    let (body, content_type) =
+        crate::packedbody::unpacked(url.path(), &head.content_type, body, MAX_FETCHED_BYTES);
     Ok(FetchedPage {
         url: url.to_string(),
         final_url: head.final_url,
         status: head.status,
-        content_type: head.content_type,
+        content_type,
         text: String::from_utf8_lossy(&body).into_owned(),
         retry_after: head.retry_after,
         cut,

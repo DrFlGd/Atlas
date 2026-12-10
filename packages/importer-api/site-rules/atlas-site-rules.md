@@ -131,21 +131,50 @@ A built-in reader knows where the content is, so its part holds none of the fiel
 | `options` | no     | object                                                              | Settings only that reader understands, such as the address of an interface the engine offers. The reader checks them, and a file with an option the reader does not take is refused with that option named                                                                           |
 | `pack`    | no     | a game id: lowercase letters, digits and `-`, at most 64 characters | The exact id of the game's pack. Give it when the owner has imported the site before under another id, so the games already on their computer keep their ids. Without it the reader gives the id it gives the site's address, or the site's `id` when it finds none from the address |
 
+A part with a built-in reader may also narrow the pages its reader finds and cap a session, as a part read by `rules` does:
+
+| Field      | Form                                                         | Meaning                                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pages`    | object with `include`, `exclude` and `limits`, each optional | An address the reader lists or a page links to is offered and followed only when `include` fits it (when given) and no `exclude` does. `limits` as in `pages` of the general reader |
+| `contents` | object with `follow` only                                    | How far a session follows the links of a page's text: as in `contents` of the general reader. The reader finds its contents itself                                                  |
+| `article`  | object with `leaveOut` and `minWords` only                   | Pages the reader leaves out, as in `article` of the general reader                                                                                                                  |
+
+```json
+{
+  "type": "wiki",
+  "reader": "example-engine",
+  "pages": {
+    "exclude": ["/wiki/Special:**", "/wiki/User:**"],
+    "limits": { "linksAway": 2, "pagesPerSession": 2000, "linksPerPage": 500 }
+  },
+  "contents": { "follow": "linked" },
+  "article": {
+    "leaveOut": [
+      { "when": "#disambiguation", "why": "a page that only lists pages of the same name" }
+    ],
+    "minWords": 30
+  }
+}
+```
+
 **`site.game` and `start` may be left out** when the reader finds the game and its pages from the address itself, as a reader does for an engine whose addresses name the game. The reader then names the game, and `site.name` is only the name the owner sees for the file. A reader that cannot find them from the address says so when the file is added.
 
 A part with a built-in reader may leave out `reading`, `pictures`, `licence` and `layout`: they then come from that reader's defaults (see "A reader's defaults"). Its `pictures` holds `hosts` only.
 
 ### `reading`
 
-| Field         | Form                                                            | Meaning                                                                                                                                                                   |
-| ------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ways`        | list of 1 to 3 of `fetch`, `window`, `browse`, each once        | The ways offered to the owner, the first being the one used unless they choose another                                                                                    |
-| `pauseMs`     | whole number of milliseconds, 0 or more                         | The pause each worker waits after a page. The reader's defaults supply the value when the site does not.                                                                  |
-| `concurrency` | whole number, 1 or more                                         | The number of pages that may be read at once; in a window, each one has a window of its own. The default is 1.                                                            |
-| `pause`       | legacy seconds field, 1 to 60                                   | Old files are still read: the value is converted to milliseconds. Use `pauseMs` in new files.                                                                             |
-| `keepOff`     | list of at most 50 beginnings of addresses, such as `/private/` | Addresses the app never opens on its own for this site (see "Addresses the app keeps off, and a permission from the site")                                                |
-| `permission`  | object with `from`, `on` and `allows`                           | In a file of the owner's only: the site's own permission for the app to read some addresses by itself where its `robots.txt` does not allow them (see the same section)   |
-| `answers`     | object of rules by code, such as `{"403": {"do": "stop"}}`      | What the app does when the site answers with an error code or not at all (see "When the site answers with an error"). Settings decides for every code the file leaves out |
+| Field             | Form                                                            | Meaning                                                                                                                                                                            |
+| ----------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ways`            | list of 1 to 3 of `fetch`, `window`, `browse`, each once        | The ways offered to the owner, the first being the one used unless they choose another                                                                                             |
+| `pauseMs`         | whole number of milliseconds, 0 or more                         | The pause each worker waits after a page. The reader's defaults supply the value when the site does not.                                                                           |
+| `concurrency`     | whole number, 1 or more                                         | The number of pages that may be read at once; in a window, each one has a window of its own. The default is 1.                                                                     |
+| `pause`           | legacy seconds field, 1 to 60                                   | Old files are still read: the value is converted to milliseconds. Use `pauseMs` in new files.                                                                                      |
+| `keepOff`         | list of at most 50 beginnings of addresses, such as `/private/` | Addresses the app never opens on its own for this site (see "Addresses the app keeps off, and a permission from the site")                                                         |
+| `permission`      | object with `from`, `on` and `allows`                           | In a file of the owner's only: the site's own permission for the app to read some addresses by itself where its `robots.txt` does not allow them (see the same section)            |
+| `answers`         | object of rules by code, such as `{"403": {"do": "stop"}}`      | What the app does when the site answers with an error code or not at all (see "When the site answers with an error"). Settings decides for every code the file leaves out          |
+| `waitSeconds`     | whole number of seconds, 30 to 900                              | How long a window of the app waits for a page to hand over what its reader reads before it says the page did not load. 300 when neither the file nor the reader says               |
+| `stopAfterNoData` | whole number, 1 to 20                                           | The pages in a row that end without what their reader reads before a session stops, so that a site that shows a check on every page is not opened page after page. 2 when left out |
+| `windowPauseMs`   | whole number of milliseconds, 0 or more                         | The pause before the window kept for a session moves to the next page of the same site, where `pauseMs` is not set. 1,000 when left out                                            |
 
 The three ways, as the owner sees them:
 
@@ -162,6 +191,23 @@ Choose the ways from what you found:
 | The site asks whether the reader is a person                           | `["window", "browse"]`                         |
 | `robots.txt` closes the pages to every program                         | `["browse"]`                                   |
 | The terms forbid automated reading                                     | `["browse"]`, with a sentence in `site.notice` |
+
+```json
+{
+  "type": "map",
+  "reader": "example-maps",
+  "reading": {
+    "ways": ["window"],
+    "pauseMs": 1000,
+    "concurrency": 1,
+    "waitSeconds": 300,
+    "stopAfterNoData": 2,
+    "windowPauseMs": 1000
+  }
+}
+```
+
+Each of these is a limit of the site's, not of the app's: the app reads by the value the file gives, and uses the value in the table only where no file gives one. A file of the owner's that asks for more pages without data before a session stops, or a shorter pause of the kept window, than a file of the Importer for the same site widens it, and the Importer says so before the file is switched on.
 
 A file states the ways of its site; the owner checks it before switching it on. There is no field for another identity, for reading on after a site asks to slow down too often, or for answering a person check. An ordinary refusal leaves that page unread (see "When the site answers with an error"). A shorter pause or more pages at once than a shipped file widens its limit. A reader offers only the ways it has code for: a file may leave some out or change their order, and a way the reader cannot read in is refused with the field named. A file of the owner's that offers a way a file of the Importer leaves out for the same host widens that file, and the Importer says so before the file is switched on.
 
@@ -250,8 +296,36 @@ The Importer names a permission among what a file of the owner's widens before i
 | `full`          | `same`, `link`, `srcset`, `attribute` or `thumb`, default `same` | With `rules`: where the full-size file is. `link`: the picture sits in a link to its file. `srcset`: the largest entry of its `srcset`. `attribute`: an attribute, named in `fullAttribute`, of the picture or of the nearest link around it. `thumb`: the picture is a shrunken copy whose address names its file, `…/thumb/<folders>/<name>/<N>px-<name>`, a copy of `…/<folders>/<name>`; a picture of any other address is kept as the page shows it |
 | `fullAttribute` | attribute name                                                   | With `"full": "attribute"`: the attribute that holds the address of the full-size file, such as `data-large`                                                                                                                                                                                                                                                                                                                                             |
 | `skip`          | list of selectors                                                | With `rules`: pictures to leave out, such as avatars and rating stars                                                                                                                                                                                                                                                                                                                                                                                    |
+| `pauseMs`       | whole number of milliseconds, 0 or more                          | The pause after each picture of the site, as its pictures download after its pages. Without it, the pause of the owner's download settings                                                                                                                                                                                                                                                                                                               |
+| `concurrency`   | whole number, 1 to 32                                            | The pictures of the site that download at once. 1 when left out. Pictures of different sites download side by side, each at its own file's pace                                                                                                                                                                                                                                                                                                          |
+| `sameAs`        | list of 1 to 10 objects                                          | Addresses that are one picture at other sizes, told apart only by parameters after `?` (see below)                                                                                                                                                                                                                                                                                                                                                       |
 
 A full-size address is used only when it is a full `https://` address on one of `site.hosts` or `pictures.hosts`; otherwise the picture is kept as the page shows it. For example, a page that shows `<a class="zoom" data-large="https://img.example.org/full/gate.png"><img src="https://img.example.org/small/gate.png"></a>` is described by `"pictures": { "hosts": ["img.example.org"], "full": "attribute", "fullAttribute": "data-large" }`.
+
+**One picture at several sizes.** A site whose picture host makes a picture smaller by parameters after `?` (`?width=640&dpr=2`) shows the same picture at many addresses. Each entry of `sameAs` names such addresses: `host`, one of `site.hosts` or `pictures.hosts`; `path`, the beginning of their path; `dropQuery`, the parameters left out of the picture's identity, so that every size is one picture, fetched once; and, optionally, `width` and `scale`, two of those parameters that give the width a copy asks for (`width` times `scale`), so that the largest copy a page shows is the one kept. A parameter not in `dropQuery`, such as a crop, still tells pictures apart.
+
+```json
+{
+  "type": "guide",
+  "reader": "example-engine",
+  "pictures": {
+    "hosts": ["img.example.net"],
+    "pauseMs": 500,
+    "concurrency": 2,
+    "sameAs": [
+      {
+        "host": "img.example.net",
+        "path": "/files/",
+        "dropQuery": ["width", "dpr", "quality", "format"],
+        "width": "width",
+        "scale": "dpr"
+      }
+    ]
+  }
+}
+```
+
+A shorter `pauseMs` or a larger `concurrency` than a file of the Importer for the same site widens it, and the Importer says so before the file is switched on.
 
 The owner is shown every host of a file before the site is switched on. List only hosts that pictures of the content really come from, never an advertising or statistics host.
 
@@ -295,18 +369,21 @@ A second shape of the same format gives the defaults of one built-in reader: the
 }
 ```
 
-| Field                         | Needed | Form                           | Meaning                                                                               |
-| ----------------------------- | ------ | ------------------------------ | ------------------------------------------------------------------------------------- |
-| `readerDefaults.reader`       | yes    | a built-in reader's name       | The reader these defaults are for                                                     |
-| `readerDefaults.reading`      | yes    | object                         | The ways, the pause and the addresses kept off, as in `reading`. No `permission`      |
-| `readerDefaults.notice`       | no     | text, at most 500 characters   | The sentence the owner sees for every such site                                       |
-| `readerDefaults.pictures`     | no     | object with `hosts`            | Picture hosts every such site's pages use                                             |
-| `readerDefaults.licence`      | no     | object                         | The licence form for every such site, as in `licence`. Without it, as `ask`           |
-| `readerDefaults.layout`       | no     | object                         | The layout section for every such site (see "The layout of the pages")                |
-| `readerDefaults.menu`         | no     | object                         | The menu section for every such site (see "The menu of a wiki")                       |
-| `readerDefaults.pagesInOrder` | no     | `true` or `false`              | Whether every such site's pages are a guide read in order (see "The menu of a wiki")  |
-| `find`                        | no     | object                         | How a game is found on every such site by its name (see "Finding a game by its name") |
-| `notes`                       | no     | text, at most 2,000 characters | Your remarks                                                                          |
+| Field                         | Needed | Form                                                    | Meaning                                                                                        |
+| ----------------------------- | ------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `readerDefaults.reader`       | yes    | a built-in reader's name                                | The reader these defaults are for                                                              |
+| `readerDefaults.reading`      | yes    | object                                                  | The ways, the pause, the waits and the addresses kept off, as in `reading`. No `permission`    |
+| `readerDefaults.notice`       | no     | text, at most 500 characters                            | The sentence the owner sees for every such site                                                |
+| `readerDefaults.pictures`     | no     | object with `hosts`, `pauseMs`, `concurrency`, `sameAs` | Picture hosts every such site's pages use, and the pace of their pictures (see `pictures`)     |
+| `readerDefaults.pages`        | no     | object with `include`, `exclude`, `limits`              | The pages of every such site and the limits of a session, as for a part with a built-in reader |
+| `readerDefaults.contents`     | no     | object with `follow`                                    | How far a session follows links on every such site                                             |
+| `readerDefaults.article`      | no     | object with `leaveOut`, `minWords`                      | The pages left out on every such site                                                          |
+| `readerDefaults.licence`      | no     | object                                                  | The licence form for every such site, as in `licence`. Without it, as `ask`                    |
+| `readerDefaults.layout`       | no     | object                                                  | The layout section for every such site (see "The layout of the pages")                         |
+| `readerDefaults.menu`         | no     | object                                                  | The menu section for every such site (see "The menu of a wiki")                                |
+| `readerDefaults.pagesInOrder` | no     | `true` or `false`                                       | Whether every such site's pages are a guide read in order (see "The menu of a wiki")           |
+| `find`                        | no     | object                                                  | How a game is found on every such site by its name (see "Finding a game by its name")          |
+| `notes`                       | no     | text, at most 2,000 characters                          | Your remarks                                                                                   |
 
 ## The general reader for a wiki or a guide
 
@@ -339,26 +416,37 @@ The examples "New rules file…" starts from hold made-up values for all three, 
 
 ### `pages`
 
-| Field     | Needed | Form                                | Meaning                                                                                                    |
-| --------- | ------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `include` | yes    | list of 1 to 20 address patterns    | The paths that are pages of this part                                                                      |
-| `exclude` | no     | list of at most 50 address patterns | Paths that are not, although `include` matches them: tools, search, sign-in, the map                       |
-| `query`   | no     | list of parameter names             | Parameters after `?` that are part of a page's address. All others are dropped, as is everything after `#` |
+| Field     | Needed | Form                                                       | Meaning                                                                                                    |
+| --------- | ------ | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `include` | yes    | list of 1 to 20 address patterns                           | The paths that are pages of this part                                                                      |
+| `exclude` | no     | list of at most 50 address patterns                        | Paths that are not, although `include` matches them: tools, search, sign-in, the map                       |
+| `query`   | no     | list of parameter names                                    | Parameters after `?` that are part of a page's address. All others are dropped, as is everything after `#` |
+| `limits`  | no     | object with `linksAway`, `pagesPerSession`, `linksPerPage` | The limits of a session (next table)                                                                       |
+
+**`pages.limits`**, each optional:
+
+| Field             | Form                       | Meaning                                                                                                                                                        |
+| ----------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `linksAway`       | whole number, 0 to 20      | How many steps of links a session follows from the pages ticked: 0 none, 1 the pages they link to, 2 the pages those link to. Without it, as the owner chooses |
+| `pagesPerSession` | whole number, 1 to 100,000 | The most pages one session holds, with those it found by links. Pages found past it are listed to tick, not read. Without it, no limit                         |
+| `linksPerPage`    | whole number, 1 to 1,000   | The most links of one page handed to the app. 1,000 when left out                                                                                              |
+
+The app writes in its activity log when a session reaches one of them. The owner's choice of how far to follow links counts too: a session follows the fewer steps of the two. More steps, pages or links than a file of the Importer for the same site widens it, and the Importer says so before the file is switched on.
 
 An address is a page of the part when it is on one of `site.hosts`, matches an `include` pattern and matches no `exclude` pattern. When two parts of a file both match, the first in the file has it. Leave out every page that is a tool and not an article, such as a calculator or a page that loads the reader's own files.
 
 ### `contents`
 
-| Field      | Needed           | Form                               | Meaning                                                                                                                                                                                                                                                                                                       |
-| ---------- | ---------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `from`     | yes              | `sitemap`, `menu` or `links`       | Where the list of pages comes from                                                                                                                                                                                                                                                                            |
-| `address`  | no               | address                            | With `sitemap`: the sitemap, by default `/sitemap.xml`. A sitemap that lists other sitemaps is not followed: name one of them here. With `menu`: the page that holds the menu, by default `start`                                                                                                             |
-| `links`    | with `menu`: yes | selector                           | The links of the menu. Lists inside lists become levels of the page tree                                                                                                                                                                                                                                      |
-| `groups`   | no               | selector                           | With `menu`: the elements that name a group of the menu, such as a heading line of a list that is no link. Each link after one, up to the next, is in that group                                                                                                                                              |
-| `sections` | no               | selector                           | The links that name the site's top sections, which become the first level of the page tree                                                                                                                                                                                                                    |
-| `follow`   | no               | `true` or `false`, default `true`  | Whether a page linked from the text of a page is read too, when it is a page of this part                                                                                                                                                                                                                     |
-| `also`     | no               | selector                           | With `links`: parts of the whole page whose links are followed too, though the text leaves them out, such as a list of related pages at its end or a rail beside it. Looked for before `article.remove` takes anything out                                                                                    |
-| `scripts`  | no               | `true` or `false`, default `false` | With `links`: the addresses of this part's pages that the page's own scripts hold are followed too, such as the data a script fills a drop-down menu from, which the page shows as no link. In the app's window and as the owner browses, the Importer notes those addresses before it leaves the scripts out |
+| Field      | Needed           | Form                                                   | Meaning                                                                                                                                                                                                                                                                                                                                                          |
+| ---------- | ---------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `from`     | yes              | `sitemap`, `menu` or `links`                           | Where the list of pages comes from                                                                                                                                                                                                                                                                                                                               |
+| `address`  | no               | address, or with `sitemap` a list of 1 to 4            | With `sitemap`: the sitemap, by default `/sitemap.xml`, or a list of sitemaps, read one after another. A sitemap that lists other sitemaps (a sitemap index) is followed: the Importer reads up to 20 of the sitemaps it lists. A sitemap packed as `.xml.gz` is unpacked on the owner's computer. With `menu`: the page that holds the menu, by default `start` |
+| `links`    | with `menu`: yes | selector                                               | The links of the menu. Lists inside lists become levels of the page tree                                                                                                                                                                                                                                                                                         |
+| `groups`   | no               | selector                                               | With `menu`: the elements that name a group of the menu, such as a heading line of a list that is no link. Each link after one, up to the next, is in that group                                                                                                                                                                                                 |
+| `sections` | no               | selector                                               | The links that name the site's top sections, which become the first level of the page tree                                                                                                                                                                                                                                                                       |
+| `follow`   | no               | `true`, `false`, `"linked"` or `"all"`, default `true` | How far a session may follow the links of a page's text to other pages of this part: `true` or `"all"` as far as the owner chooses, `"linked"` at most to the pages the ticked pages link to, `false` not at all                                                                                                                                                 |
+| `also`     | no               | selector                                               | With `links`: parts of the whole page whose links are followed too, though the text leaves them out, such as a list of related pages at its end or a rail beside it. Looked for before `article.remove` takes anything out                                                                                                                                       |
+| `scripts`  | no               | `true` or `false`, default `false`                     | With `links`: the addresses of this part's pages that the page's own scripts hold are followed too, such as the data a script fills a drop-down menu from, which the page shows as no link. In the app's window and as the owner browses, the Importer notes those addresses before it leaves the scripts out                                                    |
 
 - Prefer `sitemap` when `robots.txt` names one: it is the site's own list.
 - Use `menu` when one page lists every page, as guides often do.
@@ -385,6 +473,8 @@ You do not describe the page tree. The Importer builds it from the menu's levels
 | `joinPre`    | no     | `true` or `false`, default `false` | `true` for a site that splits one text typed as plain text into several `pre` elements one after another, each part ending where a line ends: the parts are kept as one block of fixed-width text, each beginning on the line after the last                                                                                                                                                                       |
 | `contents`   | no     | selector                           | The page's own table of contents: its links, or the blocks that hold them, looked for on the whole page, inside `content` or not. The headings their `#…` addresses lead to are the page's contents, which Atlas lists as "On this page"; the page's other headings stay headings in the text but are not listed. Without it, or where it finds no heading, every heading is listed                                |
 | `videos`     | no     | selector                           | Blocks inside `content` that each show a video from another site, such as a player that a script starts. Each is written as a link to the video: the address of its frame, or, for a player that shows only a still, the video that a picture's address names when it is the still a video site the Importer knows serves for that video. A block with no such address is no video, and is kept as it stands       |
+| `leaveOut`   | no     | list of 1 to 20 objects            | Pages left out: each has `when`, a selector, and `why`, a few words. A page on which `when` matches an element is not kept, and the session writes in its activity log that it left the page out, with `why`, such as a page that only lists other pages of the same name                                                                                                                                          |
+| `minWords`   | no     | whole number, 1 to 10,000          | Pages whose text has fewer words are left out as too short, such as a page started and never written, and the session says so in its activity log                                                                                                                                                                                                                                                                  |
 | `toolLinks`  | no     | list of 1 to 10 objects            | Links to the site's own tools, such as a planner or a database, which are not pages to read. Each has `address`, an address pattern of such links on the site's hosts (it may hold the part's `{game}`), and optional `words`, the words each such link is written with in place of its own, such as `"Open in planner"`. Atlas shows such a link as a button that opens the site, see "Links to the site's tools" |
 
 **Links to the site's tools.** A site's pages often link to tools of the site that are no pages to read, such as a planner that a script draws. List them in `article.toolLinks`. The Importer writes each such link with the entry's `words` where it has them, and gives Atlas the addresses with the game (the manifest's `toolLinks`, with the site's hosts and the part's `{game}` filled in), so Atlas shows such links as buttons that open the site. A link that is also a page of the part stays a link inside Atlas.
@@ -1691,6 +1781,32 @@ Every field of `video` may be left out:
 | `subtitles`     | none    | language codes such as `en`, each once, at most 10 | The languages of the captions the owner may keep. The owner chooses at each import whether captions are kept, and in which of these languages. Without it, no captions are kept                                         |
 | `autoSubtitles` | `false` | `true` or `false`                                  | Whether the site's automatic captions may be kept too, in the languages of `subtitles`, where the video's maker made none. With `false`, only the maker's own are. The checker refuses it in a part without `subtitles` |
 | `playlists`     | `true`  | `true` or `false`                                  | Whether the address of a list of videos is read. With `false`, only single videos are                                                                                                                                   |
+
+**Videos shown inside pages.** A page of a wiki or guide often shows a video of a video site as a frame, or as a still picture that a script turns into a player (`article.videos`). Three more fields of `video` say which addresses are this site's: `stills`, the pictures the site serves for a video, and `frames`, the addresses a page shows a video in, each a list of at most 10 entries with `host` and `path`; and `watch`, the address of a video's own page. A `path` is a path of whole parts: `*` stands for any one part, and `{id}`, once, for the part that names the video (letters, digits, `_` and `-`). `watch` is a full address on one of `site.hosts` with `{id}` once, and is needed with `stills` or `frames`. A still or frame that fits an entry is written as a link to `watch` with the video's id; any other frame stays a link to the frame's own address. The readers look for them in the video parts of every file switched on.
+
+```json
+{
+  "format": "atlas-site-rules",
+  "version": 1,
+  "site": {
+    "id": "example-videos",
+    "name": "Example Videos",
+    "hosts": ["videos.example.net"]
+  },
+  "parts": [
+    {
+      "type": "video",
+      "reader": "video",
+      "licence": { "blank": true },
+      "video": {
+        "stills": [{ "host": "stills.example.net", "path": "/v/{id}/*" }],
+        "frames": [{ "host": "videos.example.net", "path": "/embed/{id}" }],
+        "watch": "https://videos.example.net/watch?v={id}"
+      }
+    }
+  ]
+}
+```
 
 **Captions.** The owner chooses at each import, beside the quality: no captions, the maker's own, or the maker's and automatic ones (offered only where `autoSubtitles` is `true`), and their languages (English unless Settings, "Adding", says other ones). Only the languages `subtitles` lists are kept. Captions are kept as WebVTT beside the video, and automatic ones are marked so (`"automatic": true` in the pack's `videos.json`): the player names them "English (automatic)".
 

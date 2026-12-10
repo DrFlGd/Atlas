@@ -814,6 +814,19 @@ fn failure_line(failure: &FailedImage) -> String {
     )
 }
 
+/// The host of an address with its port when it names one, such as `img.example.org`.
+fn site_text(address: &str) -> String {
+    reqwest::Url::parse(address)
+        .ok()
+        .and_then(|url| {
+            url.host_str().map(|host| match url.port() {
+                Some(port) => format!("{host}:{port}"),
+                None => host.to_owned(),
+            })
+        })
+        .unwrap_or_default()
+}
+
 fn host_text(address: &str) -> String {
     reqwest::Url::parse(address)
         .ok()
@@ -842,9 +855,9 @@ impl DownloadManager {
             .get(&key)
             .map(|job| Self::snapshot_in(&schedule, job));
         let busy_with = schedule
-            .holder
-            .as_ref()
-            .filter(|id| **id != key)
+            .holders
+            .iter()
+            .find(|id| **id != key)
             .and_then(|id| schedule.jobs.get(id))
             .map(|job| job.title.clone());
         drop(schedule);
@@ -993,7 +1006,17 @@ impl DownloadManager {
             .get(&key)
             .map_or(0, |job| lock(&job.progress).snapshot.status_revision);
         let now = Instant::now();
-        let pace = self.current_pace();
+        let mut picture_hosts: Vec<String> = all.iter().map(|task| host_text(&task.url)).collect();
+        picture_hosts.sort();
+        picture_hosts.dedup();
+        // One picture at a time, with the person's pause after each, unless
+        // the rules files of the pictures' sites set the pace of their pictures.
+        let (own_pace, from_file) = self.photo_pace_of(&picture_hosts);
+        // Which jobs of photos may download side by side: those whose pictures share no host
+        // (with its port, so that two servers of one computer count as two).
+        let mut sites: Vec<String> = all.iter().map(|task| site_text(&task.url)).collect();
+        sites.sort();
+        sites.dedup();
         let progress = Arc::new(Mutex::new(Progress {
             snapshot: Snapshot {
                 pack_id: pack_id.to_owned(),
@@ -1019,14 +1042,7 @@ impl DownloadManager {
                 bytes: 0,
                 tiles_per_second: 0.0,
                 bytes_per_second: 0.0,
-                seconds_left: Some(estimate_seconds(
-                    &Pace {
-                        concurrency: 1,
-                        ..pace
-                    },
-                    total,
-                    total * 200_000,
-                )),
+                seconds_left: Some(estimate_seconds(&own_pace, total, total * 200_000)),
                 status_revision,
                 finished_at: None,
                 failures: Vec::new(),
@@ -1039,15 +1055,11 @@ impl DownloadManager {
             logged_done: 0,
             denied: 0,
         }));
-        // One picture at a time, with the person's pause after each.
-        let photo_pace: SharedPace = Arc::new(Mutex::new(Pace {
-            concurrency: 1,
-            ..pace
-        }));
+        let photo_pace: SharedPace = Arc::new(Mutex::new(own_pace));
         // A picture that cannot be kept is skipped: only pictures that get
         // no answer at all, ten in a row, stop the job (a lost connection).
         let settings = Settings {
-            concurrency: 1,
+            concurrency: own_pace.concurrency,
             max_tile_bytes: MAX_PHOTO_BYTES,
             stop_only_without_answer: true,
             ..self.settings.clone()
@@ -1072,6 +1084,7 @@ impl DownloadManager {
                 paused: false,
                 lock: pack_lock,
                 photos: true,
+                hosts: sites,
             },
         );
         schedule.queue.push_back(key.clone());
@@ -1079,9 +1092,7 @@ impl DownloadManager {
 
         let this = Arc::clone(self);
         let label: Arc<str> = Arc::from(name);
-        let mut hosts: Vec<String> = all.iter().map(|task| host_text(&task.url)).collect();
-        hosts.sort();
-        hosts.dedup();
+        let hosts = picture_hosts;
         // A full file not kept earlier in this run of the app: only the
         // copy its page showed is asked for.
         let not_kept = lock(&self.full_not_kept).clone();
@@ -1123,13 +1134,18 @@ impl DownloadManager {
             this.log.info(
                 Area::Download,
                 format!(
-                    "Download started: {name} of {title} ({}), {total} pictures listed, {present} already there, {} to fetch{}, one at a time{} | from {} | settings: {}",
+                    "Download started: {name} of {title} ({}), {total} pictures listed, {present} already there, {} to fetch{}, {}{} | from {} | settings: {}",
                     pack_of_key(&job_key),
                     total.saturating_sub(present),
                     if again_count > 0 {
                         format!(" ({again_count} of them kept smaller before, asked for again at full size)")
                     } else {
                         String::new()
+                    },
+                    match (own_pace.concurrency, from_file) {
+                        (1, None) => "one at a time".to_owned(),
+                        (1, Some(_)) => "one at a time, at the pace of the site's rules file".to_owned(),
+                        (n, _) => format!("{n} at a time, at the pace of the site's rules file"),
                     },
                     // The size setting counts for photos of locations only.
                     if name == PHOTOS_NAME {
@@ -1141,7 +1157,7 @@ impl DownloadManager {
                         ""
                     },
                     hosts.join(", "),
-                    this.current_pace().describe(),
+                    own_pace.describe(),
                 ),
             );
             let on_outcome: OnOutcome = {
@@ -2404,5 +2420,162 @@ mod tests {
             Some(false)
         );
         assert!(!manager.is_active("t"));
+    }
+
+    /// A pack of `count` pictures on `server`, with the id `id`.
+    fn pack_of(dir: &Path, id: &str, server: &MockServer, count: usize) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            format!(
+                r#"{{"schemaVersion":2,"gameId":"{id}","title":"Isle {id}","packVersion":"1.0.0"}}"#
+            ),
+        )
+        .unwrap();
+        let pictures: Vec<String> = (0..count)
+            .map(|n| {
+                format!(
+                    r#"{{"id":"{id}:picture:p{n}","file":"pictures/p{n}.png","shareable":false,"remote":"{}"}}"#,
+                    server.url(&format!("/media/p{n}.png"))
+                )
+            })
+            .collect();
+        fs::write(
+            dir.join("pictures.json"),
+            format!("[{}]", pictures.join(",")),
+        )
+        .unwrap();
+    }
+
+    /// A server whose every picture comes after `delay`.
+    async fn slow_server(delay: Duration) -> MockServer {
+        let small = picture(20, 10, ImageFormat::Png);
+        MockServer::start(Arc::new(move |_: &str, _| Reply {
+            delay,
+            ..Reply::image(small.clone())
+        }))
+        .await
+    }
+
+    #[tokio::test]
+    async fn downloads_pictures_at_the_pace_the_sites_rules_file_sets() {
+        ensure_crypto();
+        let server = slow_server(Duration::from_millis(80)).await;
+        let dir = TempDir::new("photo-pace");
+        let pack_dir = dir.0.join("pack");
+        pack_of(&pack_dir, "t", &server, 6);
+        let manager = manager(&dir, &pack_dir);
+        manager.set_picture_paces(HashMap::from([(
+            "127.0.0.1".to_owned(),
+            PicturePace {
+                pause_ms: Some(0),
+                concurrency: Some(3),
+            },
+        )]));
+        manager.start_photos("t").unwrap();
+        let done = wait_done(&manager, "t").await;
+        assert_eq!(
+            (done.state, done.saved),
+            (JobState::Done, 6),
+            "{:?}",
+            done.reason
+        );
+        let most = server
+            .in_flight_max
+            .load(std::sync::atomic::Ordering::SeqCst);
+        assert!((2..=3).contains(&most), "{most} at once");
+        // Without a pace of its pack: one at a time, as the settings say.
+        manager.set_picture_paces(HashMap::new());
+        let hosts = ["127.0.0.1".to_owned()];
+        assert_eq!(manager.photo_pace_of(&hosts).0.concurrency, 1);
+        assert!(manager.photo_pace_of(&hosts).1.is_none());
+        // A host counts for the hosts under it; pictures of several hosts go at the slowest pace.
+        manager.set_picture_paces(HashMap::from([
+            (
+                "img.example.org".to_owned(),
+                PicturePace {
+                    pause_ms: Some(200),
+                    concurrency: Some(4),
+                },
+            ),
+            (
+                "www.Example.net".to_owned(),
+                PicturePace {
+                    pause_ms: Some(900),
+                    concurrency: Some(2),
+                },
+            ),
+        ]));
+        let (pace, set) = manager.photo_pace_of(&["cdn.img.example.org".to_owned()]);
+        assert_eq!(
+            (pace.concurrency, pace.delay),
+            (4, Duration::from_millis(200))
+        );
+        assert!(set.is_some());
+        let (pace, _) =
+            manager.photo_pace_of(&["img.example.org".to_owned(), "example.net".to_owned()]);
+        assert_eq!(
+            (pace.concurrency, pace.delay),
+            (2, Duration::from_millis(900))
+        );
+        // A host no file names: one at a time, at least the settings' pause.
+        let (pace, _) =
+            manager.photo_pace_of(&["img.example.org".to_owned(), "other.example".to_owned()]);
+        assert_eq!(pace.concurrency, 1);
+        assert!(pace.delay >= Duration::from_millis(200));
+    }
+
+    #[tokio::test]
+    async fn downloads_the_pictures_of_two_sites_side_by_side_and_of_one_site_in_turn() {
+        ensure_crypto();
+        let one = slow_server(Duration::from_millis(60)).await;
+        let other = slow_server(Duration::from_millis(60)).await;
+        let dir = TempDir::new("photo-side");
+        let (t, u, v) = (dir.0.join("t"), dir.0.join("u"), dir.0.join("v"));
+        pack_of(&t, "t", &one, 4);
+        pack_of(&u, "u", &other, 4);
+        // A third pack whose pictures come from the first one's server.
+        pack_of(&v, "v", &one, 2);
+        let manager = manager(&dir, &t);
+        manager.registry.register_folder("u", &u).unwrap();
+        manager.registry.register_folder("v", &v).unwrap();
+        manager.start_photos("t").unwrap();
+        manager.start_photos("u").unwrap();
+        manager.start_photos("v").unwrap();
+        let mut together = false;
+        let mut v_waited = false;
+        for _ in 0..200 {
+            let state = |pack: &str| manager.photos_snapshot(pack).unwrap().state;
+            if state("t") == JobState::Running && state("u") == JobState::Running {
+                together = true;
+                v_waited |= state("v") == JobState::Queued;
+            }
+            if state("t") == JobState::Done && state("u") == JobState::Done {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(
+            together,
+            "the two sites' pictures did not download side by side"
+        );
+        assert!(
+            v_waited,
+            "the pictures of the same host did not wait their turn"
+        );
+        for pack in ["t", "u", "v"] {
+            assert_eq!(wait_done(&manager, pack).await.state, JobState::Done);
+        }
+        // One request at a time on each server: each job at its own pace.
+        assert_eq!(
+            one.in_flight_max.load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+        assert_eq!(
+            other
+                .in_flight_max
+                .load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
     }
 }

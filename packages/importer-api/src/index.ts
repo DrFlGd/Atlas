@@ -48,7 +48,13 @@ import {
   type WorldTransform,
 } from '@atlas/schema';
 import { z } from 'zod';
-import { MAX_PAGE_FETCHES, type PageFetch, type ReadingWay } from './fetching';
+import {
+  MAX_MORE_FETCHES,
+  MAX_PAGE_FETCHES,
+  type FetchedPage,
+  type PageFetch,
+  type ReadingWay,
+} from './fetching';
 import type { PageLayoutRequest } from './layoutNotes';
 import {
   MODEL_PIECE_FIELD,
@@ -3047,6 +3053,38 @@ export function fetchAddresses(
     if (!addresses.includes(address)) addresses.push(address);
   }
   return { ok: true, addresses };
+}
+
+/**
+ * The more addresses to fetch for the page at `url` once `fetched` were
+ * ({@link PageFetch.more}), checked: each a web address on the same site,
+ * not fetched already, each once, at most {@link MAX_MORE_FETCHES}; any
+ * other is left out. None for an importer that names none, or throws.
+ */
+export function moreFetchAddresses(
+  fetcher: PageFetch,
+  url: string,
+  fetched: readonly FetchedPage[],
+): string[] {
+  if (!fetcher.more) return [];
+  const named: unknown = safely(() => fetcher.more?.(url.trim(), fetched), null);
+  if (!Array.isArray(named)) return [];
+  const done = new Set(fetched.map((page) => page.url));
+  const out: string[] = [];
+  for (const address of named) {
+    if (out.length >= MAX_MORE_FETCHES) break;
+    if (
+      typeof address === 'string' &&
+      address.length <= MAX_ADDRESS_CHARS &&
+      isAllowedPageUrl(address) &&
+      sameSite(url, address) &&
+      !done.has(address) &&
+      !out.includes(address)
+    ) {
+      out.push(address);
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

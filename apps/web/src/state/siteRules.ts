@@ -320,13 +320,18 @@ function readersOf(rules: SiteRules): string[] {
 
 /**
  * Whether an importer reads a file of the person's: it has a reader the
- * file names, or the file is a refusal, which every importer with site
- * rules files reads.
+ * file names, or the file is a refusal or names a video site (whose
+ * stills and frames every reader looks for in pages, `video.stills`),
+ * which every importer with site rules files reads.
  */
 const readsFile = (importer: AtlasImporter, rules: SiteRules) =>
   isRefusal(rules)
     ? importer.sites !== undefined
-    : readersOf(rules).some((reader) => importer.sites?.readers.includes(reader));
+    : readersOf(rules).some(
+        (reader) =>
+          importer.sites !== undefined &&
+          (importer.sites.readers.includes(reader) || reader === VIDEO_READER),
+      );
 
 /** The files an importer comes with, checked: those whose form is wrong are left out. */
 function builtInFiles(importer: AtlasImporter): { name: string; rules: SiteRules }[] {
@@ -381,6 +386,7 @@ export async function applySitesTo(importer: AtlasImporter): Promise<void> {
       importer.id,
       builtInFiles(importer).map((file) => ({ name: file.name, own: false, rules: file.rules })),
     );
+    handPicturePaces();
     return;
   }
   try {
@@ -390,6 +396,73 @@ export async function applySitesTo(importer: AtlasImporter): Promise<void> {
   } catch (error) {
     console.error(error);
   }
+  handPicturePaces();
+}
+
+/** The pace of a site's pictures, as a rules file sets it (see {@link picturePacesOf}). */
+export interface PicturePace {
+  pauseMs?: number;
+  concurrency?: number;
+}
+
+/**
+ * The pace of each site's pictures that `files` set (`pictures.pauseMs`,
+ * `pictures.concurrency` of a part), by host: every host of the file and
+ * of the part's `pictures.hosts`, in lower case, without `www.` and
+ * without a `{game}.` in front (a host counts for the hosts under it). A
+ * file of the person's first; the first file that names a host sets its
+ * pace. A host no file sets a pace for is not listed: its pictures go at
+ * the person's download settings, one at a time.
+ */
+export function picturePacesOf(files: readonly AppliedSiteRules[]): Record<string, PicturePace> {
+  const paces: Record<string, PicturePace> = {};
+  const plain = (host: string) =>
+    host
+      .trim()
+      .toLowerCase()
+      .replace(/^\{game\}\./u, '')
+      .replace(/^www\./u, '');
+  for (const file of [...files.filter((one) => one.own), ...files.filter((one) => !one.own)]) {
+    if (!isSiteFile(file.rules)) continue;
+    const named = new Set<string>();
+    for (const part of file.rules.parts) {
+      if (isVideoPart(part)) continue;
+      const pictures = part.pictures as
+        { hosts?: readonly string[]; pauseMs?: number; concurrency?: number } | undefined;
+      if (pictures?.pauseMs === undefined && pictures?.concurrency === undefined) continue;
+      const pace: PicturePace = {
+        ...(pictures.pauseMs !== undefined ? { pauseMs: pictures.pauseMs } : {}),
+        ...(pictures.concurrency !== undefined ? { concurrency: pictures.concurrency } : {}),
+      };
+      for (const host of [...file.rules.site.hosts, ...(pictures.hosts ?? [])].map(plain)) {
+        if (host === '' || named.has(host) || Object.hasOwn(paces, host)) continue;
+        named.add(host);
+        paces[host] = pace;
+      }
+    }
+  }
+  return paces;
+}
+
+/** What the shell was last handed, as text, so that the same is not handed twice. */
+let handedPaces = '';
+
+/**
+ * Hands the shell the pace of each site's pictures that the files in force
+ * set ({@link picturePacesOf}): its photo jobs that start afterwards go at
+ * it. Nothing in an app without downloads. Never throws.
+ */
+function handPicturePaces(): void {
+  const tiles = desktop?.tiles;
+  if (!tiles?.photosSetPaces) return;
+  const paces = picturePacesOf([...inForce.values()].flat());
+  const text = JSON.stringify(paces);
+  if (text === handedPaces) return;
+  handedPaces = text;
+  tiles.photosSetPaces(paces).catch((error: unknown) => {
+    handedPaces = '';
+    console.error(error);
+  });
 }
 
 /**
@@ -441,7 +514,11 @@ export function rulesShowVideos(url: string): boolean {
   const first = siteFilesFor(url)[0];
   return (
     first?.rules.parts.some(
-      (part) => 'article' in part && typeof part.article.videos === 'string',
+      (part) =>
+        'article' in part &&
+        part.article !== undefined &&
+        'videos' in part.article &&
+        typeof part.article.videos === 'string',
     ) ?? false
   );
 }
@@ -485,6 +562,51 @@ export function rulesPaceFor(url: string): RulesPace | null {
       file,
       ...(pauseMs !== undefined ? { pauseMs } : {}),
       ...(reading.concurrency !== undefined ? { concurrency: reading.concurrency } : {}),
+    };
+  }
+  return null;
+}
+
+/** The waits and the stop a site rules file in force sets for a site (see {@link rulesWaitsFor}). */
+export interface RulesWaits {
+  /** The file's name. */
+  file: string;
+  /** How long a window waits for a page's data, in seconds (`reading.waitSeconds`). */
+  waitSeconds?: number;
+  /** Pages in a row without data before a session stops (`reading.stopAfterNoData`). */
+  stopAfterNoData?: number;
+  /** The pause before the kept window moves to the next page, in milliseconds (`reading.windowPauseMs`). */
+  windowPauseMs?: number;
+}
+
+/**
+ * The waits and the stop that a site rules file in force sets for the site
+ * of `url` (`reading.waitSeconds`, `stopAfterNoData`, `windowPauseMs`), as
+ * {@link rulesPaceFor} finds its pace: the person's file first, a map
+ * part's reading first. For an importer with no site rules files of its
+ * own (a map site's). Null when no file in force names the site or sets
+ * none of them.
+ */
+export function rulesWaitsFor(url: string): RulesWaits | null {
+  for (const { file, rules } of siteFilesFor(url)) {
+    const set = rules.parts.flatMap((part) => {
+      if (isVideoPart(part) || !part.reading) return [];
+      const { waitSeconds, stopAfterNoData, windowPauseMs } = part.reading as {
+        waitSeconds?: number;
+        stopAfterNoData?: number;
+        windowPauseMs?: number;
+      };
+      if (waitSeconds === undefined && stopAfterNoData === undefined && windowPauseMs === undefined)
+        return [];
+      return [{ type: part.type, waitSeconds, stopAfterNoData, windowPauseMs }];
+    });
+    const part = set.find((one) => one.type === 'map') ?? set[0];
+    if (!part) continue;
+    return {
+      file,
+      ...(part.waitSeconds !== undefined ? { waitSeconds: part.waitSeconds } : {}),
+      ...(part.stopAfterNoData !== undefined ? { stopAfterNoData: part.stopAfterNoData } : {}),
+      ...(part.windowPauseMs !== undefined ? { windowPauseMs: part.windowPauseMs } : {}),
     };
   }
   return null;

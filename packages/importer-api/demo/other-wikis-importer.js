@@ -619,8 +619,14 @@ async function tryPage(/** @type {SiteTrialRequest} */ request) {
     // An address that is not one is answered below.
   }
   const index = rules.parts.findIndex((p) => p.reader === RULES && p.type !== 'map');
-  const part = rules.parts[index];
-  if (!part || !('article' in part)) {
+  const found = rules.parts[index];
+  const part =
+    found && found.reader === RULES && found.type !== 'map' && 'article' in found
+      ? /** @type {import('../src/index').RulesWikiPart | import('../src/index').RulesGuidePart} */ (
+          found
+        )
+      : null;
+  if (!part) {
     trial.problems.push('The file has no wiki or guide part read by rules to try.');
     return trial;
   }

@@ -42,6 +42,8 @@ import type { SiteInfo } from './sites';
 
 /** Addresses one page may need at most. */
 export const MAX_PAGE_FETCHES = 4;
+/** Addresses one page may need at most after the first ones were fetched (`PageFetch.more`). */
+export const MAX_MORE_FETCHES = 20;
 /** The pause before each request after the first, and between pages. */
 export const FETCH_PAUSE_MS = 2000;
 /** Text longer than this is cut off by the app. */
@@ -68,6 +70,15 @@ export interface PageFetch {
    * pages opened in a window. Must not throw.
    */
   inWindow?(url: string): boolean;
+  /**
+   * Optional: more addresses to fetch for the page at `url`, once those
+   * {@link addresses} named were fetched (`fetched`, every answer in
+   * order), such as the sitemaps a sitemap index lists. Asked once; at
+   * most {@link MAX_MORE_FETCHES}, each a web address on the same site,
+   * fetched one at a time with the pause, as the first ones were, and
+   * handed to `convert` after them. None means nothing more. Must not throw.
+   */
+  more?(url: string, fetched: readonly FetchedPage[]): string[];
 }
 
 /**

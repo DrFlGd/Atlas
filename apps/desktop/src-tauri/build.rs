@@ -148,6 +148,7 @@ const DOWNLOAD_COMMANDS: &[&str] = &[
     "tiles_snapshot",
     "photos_plan",
     "photos_start",
+    "photos_set_paces",
     "photos_start_again",
     "photos_start_types",
     "photos_retry",

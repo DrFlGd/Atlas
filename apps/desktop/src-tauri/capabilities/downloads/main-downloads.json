@@ -12,6 +12,7 @@
     "allow-tiles-snapshot",
     "allow-photos-plan",
     "allow-photos-start",
+    "allow-photos-set-paces",
     "allow-photos-start-again",
     "allow-photos-start-types",
     "allow-photos-retry",

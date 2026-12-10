@@ -942,6 +942,22 @@ pub async fn photos_start(manager: Manager<'_>, pack_id: String) -> Result<Snaps
     manager.start_photos(&pack_id)
 }
 
+/// The pace of each site's pictures, by host, as the site rules files in
+/// force set it (`pictures.pauseMs`, `pictures.concurrency`): photo jobs
+/// that start afterwards go at it.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn photos_set_paces(
+    manager: Manager<'_>,
+    paces: std::collections::HashMap<String, crate::tiles::manager::PicturePace>,
+) -> Result<(), String> {
+    if paces.len() > 10_000 {
+        return Err("Too many sites.".to_owned());
+    }
+    manager.set_picture_paces(paces);
+    Ok(())
+}
+
 /// "Get this map's icons": the pictures of the pack's types not here yet,
 /// as a photo job of their own.
 #[cfg(feature = "downloads")]
@@ -3631,6 +3647,8 @@ pub enum ImportOutcome {
     PageVideos,
     /// The videos a game's pages show: one that was not kept, and why (`message`).
     PageVideoNotKept,
+    /// A session reached a limit its site's rules file sets (`message` says which).
+    Limit,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3900,6 +3918,15 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
         ImportOutcome::PageVideos | ImportOutcome::PageVideoNotKept => {
             return page_videos_line(report);
         }
+        ImportOutcome::Limit => {
+            return (
+                false,
+                format!(
+                    "Session of importer {importer} reached a limit of the site's rules file | {}",
+                    report.message.as_deref().map_or_else(String::new, short)
+                ),
+            );
+        }
     };
     let mut line = format!("Import with importer {importer} {what}");
     if let Some(pack) = &report.pack_id {
@@ -4013,6 +4040,22 @@ mod tests {
         ] {
             assert!(external_url(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn logs_a_limit_a_session_reached() {
+        let report: ImportReport = serde_json::from_str(
+            r#"{"importerId":"wiki","outcome":"limit","message":"the session holds 40 pages"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            import_report_line(&report),
+            (
+                false,
+                "Session of importer wiki reached a limit of the site's rules file | the session holds 40 pages"
+                    .to_owned()
+            )
+        );
     }
 
     #[test]

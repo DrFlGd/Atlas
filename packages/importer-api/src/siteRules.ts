@@ -224,6 +224,51 @@ const builtInReader = reader.refine((name) => name !== RULES_READER && name !== 
 /** Legacy `reading.pause` in seconds; new files use `pauseMs`. */
 export const READING_PAUSE_SECONDS = { min: 1, max: 60 } as const;
 
+/**
+ * `reading.waitSeconds`: how long a window of the app waits for a page to
+ * hand over what its reader reads, in seconds. Without it, the importer's
+ * own wait, else {@link DEFAULT_READING_WAIT_SECONDS}.
+ */
+export const READING_WAIT_SECONDS = { min: 30, max: 900 } as const;
+/** The wait for a page in a window when neither a file nor its importer sets one, in seconds. */
+export const DEFAULT_READING_WAIT_SECONDS = 300;
+/**
+ * `reading.stopAfterNoData`: pages in a row that end without what their
+ * reader reads before a session stops. Without it, this many.
+ */
+export const DEFAULT_STOP_AFTER_NO_DATA = 2;
+/** The most pages in a row without data a file may let a session go on after. */
+export const MAX_STOP_AFTER_NO_DATA = 20;
+/**
+ * `reading.windowPauseMs`: the pause before the window kept for a session
+ * moves to the next page of the same site, where the file sets no
+ * `pauseMs`. Without it, this many milliseconds.
+ */
+export const DEFAULT_WINDOW_PAUSE_MS = 1000;
+/** `pictures.concurrency`: the most pictures of a site a file may let download at once. */
+export const MAX_PICTURE_CONCURRENCY = 32;
+/** `pages.limits.linksAway`: the most steps of links a file may let a session follow. */
+export const MAX_LINKS_AWAY = 20;
+/** `pages.limits.pagesPerSession`: the most pages a file may let one session hold. */
+export const MAX_PAGES_PER_SESSION = 100_000;
+/**
+ * `pages.limits.linksPerPage`: the most links of one page handed to the
+ * app, and the default; the app keeps no more (`MAX_PAGE_LINKS`).
+ */
+export const MAX_LINKS_PER_PAGE = 1000;
+/** `article.minWords`: the most words a file may ask a page to have. */
+export const MAX_MIN_WORDS = 10_000;
+/** Entries of `article.leaveOut` at most. */
+export const MAX_LEAVE_OUT_RULES = 20;
+/** Entries of `pictures.sameAs` at most. */
+export const MAX_SAME_AS_RULES = 10;
+/** Addresses `contents.address` may list at most: one page's fetches. */
+export const MAX_CONTENTS_ADDRESSES = 4;
+/** Entries of `video.stills` and of `video.frames` at most. */
+export const MAX_VIDEO_ADDRESS_RULES = 10;
+/** The piece that names a video in `video.stills`, `video.frames` and `video.watch`. */
+export const VIDEO_ID_MARK = '{id}';
+
 /** A list of beginnings of addresses of the site (see `addressBeginningProblem`), each once. */
 const addressBeginnings = once(
   z.string().superRefine(checked(addressBeginningProblem)),
@@ -277,6 +322,14 @@ const readingDefaultsSchema = z.strictObject({
   concurrency: z.number().int().min(1).optional(),
   keepOff: addressBeginnings.optional(),
   answers: answerRulesSchema.optional(),
+  waitSeconds: z
+    .number()
+    .int()
+    .min(READING_WAIT_SECONDS.min)
+    .max(READING_WAIT_SECONDS.max)
+    .optional(),
+  stopAfterNoData: z.number().int().min(1).max(MAX_STOP_AFTER_NO_DATA).optional(),
+  windowPauseMs: z.number().int().min(0).optional(),
 });
 
 /** The `reading` section of a part of a site file. */
@@ -285,9 +338,47 @@ const readingSchema = z.strictObject({
   permission: permissionSchema.optional(),
 });
 
-/** `pictures` of a part with a built-in reader, and of a reader's defaults: its hosts only. */
+const queryName = z
+  .string()
+  .regex(/^[A-Za-z0-9_.-]{1,50}$/u, 'must be the name of a parameter, such as page');
+
+/**
+ * One entry of `pictures.sameAs`: addresses on `host` whose path begins
+ * with `path` that name the same picture at other sizes, by parameters
+ * after `?`. The parameters of `dropQuery` are left out of the picture's
+ * identity, so that every size is one picture, fetched once; `width` and
+ * `scale`, two of them, give the width a copy asks for (`width` times
+ * `scale`), so that the largest copy a page shows is the one kept.
+ */
+const sameAsSchema = z.strictObject({
+  host,
+  path: z
+    .string()
+    .max(200)
+    .regex(/^\/\S*$/u, 'must be the beginning of a path, starting with /'),
+  dropQuery: once(queryName, 'parameter').min(1).max(20),
+  width: queryName.optional(),
+  scale: queryName.optional(),
+});
+
+export type PictureSameAs = z.infer<typeof sameAsSchema>;
+
+/**
+ * The pace of a site's pictures, which download after its pages: the
+ * pause after each picture (`pauseMs`) and the pictures fetched at once
+ * (`concurrency`). Without them, the person's download settings, one at a
+ * time. Pictures of different sites download side by side.
+ */
+const picturePaceFields = {
+  pauseMs: z.number().int().min(0).optional(),
+  concurrency: z.number().int().min(1).max(MAX_PICTURE_CONCURRENCY).optional(),
+  sameAs: z.array(sameAsSchema).min(1).max(MAX_SAME_AS_RULES).optional(),
+};
+
+/** `pictures` of a part with a built-in reader, and of a reader's defaults: its hosts, pace and sizes. */
 const pictureHostsSchema = z.strictObject({
   hosts: once(host, 'host').max(10).optional(),
+  ...picturePaceFields,
 });
 
 const attributeName = z
@@ -297,6 +388,7 @@ const attributeName = z
 /** `pictures` of a part read by `rules`. */
 const rulesPicturesSchema = z.strictObject({
   hosts: once(host, 'host').max(10).optional(),
+  ...picturePaceFields,
   source: z.array(attributeName).min(1).max(5).optional(),
   full: z.enum(['same', 'link', 'srcset', 'attribute', 'thumb']).optional(),
   fullAttribute: attributeName.optional(),
@@ -859,6 +951,9 @@ function builtInPartSchema<L extends z.ZodType>(licence: L) {
     start: address.optional(),
     reading: readingSchema.optional(),
     pictures: pictureHostsSchema.optional(),
+    pages: builtInPagesSchema.optional(),
+    contents: builtInContentsSchema.optional(),
+    article: builtInArticleSchema.optional(),
     options: z.record(z.string(), z.unknown()).optional(),
     layout: layoutSchema.optional(),
     look: lookSchema.optional(),
@@ -874,16 +969,76 @@ function builtInPartSchema<L extends z.ZodType>(licence: L) {
   });
 }
 
+/**
+ * `pages.limits`: how far a session follows links from the pages ticked
+ * (`linksAway`: 0 follows none, 1 the pages they link to, and so on), the
+ * most pages one session holds with those it found by links
+ * (`pagesPerSession`), and the most links of one page handed to the app
+ * (`linksPerPage`, 1,000 when left out). Each is logged when a session
+ * reaches it.
+ */
+const pageLimitsSchema = z.strictObject({
+  linksAway: z.number().int().min(0).max(MAX_LINKS_AWAY).optional(),
+  pagesPerSession: z.number().int().min(1).max(MAX_PAGES_PER_SESSION).optional(),
+  linksPerPage: z.number().int().min(1).max(MAX_LINKS_PER_PAGE).optional(),
+});
+
+export type PageLimits = z.infer<typeof pageLimitsSchema>;
+
 const pagesSchema = z.strictObject({
   include: z.array(pattern).min(1).max(20),
   exclude: z.array(pattern).max(50).optional(),
-  query: once(
-    z.string().regex(/^[A-Za-z0-9_.-]{1,50}$/u, 'must be the name of a parameter, such as page'),
-    'parameter',
-  )
-    .max(20)
-    .optional(),
+  query: once(queryName, 'parameter').max(20).optional(),
+  limits: pageLimitsSchema.optional(),
 });
+
+/**
+ * `pages` of a part with a built-in reader, or of a reader's defaults: the
+ * reader knows the site's pages; `include` and `exclude` narrow them (an
+ * address listed or linked that `include` does not fit, or `exclude`
+ * does, is not offered and not followed), and `limits` as for `rules`.
+ */
+const builtInPagesSchema = z.strictObject({
+  include: z.array(pattern).min(1).max(20).optional(),
+  exclude: z.array(pattern).max(50).optional(),
+  limits: pageLimitsSchema.optional(),
+});
+
+/**
+ * `contents.follow`: how far a session may follow the links of a page's
+ * text to other pages of the part. `true` or `"all"` (the default) as far
+ * as the person chooses; `"linked"` at most to the pages the ticked pages
+ * link to; `false` none.
+ */
+export const CONTENTS_FOLLOW = ['linked', 'all'] as const;
+const followSchema = z.union([z.boolean(), z.enum(CONTENTS_FOLLOW)]);
+export type ContentsFollow = z.infer<typeof followSchema>;
+
+/** `contents` of a part with a built-in reader, or of a reader's defaults: how far links are followed. */
+const builtInContentsSchema = z.strictObject({
+  follow: followSchema.optional(),
+});
+
+/**
+ * One entry of `article.leaveOut`: a page that has an element `when`
+ * matches is left out, and the session logs it with `why`, such as a page
+ * that only lists other pages of the same name.
+ */
+const leaveOutSchema = z.strictObject({
+  when: selector,
+  why: text(200),
+});
+
+export type ArticleLeaveOut = z.infer<typeof leaveOutSchema>;
+
+/** What leaves a page out (`article.leaveOut`, `article.minWords`), whichever reader reads it. */
+const articleSkipFields = {
+  leaveOut: z.array(leaveOutSchema).min(1).max(MAX_LEAVE_OUT_RULES).optional(),
+  minWords: z.number().int().min(1).max(MAX_MIN_WORDS).optional(),
+};
+
+/** `article` of a part with a built-in reader, or of a reader's defaults: which pages are left out. */
+const builtInArticleSchema = z.strictObject(articleSkipFields);
 
 /**
  * Where the list of a part's pages comes from. For a part read from link
@@ -898,11 +1053,11 @@ const pagesSchema = z.strictObject({
  */
 const contentsSchema = z.strictObject({
   from: z.enum(['sitemap', 'menu', 'links']),
-  address: address.optional(),
+  address: z.union([address, z.array(address).min(1).max(MAX_CONTENTS_ADDRESSES)]).optional(),
   links: selector.optional(),
   groups: selector.optional(),
   sections: selector.optional(),
-  follow: z.boolean().optional(),
+  follow: followSchema.optional(),
   also: selector.optional(),
   scripts: z.boolean().optional(),
 });
@@ -950,6 +1105,7 @@ const articleSchema = z.strictObject({
   contents: selector.optional(),
   videos: selector.optional(),
   toolLinks: z.array(toolLinkSchema).min(1).max(MAX_TOOL_LINK_RULES).optional(),
+  ...articleSkipFields,
 });
 
 /** How the name of the game is read from a page, for a part whose `start` holds `{game}`. */
@@ -1505,6 +1661,27 @@ export const MAX_VIDEO_MEGABYTES = 65_536;
 export const MAX_VIDEO_SUBTITLES = 10;
 
 /**
+ * One entry of `video.stills` or `video.frames`: addresses on `host` whose
+ * path fits `path`, a path of whole parts where `*` stands for any one
+ * part and `{id}` for the part that names the video (letters, digits, `_`
+ * and `-`). A still is a picture the site serves for a video; a frame is
+ * the address a page shows the video in. Either leads to the video's own
+ * page, `video.watch` with `{id}` filled in.
+ */
+const videoAddressSchema = z.strictObject({
+  host,
+  path: z
+    .string()
+    .max(200)
+    .regex(
+      /^(?:\/(?:\{id\}|\*|[A-Za-z0-9._~-]+))+$/u,
+      'must be a path of whole parts such as /vi/{id}/*: each part {id}, * or plain letters',
+    ),
+});
+
+export type VideoAddressRule = z.infer<typeof videoAddressSchema>;
+
+/**
  * `video`: what a site lets the app take of its videos and how fast. Every
  * field may be left out: the app then reads as `atlas`, pauses
  * {@link DEFAULT_VIDEO_PAUSE} seconds between videos, keeps the quality the
@@ -1536,6 +1713,9 @@ const videoLimitsSchema = z.strictObject({
     .optional(),
   autoSubtitles: z.boolean().optional(),
   playlists: z.boolean().optional(),
+  stills: z.array(videoAddressSchema).min(1).max(MAX_VIDEO_ADDRESS_RULES).optional(),
+  frames: z.array(videoAddressSchema).min(1).max(MAX_VIDEO_ADDRESS_RULES).optional(),
+  watch: termsAddress.optional(),
 });
 
 export type VideoLimits = z.infer<typeof videoLimitsSchema>;
@@ -1751,6 +1931,9 @@ function readerDefaultsFileSchemaWith<L extends z.ZodType>(licence: L) {
       reading: readingDefaultsSchema,
       notice: text(MAX_NOTICE_CHARS).optional(),
       pictures: pictureHostsSchema.optional(),
+      pages: builtInPagesSchema.optional(),
+      contents: builtInContentsSchema.optional(),
+      article: builtInArticleSchema.optional(),
       licence: licence.optional(),
       layout: layoutSchema.optional(),
       look: lookSchema.optional(),
@@ -3027,6 +3210,99 @@ function findProblems(
   return problems;
 }
 
+/** The parts of a path, split at `/`, without the empty first one. */
+const pathParts = (path: string) => path.split('/').slice(1);
+
+/** How many times a path of `video.stills` or `video.frames` names `{id}`. */
+const idMarks = (text: string) => text.split(VIDEO_ID_MARK).length - 1;
+
+/**
+ * The video a picture or a frame at `url` shows, by the rules of a video
+ * part (`video.stills` or `video.frames`): its own page, `watch` with the
+ * video's id filled in; null when no rule fits.
+ */
+export function videoOfAddress(
+  url: URL,
+  rules: readonly VideoAddressRule[],
+  watch: string,
+): string | null {
+  const host = url.hostname.toLowerCase().replace(/^www\./u, '');
+  const parts = pathParts(url.pathname);
+  for (const rule of rules) {
+    if (rule.host.replace(/^www\./u, '') !== host) continue;
+    const wanted = pathParts(rule.path);
+    if (wanted.length !== parts.length) continue;
+    let id = '';
+    const fits = wanted.every((part, index) => {
+      const at = parts[index]!;
+      if (part === '*') return at.length > 0;
+      if (part === VIDEO_ID_MARK) {
+        if (!/^[A-Za-z0-9_-]{1,64}$/u.test(at)) return false;
+        id = at;
+        return true;
+      }
+      return part === at;
+    });
+    if (fits && id !== '') return watch.replace(VIDEO_ID_MARK, id);
+  }
+  return null;
+}
+
+/** The problems of the addresses of a video part's stills, frames and watch page. */
+function videoAddressProblems(video: VideoLimits, at: Path, hosts: readonly string[]) {
+  const problems: SiteRulesProblem[] = [];
+  const add = (path: Path, message: string) => {
+    problems.push({ field: fieldPath([...at, 'video', ...path]), message });
+  };
+  for (const key of ['stills', 'frames'] as const) {
+    (video[key] ?? []).forEach((rule, n) => {
+      if (idMarks(rule.path) !== 1)
+        add([key, n, 'path'], 'must hold {id} once: the part that names the video');
+    });
+  }
+  if (video.watch !== undefined) {
+    if (idMarks(video.watch) !== 1)
+      add(['watch'], 'must hold {id} once: where the video’s id goes');
+    else {
+      const problem = addressProblem(video.watch.replace(VIDEO_ID_MARK, 'id'), hosts);
+      if (problem) add(['watch'], problem);
+    }
+  }
+  if ((video.stills !== undefined || video.frames !== undefined) && video.watch === undefined) {
+    add(['watch'], 'is needed with stills or frames: the address of a video’s own page, with {id}');
+  }
+  return problems;
+}
+
+/** The problems of `pictures.sameAs`: each host is one of the site's or its pictures'. */
+function sameAsProblems(
+  sameAs: readonly PictureSameAs[] | undefined,
+  at: Path,
+  hosts: readonly string[],
+): SiteRulesProblem[] {
+  const problems: SiteRulesProblem[] = [];
+  const named = (host: string) =>
+    hosts.some((one) => one.replace(/^www\./u, '') === host.replace(/^www\./u, ''));
+  (sameAs ?? []).forEach((rule, n) => {
+    if (!named(rule.host)) {
+      problems.push({
+        field: fieldPath([...at, n, 'host']),
+        message: 'must be one of the site’s hosts or of pictures.hosts',
+      });
+    }
+    for (const key of ['width', 'scale'] as const) {
+      const name = rule[key];
+      if (name !== undefined && !rule.dropQuery.includes(name)) {
+        problems.push({
+          field: fieldPath([...at, n, key]),
+          message: 'must be one of dropQuery: a copy of another size is the same picture',
+        });
+      }
+    }
+  });
+  return problems;
+}
+
 /** The problems of a whole site file that its fields' forms alone do not show. */
 function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
   const problems: SiteRulesProblem[] = [];
@@ -3092,6 +3368,17 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
       add(
         [...at, 'video', 'autoSubtitles'],
         'is only for a part whose subtitles lists the languages kept: automatic captions are kept in those languages',
+      );
+    }
+    if (isVideoPart(part) && part.video)
+      problems.push(...videoAddressProblems(part.video, at, hosts));
+    if (!isVideoPart(part)) {
+      problems.push(
+        ...sameAsProblems(
+          part.pictures?.sameAs,
+          [...at, 'pictures', 'sameAs'],
+          [...hosts, ...(part.pictures?.hosts ?? [])],
+        ),
       );
     }
     problems.push(...readingProblems(part.reading, [...at, 'reading']));
@@ -3205,10 +3492,19 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     (article.toolLinks ?? []).forEach((link, n) => {
       onlyStartPieces([...at, 'article', 'toolLinks', n, 'address'], link.address);
     });
-    if (contents.address !== undefined) {
+    if (typeof contents.address === 'string') {
       const found = piecesOf(contents.address);
       add([...at, 'contents', 'address'], found.problem ?? addressProblem(contents.address, hosts));
       onlyStartPieces([...at, 'contents', 'address'], contents.address);
+    } else if (contents.address !== undefined) {
+      if (contents.from !== 'sitemap') {
+        add([...at, 'contents', 'address'], 'may be a list only with "from": "sitemap"');
+      }
+      contents.address.forEach((one, n) => {
+        const found = piecesOf(one);
+        add([...at, 'contents', 'address', n], found.problem ?? addressProblem(one, hosts));
+        onlyStartPieces([...at, 'contents', 'address', n], one);
+      });
     }
     if (contents.from !== 'menu' && contents.groups !== undefined) {
       add([...at, 'contents', 'groups'], 'is only for "from": "menu"');
@@ -3314,6 +3610,11 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
     const full = checkAgainst(readerDefaultsFileSchema, value, []);
     if (!full.value) return fail(full.problems);
     const whole = [
+      ...sameAsProblems(
+        full.value.readerDefaults.pictures?.sameAs,
+        ['readerDefaults', 'pictures', 'sameAs'],
+        full.value.readerDefaults.pictures?.hosts ?? [],
+      ),
       ...layoutProblems(full.value.readerDefaults.layout, ['readerDefaults', 'layout']),
       ...lookProblems(full.value.readerDefaults.look, ['readerDefaults', 'look']),
       ...menuProblems(full.value.readerDefaults.menu, ['readerDefaults', 'menu']),
@@ -3577,6 +3878,15 @@ function keptOffOf(part: SitePart, files: readonly SiteRules[]): readonly string
   )?.readerDefaults.reading.keepOff;
 }
 
+/** The defaults of a part's reader among `files`, as {@link limitsOf} reads them; none for `rules`. */
+function defaultsOf(part: SitePart, files: readonly SiteRules[]): LimitSections | undefined {
+  if (readByRules(part) || isVideoPart(part)) return undefined;
+  return files.find(
+    (rules): rules is ReaderDefaultsFile =>
+      isReaderDefaults(rules) && rules.readerDefaults.reader === part.reader,
+  )?.readerDefaults;
+}
+
 /** The pace a part sets, with the reader's defaults underneath it. */
 function paceOf(part: SitePart, files: readonly SiteRules[]) {
   const defaults = files.find(
@@ -3587,6 +3897,125 @@ function paceOf(part: SitePart, files: readonly SiteRules[]) {
     pauseMs: part.reading?.pauseMs ?? defaults?.pauseMs ?? 1000,
     concurrency: part.reading?.concurrency ?? defaults?.concurrency ?? 1,
   };
+}
+
+/** The limits besides the pace of pages that a part, or a reader's defaults, set: see {@link limitsOf}. */
+interface FileLimits {
+  picturePauseMs: number | null;
+  pictureConcurrency: number;
+  stopAfterNoData: number;
+  windowPauseMs: number;
+  linksAway: number;
+  pagesPerSession: number;
+  linksPerPage: number;
+}
+
+/** The sections of a part or of a reader's defaults that {@link limitsOf} reads. */
+interface LimitSections {
+  reading?: { stopAfterNoData?: number; windowPauseMs?: number } | undefined;
+  pictures?: { pauseMs?: number; concurrency?: number } | undefined;
+  pages?: { limits?: PageLimits | undefined } | undefined;
+  contents?: { follow?: ContentsFollow | undefined } | undefined;
+}
+
+/** How many steps of links `follow` lets a session take at most. */
+export const followSteps = (follow: ContentsFollow | undefined): number =>
+  follow === false ? 0 : follow === 'linked' ? 1 : Infinity;
+
+/**
+ * The limits a part sets, each from the part, else from `defaults` (its
+ * reader's defaults), else as this app reads without them: the person's
+ * pause for pictures (null), one picture at a time, a session stopped
+ * after {@link DEFAULT_STOP_AFTER_NO_DATA} pages without data, the kept
+ * window's {@link DEFAULT_WINDOW_PAUSE_MS}, links followed as far as the
+ * person chooses, no cap on pages, and {@link MAX_LINKS_PER_PAGE} links.
+ */
+export function limitsOf(part: LimitSections, defaults?: LimitSections): FileLimits {
+  const limits = part.pages?.limits ?? defaults?.pages?.limits;
+  // `false` counts: only a follow left out comes from the defaults.
+  const follow = part.contents?.follow ?? defaults?.contents?.follow;
+  return {
+    picturePauseMs: part.pictures?.pauseMs ?? defaults?.pictures?.pauseMs ?? null,
+    pictureConcurrency: part.pictures?.concurrency ?? defaults?.pictures?.concurrency ?? 1,
+    stopAfterNoData:
+      part.reading?.stopAfterNoData ??
+      defaults?.reading?.stopAfterNoData ??
+      DEFAULT_STOP_AFTER_NO_DATA,
+    windowPauseMs:
+      part.reading?.windowPauseMs ?? defaults?.reading?.windowPauseMs ?? DEFAULT_WINDOW_PAUSE_MS,
+    linksAway: Math.min(followSteps(follow), limits?.linksAway ?? Infinity),
+    pagesPerSession: limits?.pagesPerSession ?? Infinity,
+    linksPerPage: limits?.linksPerPage ?? MAX_LINKS_PER_PAGE,
+  };
+}
+
+const howMany = (n: number, unit: string) =>
+  Number.isFinite(n) ? `${n.toLocaleString('en')} ${unit}` : `no limit of ${unit}`;
+
+/**
+ * What a part's limits widen against a shipped file's (see
+ * {@link limitsOf}): a shorter pause or more pictures at once, more pages
+ * without data before a session stops, a shorter pause of the kept
+ * window, links followed further, more pages in a session or more links
+ * of a page.
+ */
+export function limitWidenings(
+  at: string,
+  own: FileLimits,
+  base: FileLimits,
+  file: string,
+  what: string,
+): SiteRulesWidening[] {
+  const out: SiteRulesWidening[] = [];
+  const said = (field: string, message: string) => {
+    out.push({ field: `${at}.${field}`, message: `${message} of ${what}` });
+  };
+  const shipped = `the shipped file “${file}”`;
+  if (base.picturePauseMs !== null && (own.picturePauseMs ?? -1) < base.picturePauseMs) {
+    said(
+      'pictures.pauseMs',
+      own.picturePauseMs === null
+        ? `leaves the pause after each picture to your download settings, where ${shipped} asks for ${base.picturePauseMs} milliseconds, for the pictures`
+        : `waits ${own.picturePauseMs} milliseconds after each picture, where ${shipped} asks for ${base.picturePauseMs} milliseconds, for the pictures`,
+    );
+  }
+  if (own.pictureConcurrency > base.pictureConcurrency) {
+    said(
+      'pictures.concurrency',
+      `downloads ${own.pictureConcurrency} pictures at once, where ${shipped} allows ${base.pictureConcurrency}, for the pictures`,
+    );
+  }
+  if (own.stopAfterNoData > base.stopAfterNoData) {
+    said(
+      'reading.stopAfterNoData',
+      `reads on after ${own.stopAfterNoData} pages in a row without their data, where ${shipped} stops after ${base.stopAfterNoData}, for the pages`,
+    );
+  }
+  if (own.windowPauseMs < base.windowPauseMs) {
+    said(
+      'reading.windowPauseMs',
+      `waits ${own.windowPauseMs} milliseconds before the kept window moves on, where ${shipped} asks for ${base.windowPauseMs} milliseconds, for the pages`,
+    );
+  }
+  if (own.linksAway > base.linksAway) {
+    said(
+      'pages.limits.linksAway',
+      `follows links ${Number.isFinite(own.linksAway) ? `${own.linksAway} steps` : 'as far as they lead'}, where ${shipped} follows ${howMany(base.linksAway, 'steps')}, for the pages`,
+    );
+  }
+  if (own.pagesPerSession > base.pagesPerSession) {
+    said(
+      'pages.limits.pagesPerSession',
+      `reads ${howMany(own.pagesPerSession, 'pages')} in a session, where ${shipped} allows ${base.pagesPerSession.toLocaleString('en')}, for the pages`,
+    );
+  }
+  if (own.linksPerPage > base.linksPerPage) {
+    said(
+      'pages.limits.linksPerPage',
+      `takes ${own.linksPerPage.toLocaleString('en')} links of a page, where ${shipped} takes ${base.linksPerPage.toLocaleString('en')}, for the pages`,
+    );
+  }
+  return out;
 }
 
 function paceWidenings(
@@ -3659,6 +4088,13 @@ export function readingWidenings(
         base.name,
         `every site the reader “${reader}” reads`,
       ),
+      ...limitWidenings(
+        'readerDefaults',
+        limitsOf(rules.readerDefaults),
+        limitsOf(base.rules.readerDefaults),
+        base.name,
+        `every site the reader “${reader}” reads`,
+      ),
     ];
   }
   if (!isSiteFile(rules)) return [];
@@ -3699,6 +4135,13 @@ export function readingWidenings(
           file.name,
           what,
         ),
+        ...limitWidenings(
+          at,
+          limitsOf(part, defaultsOf(part, files)),
+          limitsOf(like, defaultsOf(like, files)),
+          file.name,
+          what,
+        ),
       );
     }
     if (compared || readByRules(part)) return;
@@ -3718,6 +4161,13 @@ export function readingWidenings(
         `${at}.reading`,
         paceOf(part, files),
         { pauseMs: prior.pauseMs ?? 1000, concurrency: prior.concurrency ?? 1 },
+        base.name,
+        what,
+      ),
+      ...limitWidenings(
+        at,
+        limitsOf(part, defaultsOf(part, files)),
+        limitsOf(base.rules.readerDefaults),
         base.name,
         what,
       ),

@@ -1,5 +1,15 @@
 import {
   ANSWER_ACTIONS,
+  DEFAULT_READING_WAIT_SECONDS,
+  DEFAULT_STOP_AFTER_NO_DATA,
+  DEFAULT_WINDOW_PAUSE_MS,
+  MAX_LINKS_AWAY,
+  MAX_LINKS_PER_PAGE,
+  MAX_MIN_WORDS,
+  MAX_PAGES_PER_SESSION,
+  MAX_PICTURE_CONCURRENCY,
+  MAX_STOP_AFTER_NO_DATA,
+  READING_WAIT_SECONDS,
   KNOWN_LICENCE_NAMES,
   LAYOUT_HIDDEN,
   LAYOUT_LONG_LINES,
@@ -285,6 +295,9 @@ const ALSO_WORDS: Record<string, string> = {
   answers: 'what this app does for other answers, or how often and how long it tries again',
 };
 
+/** The limits of a session (`pages.limits`) the settings show. */
+const LIMIT_KEYS: readonly string[] = ['linksAway', 'pagesPerSession', 'linksPerPage'];
+
 /** The fields the settings show, by the group's kind; anything else is listed as set elsewhere. */
 const SHOWN: Record<FormGroup['kind'], ReadonlySet<string>> = {
   site: new Set(['name', 'notice', 'licence']),
@@ -322,15 +335,36 @@ function alsoOf(kind: FormGroup['kind'], value: Record<string, unknown>): string
     if (said) words.push(said);
     else other = true;
   };
+  // The limits of a session and the fewest words of a page are shown; the rest of their sections is not.
+  const partlyShown: Record<string, readonly string[]> = {
+    pages: ['limits'],
+    article: ['minWords'],
+  };
   for (const key of Object.keys(value)) {
     if (!SHOWN[kind].has(key)) {
+      const section = value[key];
+      const shownKeys = partlyShown[key];
+      if (
+        (kind === 'part' || kind === 'defaults') &&
+        shownKeys &&
+        isObject(section) &&
+        Object.keys(section).every((k) => shownKeys.includes(k))
+      ) {
+        if (key === 'pages' && isObject(section.limits)) {
+          if (Object.keys(section.limits).some((k) => !LIMIT_KEYS.includes(k))) other = true;
+        }
+        continue;
+      }
       if (kind === 'part' && key === 'game') add('game.name');
       else add(key);
     }
   }
   if (kind === 'part' || kind === 'defaults') {
     const pictures = value.pictures;
-    if (isObject(pictures) && Object.keys(pictures).some((key) => key !== 'hosts')) {
+    if (
+      isObject(pictures) &&
+      Object.keys(pictures).some((key) => !['hosts', 'pauseMs', 'concurrency'].includes(key))
+    ) {
       add('pictures.other');
     }
     const layout = value.layout;
@@ -357,6 +391,9 @@ function alsoOf(kind: FormGroup['kind'], value: Record<string, unknown>): string
       'pause',
       'pauseMs',
       'concurrency',
+      'waitSeconds',
+      'stopAfterNoData',
+      'windowPauseMs',
       'keepOff',
       'answers',
       ...(kind === 'part' ? ['permission'] : []),
@@ -458,6 +495,42 @@ function readingSettings(
         max: Number.MAX_SAFE_INTEGER,
         unit: 'pages',
         unset: 'Not set: the reader’s defaults',
+      },
+    },
+    {
+      ...at('reading', 'waitSeconds'),
+      label: 'How long a window waits for a page, in seconds',
+      hint: `How long the app’s window waits for a page to hand over what is read before it says the page did not load: ${READING_WAIT_SECONDS.min} to ${READING_WAIT_SECONDS.max}.`,
+      control: {
+        type: 'number',
+        min: READING_WAIT_SECONDS.min,
+        max: READING_WAIT_SECONDS.max,
+        unit: 'seconds',
+        unset: `Not set: the reader’s own wait, or ${DEFAULT_READING_WAIT_SECONDS} seconds`,
+      },
+    },
+    {
+      ...at('reading', 'stopAfterNoData'),
+      label: 'Pages in a row without data before a session stops',
+      hint: 'So that a site that shows a check on every page is not opened page after page.',
+      control: {
+        type: 'number',
+        min: 1,
+        max: MAX_STOP_AFTER_NO_DATA,
+        unit: 'pages',
+        unset: `Not set: ${DEFAULT_STOP_AFTER_NO_DATA}`,
+      },
+    },
+    {
+      ...at('reading', 'windowPauseMs'),
+      label: 'The kept window’s pause, in milliseconds',
+      hint: 'The pause before the window kept for a session moves to the next page of the site, where no pause between pages is set.',
+      control: {
+        type: 'number',
+        min: 0,
+        max: Number.MAX_SAFE_INTEGER,
+        unit: 'milliseconds',
+        unset: `Not set: ${DEFAULT_WINDOW_PAUSE_MS.toLocaleString('en')} milliseconds`,
       },
     },
     {
@@ -638,12 +711,89 @@ function readingSettings(
       },
     );
   }
-  settings.push({
-    ...at('pictures', 'hosts'),
-    label: 'Picture hosts',
-    hint: 'Other hosts the pictures of the pages come from, such as files.example.org.',
-    control: { type: 'list', add: 'Add a host', placeholder: 'files.example.org' },
-  });
+  if (options_.pages) {
+    settings.push(
+      {
+        ...at('pages', 'limits', 'linksAway'),
+        label: 'Steps of links a session follows',
+        hint: 'From the pages ticked: 0 none, 1 the pages they link to, 2 the pages those link to. The fewer of this and your own choice counts.',
+        control: {
+          type: 'number',
+          min: 0,
+          max: MAX_LINKS_AWAY,
+          unit: 'steps',
+          unset: 'Not set: as far as you choose',
+        },
+      },
+      {
+        ...at('pages', 'limits', 'pagesPerSession'),
+        label: 'Pages one session holds at most',
+        hint: 'With those it found by links. Pages found past them are listed to tick, not read.',
+        control: {
+          type: 'number',
+          min: 1,
+          max: MAX_PAGES_PER_SESSION,
+          unit: 'pages',
+          unset: 'Not set: no limit',
+        },
+      },
+      {
+        ...at('pages', 'limits', 'linksPerPage'),
+        label: 'Links of one page a session takes',
+        control: {
+          type: 'number',
+          min: 1,
+          max: MAX_LINKS_PER_PAGE,
+          unit: 'links',
+          unset: `Not set: ${MAX_LINKS_PER_PAGE.toLocaleString('en')}`,
+        },
+      },
+      {
+        ...at('article', 'minWords'),
+        label: 'Fewest words a page has',
+        hint: 'A page with fewer words is left out as too short, and the session says so in the activity log.',
+        control: {
+          type: 'number',
+          min: 1,
+          max: MAX_MIN_WORDS,
+          unit: 'words',
+          unset: 'Not set: every page is kept',
+        },
+      },
+    );
+  }
+  settings.push(
+    {
+      ...at('pictures', 'hosts'),
+      label: 'Picture hosts',
+      hint: 'Other hosts the pictures of the pages come from, such as files.example.org.',
+      control: { type: 'list', add: 'Add a host', placeholder: 'files.example.org' },
+    },
+    {
+      ...at('pictures', 'pauseMs'),
+      label: 'The pause after each picture, in milliseconds',
+      hint: 'As the site’s pictures download after its pages.',
+      control: {
+        type: 'number',
+        min: 0,
+        max: Number.MAX_SAFE_INTEGER,
+        unit: 'milliseconds',
+        unset: 'Not set: the pause of your download settings',
+      },
+    },
+    {
+      ...at('pictures', 'concurrency'),
+      label: 'Pictures downloaded at once',
+      hint: 'Pictures of different sites download side by side, each at its own file’s pace.',
+      control: {
+        type: 'number',
+        min: 1,
+        max: MAX_PICTURE_CONCURRENCY,
+        unit: 'pictures',
+        unset: 'Not set: one at a time',
+      },
+    },
+  );
   return settings;
 }
 

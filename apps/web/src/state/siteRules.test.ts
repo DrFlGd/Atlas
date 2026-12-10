@@ -20,6 +20,7 @@ import {
   trierFor,
   tryRulesOn,
   consoleLineOf,
+  picturePacesOf,
 } from './siteRules';
 
 const trial = (fields: Partial<SiteTrial>): SiteTrial => ({
@@ -566,5 +567,47 @@ describe('a saved search or list page tried with the file’s find section', () 
       'Way 1 of the file’s find section read it, as a page of the site’s search.',
       'It found nothing to add on this page.',
     ]);
+  });
+});
+
+describe('the pace of each site’s pictures the files in force set', () => {
+  const file = (hosts: string[], pictures: Record<string, unknown> | undefined): SiteRules =>
+    ({
+      format: 'atlas-site-rules',
+      version: 1,
+      site: { id: 'isle', name: 'Isle', hosts },
+      parts: [
+        {
+          type: 'wiki',
+          reader: 'example-engine',
+          ...(pictures ? { pictures } : {}),
+        },
+      ],
+    }) as unknown as SiteRules;
+
+  it('names every host of a file that sets a pace, a file of the person’s first', () => {
+    const paces = picturePacesOf([
+      {
+        name: 'shipped.atlas-site.json',
+        own: false,
+        rules: file(['wiki.example.org'], { hosts: ['img.example.org'], pauseMs: 2000 }),
+      },
+      {
+        name: 'mine.atlas-site.json',
+        own: true,
+        rules: file(['www.Wiki.example.org'], { pauseMs: 500, concurrency: 3 }),
+      },
+      {
+        name: 'games.atlas-site.json',
+        own: false,
+        rules: file(['{game}.wiki.example.net'], { concurrency: 2 }),
+      },
+      { name: 'plain.atlas-site.json', own: false, rules: file(['plain.example.com'], undefined) },
+    ]);
+    expect(paces).toEqual({
+      'wiki.example.org': { pauseMs: 500, concurrency: 3 },
+      'img.example.org': { pauseMs: 2000 },
+      'wiki.example.net': { concurrency: 2 },
+    });
   });
 });

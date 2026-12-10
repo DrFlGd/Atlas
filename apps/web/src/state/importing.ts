@@ -14,6 +14,7 @@ import {
   checkOutcome,
   checkPictureTiles,
   fetchAddresses,
+  moreFetchAddresses,
   fetchVerdict,
   findImporter,
   findReader,
@@ -208,7 +209,7 @@ import {
   type SiteReading,
 } from './readingWays';
 import { SETTINGS, progressStore } from './services';
-import { applySitesTo, rulesPaceFor, videoSiteOf, videoSitesOn } from './siteRules';
+import { applySitesTo, rulesPaceFor, rulesWaitsFor, videoSiteOf, videoSitesOn } from './siteRules';
 import { closeVideos, limitsFor, loadVideoTools, startVideos } from './videoImport';
 import {
   loadPageVideoJobs,
@@ -730,7 +731,12 @@ function readerFor(importer: AtlasImporter, reading: Reading, url: string) {
         : null;
   return {
     pageReader: own ?? part?.pageReader ?? importer.pageReader ?? '() => null',
-    waitSeconds: part?.waitSeconds ?? importer.waitSeconds ?? DEFAULT_WAIT_SECONDS,
+    // The site's rules file's wait (`reading.waitSeconds`) first.
+    waitSeconds:
+      siteWaitsOf(importer, url).waitSeconds ??
+      part?.waitSeconds ??
+      importer.waitSeconds ??
+      DEFAULT_WAIT_SECONDS,
   };
 }
 
@@ -1572,7 +1578,16 @@ async function fetchPage(
     return { state: 'refused', message };
   };
   try {
-    for (const [index, address] of named.addresses.entries()) {
+    // The addresses named first, then once those more the importer names from what they gave.
+    const addresses = [...named.addresses];
+    let askedMore = false;
+    for (let at = 0; at < addresses.length || !askedMore; at++) {
+      if (at === addresses.length) {
+        askedMore = true;
+        addresses.push(...moreFetchAddresses(fetcher, url, fetched));
+        if (at === addresses.length) break;
+      }
+      const address = addresses[at]!;
       // The page of another anchor read before in this go or session: not asked for again.
       const before = anchoredPages.get(id, url, address) ?? sharedAnswers.get(id, address);
       if (before) {
@@ -1598,8 +1613,9 @@ async function fetchPage(
       const { retryAfter: _, ...page } = answer;
       fetched.push(page);
       if (live(id)) anchoredPages.keep(id, url, address, page);
-      // An address besides the page's own (a wiki's site information) is the same for its other pages.
-      if (index > 0) sharedAnswers.keep(id, address, page);
+      // An address besides the page's own (a wiki's site information) is the same for its other
+      // pages; the more addresses named from what a page gave are its own.
+      if (at > 0 && at < named.addresses.length) sharedAnswers.keep(id, address, page);
     }
   } catch (error) {
     if (!live(id)) return { state: 'cancelled' };
@@ -2764,6 +2780,13 @@ async function runPages(
         await closeWorkerWindows();
         workerPaces.clear();
       },
+      // The site's rules file's stop (`reading.stopAfterNoData`).
+      stopAfterNoData: (index) => {
+        const page = pages[index];
+        return page
+          ? siteWaitsOf(page.importer, page.url, sites[index]?.info).stopAfterNoData
+          : null;
+      },
       async importPage(index, url, update, worker) {
         const { importer, listed } = pages[index]!;
         const site = sites[index];
@@ -2956,7 +2979,8 @@ async function runPages(
       return next &&
         keptInWindow(next.importer, next.url, sites[index + 1]?.way) &&
         (windows ?? pageWindows).continues(id, next.importer.id, next.url)
-        ? WINDOW_PAGE_PAUSE_MS
+        ? (siteWaitsOf(page.importer, page.url, sites[index]?.info).windowPauseMs ??
+            WINDOW_PAGE_PAUSE_MS)
         : RUN_PAUSE_MS;
     },
     Math.max(firstPauseMs, pages[0] ? pauseLeft(sitePauseMs(pages[0].importer, pages[0].url)) : 0),
@@ -2988,6 +3012,13 @@ async function runPages(
     }
     return keys;
   };
+  /** The limits of the site's rules file this session reached, each logged once. */
+  const limitsNoted = new Set<string>();
+  const noteLimit = (importerId: string, message: string, once: string = message) => {
+    if (limitsNoted.has(once)) return;
+    limitsNoted.add(once);
+    report({ importerId, outcome: 'limit', message });
+  };
   /** Adds the pages a page read links to, as `follow` says, within the go's limit. */
   async function followFrom(
     index: number,
@@ -3000,7 +3031,26 @@ async function runPages(
     const depth = depths[index] ?? 0;
     const inGame = await keysReadInGame(packId, importer.id);
     for (const key of keysOf(url)) inGame.add(key);
-    const { add } = pagesToFollow({
+    // The limits of the site's rules file: how far links are followed, how many pages a session
+    // holds, and how many links of one page the importer hands over (each logged when reached).
+    const limits = sessionLimitsOf(importer, url);
+    if (limits.linksPerPage !== undefined && links.length >= limits.linksPerPage) {
+      noteLimit(
+        importer.id,
+        `the page ${url} has ${limits.linksPerPage} links or more; the site’s rules file lets a session take ${limits.linksPerPage} of one page (pages.limits.linksPerPage)`,
+      );
+    }
+    if (limits.linksAway !== undefined && depth >= limits.linksAway) {
+      if (links.length > 0) {
+        noteLimit(
+          importer.id,
+          `the links of ${url} are not followed: the site’s rules file follows links ${limits.linksAway === 1 ? '1 step' : `${limits.linksAway} steps`} away from the pages ticked at most (contents.follow, pages.limits.linksAway)`,
+          `away:${importer.id}`,
+        );
+      }
+      return;
+    }
+    const found = pagesToFollow({
       follow: follow?.get(importer.id) ?? 'ticked',
       depth,
       links,
@@ -3010,6 +3060,18 @@ async function runPages(
       leftOut: new Set(notes?.leftOut ?? []),
       ...(notes ? { otherNames: notes.otherNames } : {}),
     });
+    let add = found.add;
+    if (limits.pagesPerSession !== undefined) {
+      const room = Math.max(0, limits.pagesPerSession - pages.length);
+      if (add.length > room) {
+        noteLimit(
+          importer.id,
+          `the session holds ${limits.pagesPerSession} pages, the most the site’s rules file allows (pages.limits.pagesPerSession): the pages found past them are listed to tick, not read`,
+          `pages:${importer.id}`,
+        );
+        add = add.slice(0, room);
+      }
+    }
     if (add.length === 0 || !live(id) || run.state.stopRequested) return;
     // A page the wiki's contents list is filed under its heading there.
     const listedPages = new Map(
@@ -5138,6 +5200,71 @@ export function sitePaceOf(importer: AtlasImporter, url: string, info?: SiteInfo
     pauseMs: file?.pauseMs ?? null,
     concurrency: file?.concurrency ?? null,
     fromRulesFile: file?.file ?? null,
+  };
+}
+
+/**
+ * The limits of a session the rules file of the site of `url` sets, as
+ * its importer says them (`SiteInfo`): how many steps of links are
+ * followed from the pages ticked, how many pages one session holds, and
+ * how many links of one page the importer hands over. Each left out where
+ * no file sets it.
+ */
+export function sessionLimitsOf(
+  importer: AtlasImporter,
+  url: string,
+): { linksAway?: number; pagesPerSession?: number; linksPerPage?: number } {
+  let info: SiteInfo | null;
+  try {
+    info = siteInfoOf(importer, url);
+  } catch {
+    info = null;
+  }
+  return {
+    ...(info?.linksAway !== undefined ? { linksAway: info.linksAway } : {}),
+    ...(info?.pagesPerSession !== undefined ? { pagesPerSession: info.pagesPerSession } : {}),
+    ...(info?.linksPerPage !== undefined ? { linksPerPage: info.linksPerPage } : {}),
+  };
+}
+
+/** The waits and the stop of a site as its rules file sets them (see {@link siteWaitsOf}). */
+export interface SiteWaits {
+  /** How long a window waits for a page's data, in seconds; null when no rules file sets it. */
+  waitSeconds: number | null;
+  /** Pages in a row without data before a session stops; null when no rules file sets it. */
+  stopAfterNoData: number | null;
+  /** The pause before the kept window moves to the next page, in milliseconds; null when no file sets it. */
+  windowPauseMs: number | null;
+}
+
+/**
+ * The waits and the stop that the rules file of the site of `url` sets
+ * (`reading.waitSeconds`, `stopAfterNoData`, `windowPauseMs`), found as
+ * {@link sitePaceOf} finds its pace: what the importer says of the site
+ * (`SiteInfo`), else, for an importer without rules files of its own, a
+ * rules file in force that names the site's host. Null for what neither
+ * sets: the app's own values then.
+ */
+export function siteWaitsOf(importer: AtlasImporter, url: string, info?: SiteInfo): SiteWaits {
+  let given: SiteInfo | null = info ?? null;
+  if (!given) {
+    try {
+      given = siteInfoOf(importer, url);
+    } catch {
+      given = null;
+    }
+  }
+  const waits: SiteWaits = {
+    waitSeconds: given?.waitSeconds ?? null,
+    stopAfterNoData: given?.stopAfterNoData ?? null,
+    windowPauseMs: given?.windowPauseMs ?? null,
+  };
+  if (importer.sites) return waits;
+  const file = rulesWaitsFor(url);
+  return {
+    waitSeconds: waits.waitSeconds ?? file?.waitSeconds ?? null,
+    stopAfterNoData: waits.stopAfterNoData ?? file?.stopAfterNoData ?? null,
+    windowPauseMs: waits.windowPauseMs ?? file?.windowPauseMs ?? null,
   };
 }
 
