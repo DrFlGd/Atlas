@@ -1460,6 +1460,9 @@ function installFakeShell({
         // Tauri rejects with the command's error value, a string.
         // eslint-disable-next-line @typescript-eslint/only-throw-error
         throw `Unknown command ${command}`;
+      case 'photos_set_paces':
+        // The pace of each site's pictures, from the rules files in force: no download here.
+        return null;
       case 'tiles_start':
         if (shell.tiles.on) {
           shell.tiles.started.push({
