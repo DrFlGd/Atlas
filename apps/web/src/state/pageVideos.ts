@@ -100,8 +100,10 @@ export interface PageVideoItem {
   title?: string;
   /** Its size, once kept. */
   bytes?: number;
-  /** Why it was not kept, in plain words, with what the site said. */
+  /** Why it was not kept, in plain words. */
   reason?: string;
+  /** yt-dlp's own words (its error lines), for a video it could not read. */
+  said?: string;
 }
 
 export type PageVideoJobState = 'queued' | 'running' | 'paused' | 'stopped' | 'done';
@@ -119,7 +121,7 @@ export interface PageVideoJob {
   state: PageVideoJobState;
   /** Why it stopped: a site's refusal, the video tools not here. */
   reason?: string;
-  /** What the site said, for a job a site stopped. */
+  /** yt-dlp's own words, for a job a site stopped. */
   said?: string;
   /** The job stopped because the video tools are not on this computer. */
   needsTools?: boolean;
@@ -130,6 +132,8 @@ export interface PageVideoJob {
 /** The most jobs kept, and videos in one job. */
 export const MAX_PAGE_VIDEO_JOBS = 100;
 export const MAX_JOB_VIDEOS = 2000;
+/** The most of yt-dlp's own words a video or a job keeps. */
+const MAX_SAID = 600;
 /** The pause between two videos when a site's file gives none, in seconds. */
 const DEFAULT_PAUSE = 5;
 
@@ -797,8 +801,14 @@ async function downloadOne(
       updateItem(id, item.url, { state: 'waiting' });
       return;
     }
-    const said = got.problem.said ? ` The site said: “${got.problem.said.slice(0, 300)}”` : '';
-    updateItem(id, item.url, { state: 'notKept', title: info.title, reason: got.problem.reason });
+    const words = got.problem.said.trim().slice(0, MAX_SAID);
+    const said = words ? ` yt-dlp said: “${words}”` : '';
+    updateItem(id, item.url, {
+      state: 'notKept',
+      title: info.title,
+      reason: got.problem.reason,
+      ...(words ? { said: words } : {}),
+    });
     log(
       packId,
       `Not kept “${info.title}” (${hostOf(item.url)}): ${got.problem.reason}${said} It stays a link.`,
@@ -809,7 +819,7 @@ async function downloadOne(
       updateJob(id, {
         state: 'stopped',
         reason: `${site.site} stopped this download: ${got.problem.reason} The videos left wait for Try again.`,
-        ...(got.problem.said ? { said: got.problem.said.slice(0, 500) } : {}),
+        ...(words ? { said: words } : {}),
       });
       log(packId, `Stopped by ${site.site}: ${got.problem.reason}${said}`, true);
     }

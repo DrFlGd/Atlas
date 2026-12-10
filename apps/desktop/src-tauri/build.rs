@@ -84,6 +84,9 @@ const COMMANDS: &[&str] = &[
     "own_notes_read",
     "own_notes_write",
     "own_notes_delete",
+    "own_routes_read",
+    "own_routes_write",
+    "own_routes_delete",
     "list_file_save",
     "list_file_open",
     "guide_links_read",
@@ -209,6 +212,7 @@ const DOWNLOAD_COMMANDS: &[&str] = &[
     "video_progress",
     "video_stop",
     "video_discard",
+    "video_keep",
 ];
 
 /// Where tauri-build writes a permission file per command.

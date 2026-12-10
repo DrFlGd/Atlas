@@ -420,6 +420,8 @@ test.describe('the Importer', () => {
     await expect(done).toContainText('Glade guide');
     await expect(done).toContainText('1 of 2 videos kept, 1 not kept');
     await expect(done).toContainText('Its maker took this video down.');
+    // yt-dlp's own words stay with the video not kept, so the reason can be checked.
+    await expect(done).toContainText('yt-dlp said: “Clips: this video is not available any more.”');
     await shot(page, '3-downloads-done');
 
     const shell = await mock(page);
@@ -438,7 +440,7 @@ test.describe('the Importer', () => {
       'page-videos: Queued 2 videos the pages show, 720p, captions: the maker’s own (en)',
       'page-videos: Kept “Crossing the Thornwood” from clips.example.org, 21 MB',
       expect.stringMatching(
-        /^page-video-not-kept: Not kept “.+” \(clips\.example\.org\): Its maker took this video down\. The site said: “Clips: this video is not available any more\.” It stays a link\.$/u,
+        /^page-video-not-kept: Not kept “.+” \(clips\.example\.org\): Its maker took this video down\. yt-dlp said: “Clips: this video is not available any more\.” It stays a link\.$/u,
       ),
       'page-videos: Done: 1 of 2 videos kept, 1 not kept',
     ]);

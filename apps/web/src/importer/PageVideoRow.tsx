@@ -183,7 +183,7 @@ export function PageVideoRow({ job, order }: { job: PageVideoJob; order: number 
       </p>
       {job.said ? (
         <p className="muted small" data-testid="page-videos-said">
-          The site said: “{job.said}”
+          yt-dlp said: “{job.said}”
         </p>
       ) : null}
       {notKept.length > 0 ? (
@@ -198,6 +198,12 @@ export function PageVideoRow({ job, order }: { job: PageVideoJob; order: number 
               <li key={item.url} data-testid="page-video-not-kept">
                 <strong>{item.title ?? item.words}</strong>{' '}
                 <span className="muted">({hostOf(item.url)})</span>: {item.reason ?? 'Not kept.'}
+                {item.said ? (
+                  <span className="muted" data-testid="page-video-said">
+                    {' '}
+                    yt-dlp said: “{item.said}”
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -224,7 +230,12 @@ export function PageVideoDone({ job }: { job: PageVideoJob }) {
           <span className="downloads-done-line muted">
             Not kept, still links:{' '}
             {notKept
-              .map((item) => `${item.title ?? item.words} (${item.reason ?? 'not kept'})`)
+              .map(
+                (item) =>
+                  `${item.title ?? item.words} (${item.reason ?? 'not kept'}${
+                    item.said ? ` yt-dlp said: “${item.said}”` : ''
+                  })`,
+              )
               .join('; ')}
           </span>
         ) : null}

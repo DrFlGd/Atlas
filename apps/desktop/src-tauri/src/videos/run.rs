@@ -117,9 +117,13 @@ pub struct Explained {
     pub trouble: Trouble,
     /// One plain sentence.
     pub reason: String,
-    /// yt-dlp's own words (its first error line), at most 300 characters.
+    /// yt-dlp's own words: its error lines (the first three, joined by
+    /// " / "), at most [`MAX_SAID`] characters.
     pub said: String,
 }
+
+/// The most of yt-dlp's own words an [`Explained`] keeps.
+pub const MAX_SAID: usize = 500;
 
 /// What yt-dlp's error lines mean, in a plain sentence.
 pub fn explain(stderr: &str) -> Explained {
@@ -127,11 +131,16 @@ pub fn explain(stderr: &str) -> Explained {
         .lines()
         .filter(|line| line.starts_with("ERROR:"))
         .collect();
-    let first = errors
-        .first()
+    let words: Vec<&str> = errors
+        .iter()
         .map(|line| line.trim_start_matches("ERROR:").trim())
-        .unwrap_or("");
-    let said: String = crate::activity::clean(first).chars().take(300).collect();
+        .filter(|line| !line.is_empty())
+        .take(3)
+        .collect();
+    let said: String = crate::activity::clean(&words.join(" / "))
+        .chars()
+        .take(MAX_SAID)
+        .collect();
     let text = errors.join("\n").to_lowercase();
     let (trouble, reason) = if text.contains("not a bot")
         || text.contains("confirm you are not a robot")
@@ -660,6 +669,18 @@ mod tests {
             (Trouble::Failed, "Something odd")
         );
         assert_eq!(explain("").reason, "yt-dlp stopped without saying why.");
+        // Every error line is kept (the first three), not only the first: the line that says why
+        // may come after another.
+        let two = explain(
+            "ERROR: [site] abc: Unable to extract player\nWARNING: y\nERROR: [site] abc: Requested format is not available\nERROR: c\nERROR: d",
+        );
+        assert_eq!(two.trouble, Trouble::NotPlayable);
+        assert_eq!(
+            two.said,
+            "[site] abc: Unable to extract player / [site] abc: Requested format is not available / c"
+        );
+        let long = explain(&format!("ERROR: {}", "a".repeat(2000)));
+        assert_eq!(long.said.chars().count(), MAX_SAID);
     }
 
     #[test]

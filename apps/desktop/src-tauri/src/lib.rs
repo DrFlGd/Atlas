@@ -24,6 +24,8 @@ pub mod activity;
 // others and its place, starting with the system, and the start options of
 // another program (the app without downloads).
 pub mod background;
+#[cfg(test)]
+mod command_lists;
 mod commands;
 mod downloads;
 pub mod gamefiles;
