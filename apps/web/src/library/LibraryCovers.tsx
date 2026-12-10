@@ -91,7 +91,10 @@ export function CarryOn() {
     const ids = new Set(wanted.split('\n'));
     void loadSourceFacts(catalog.filter((entry) => ids.has(entry.id)));
   }, [wanted, catalog]);
-  /** The source a place is of, as its title's sources are named; null for a game under no title. */
+  /**
+   * The source a place is of, as its title's sources are named; null for a game under no
+   * title. Said only where it names a site: the game's own title is on the card already.
+   */
   const sourceOf = (game: RecentGame): SourceLabel | null => {
     const group = groupOf(groups, game.id);
     const place = latestPlace(game);
@@ -133,7 +136,9 @@ export function CarryOn() {
                   <span className="carry-on-place">
                     {PLACE_WORD[place.kind]}: {place.name}
                     {found}
-                    {source ? <span data-testid="carry-on-source"> · {source.name}</span> : null}
+                    {source?.named ? (
+                      <span data-testid="carry-on-source"> · {source.name}</span>
+                    ) : null}
                   </span>
                 </span>
                 <span className="carry-on-go">

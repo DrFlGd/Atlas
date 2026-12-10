@@ -295,9 +295,14 @@ function Home({ game }: { game: LoadedGame }) {
                   data-testid="game-home-read"
                   data-source={toRead.id}
                   title={
-                    toRead.lastRead
-                      ? `Opens at the page you last read: ${toRead.lastRead.title}`
-                      : undefined
+                    [
+                      toRead.host ? `${toRead.name} · ${toRead.host}` : null,
+                      toRead.lastRead
+                        ? `Opens at the page you last read: ${toRead.lastRead.title}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join('. ') || undefined
                   }
                   onClick={() => {
                     readSource(toRead.id, toRead.lastRead?.id);

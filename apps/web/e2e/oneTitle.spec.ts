@@ -265,7 +265,9 @@ test.describe('in Games', () => {
     const title = page.getByTestId('title-row');
     await expect(title).toHaveCount(1);
     await expect(title.locator('.touch-row-title')).toHaveText('The Sundered Isle');
-    await expect(title.getByTestId('title-sources')).toHaveText(
+    await expect(title.getByTestId('title-sources')).toHaveText('2 map sources');
+    await expect(title.getByTestId('title-sources')).toHaveAttribute(
+      'title',
       'Sources: First map site, Second map site',
     );
     await expect(title.getByTestId('title-shown')).toHaveText('Shown: First map site');
@@ -275,9 +277,7 @@ test.describe('in Games', () => {
     await stored(page, { 'The Sundered Isle': ['demo', 'isles-two'] });
     await reloadShown(page);
     await page.getByTestId('section-games').click();
-    await expect(title.getByTestId('title-sources')).toHaveText(
-      'Sources: First map site, Second map site',
-    );
+    await expect(title.getByTestId('title-sources')).toHaveText('2 map sources');
     await title.getByTestId('title-sources-toggle').click();
     await expect(title.getByTestId('title-source')).toHaveCount(2);
     await shot(page, '2-title-row-in-games');
@@ -288,7 +288,7 @@ test.describe('in Games', () => {
     await expect(chip.getByTestId('map-chip-source')).toHaveText('First map site ·');
     await chip.click();
     const menu = page.getByTestId('maps-menu');
-    await expect(menu.locator('.touch-sheet-title')).toHaveText('Maps of The Sundered Isle');
+    await expect(menu.locator('.touch-sheet-title')).toHaveText('Maps for The Sundered Isle');
     await expect(menu.getByTestId('maps-menu-source')).toHaveText([
       'First map site · shown',
       'Second map site',
@@ -359,7 +359,9 @@ test.describe('in Games', () => {
     await title.getByTestId('title-add').click();
     await title.getByTestId('title-choice').filter({ hasText: 'Atlas Demo World!' }).click();
     await title.getByTestId('title-save').click();
-    await expect(title.getByTestId('title-sources')).toHaveText(
+    await expect(title.getByTestId('title-sources')).toHaveText('2 map sources, 1 wiki or guide');
+    await expect(title.getByTestId('title-sources')).toHaveAttribute(
+      'title',
       'Sources: Atlas demo world, Isle Wiki, Second map site',
     );
     await stored(page, { 'Atlas demo world': ['demo', 'isle-wiki', 'isles-two'] });
@@ -368,9 +370,12 @@ test.describe('in Games', () => {
     await page.getByTestId('section-guides').click();
     const sections = page.locator('.guides-side .guides-tree-section');
     await expect(sections).toHaveText([/Basics/, /The isle/, /Gear/]);
-    expect(await guideSources(page)).toEqual(['demo', 'isle-wiki']);
-    await expect(page.getByTestId('guides-from-game')).toHaveText(/Isle Wiki/);
-    await expect(page.getByTestId('guides-from-title')).toHaveText('With this title');
+    // Every source of the title that has pages is listed, in the title's order.
+    expect(await guideSources(page)).toEqual(['demo', 'isle-wiki', 'isles-two']);
+    await expect(page.getByTestId('guides-from-game')).toHaveText([
+      /^Isle Wiki\s*With this title$/,
+      /^Second map site\s*With this title$/,
+    ]);
     await shot(page, '4-guides-wiki-of-the-title');
 
     // The other source has them too: worked out when shown, never written.
@@ -389,19 +394,35 @@ test.describe('in Games', () => {
       /The isle/,
       /Gear/,
     ]);
-    expect(await guideSources(page)).toEqual(['isles-two', 'isle-wiki']);
+    // The same list, in the same order, whichever source of the title is shown.
+    expect(await guideSources(page)).toEqual(['demo', 'isle-wiki', 'isles-two']);
     expect(await storedSetting(page, 'guideLinks:isles-two')).toBeUndefined();
 
-    // The wiki itself: the maps of its title, a tap away.
+    // Reading the wiki from the title's sources keeps the map source shown: the game does
+    // not become the wiki, so the map, the lists and "Add to build" stay.
     await page.getByTestId('section-games').click();
     await title.getByTestId('title-sources-toggle').click();
-    await title
-      .locator('[data-testid="title-source"][data-pack="isle-wiki"]')
-      .getByTestId('title-source-open')
-      .click();
+    const wikiRow = title.locator('[data-testid="title-source"][data-pack="isle-wiki"]');
+    await expect(wikiRow.getByTestId('title-source-type')).toHaveText('Wiki');
+    await expect(wikiRow.getByTestId('title-source-open')).toHaveText('Read');
+    await wikiRow.getByTestId('title-source-open').click();
+    await expect(page.getByTestId('section-guides')).toHaveAttribute('aria-current', /page|true/);
+    await expect(page.getByTestId('guides-source-chip')).toHaveAttribute(
+      'data-source',
+      'isle-wiki',
+    );
+    await expect(page.getByTestId('title-maps')).toHaveCount(0);
+    await page.getByTestId('section-map').click();
+    await expect(page.getByTestId('map-chip')).toContainText('Second map site');
+    await expect(page.getByTestId('marker-count')).toHaveText('5,000');
+
+    // The wiki on its own, to edit its pages, is one row of the list: the maps of its title
+    // are then a press away.
     await page.getByTestId('section-guides').click();
+    await page.getByTestId('guides-source-chip').click();
+    await page.getByTestId('guides-sources-menu').getByTestId('guides-source-alone').click();
     const maps = page.getByTestId('title-maps');
-    await expect(maps).toContainText('Maps of Atlas demo world');
+    await expect(maps).toContainText('Maps for Atlas demo world');
     await maps.getByTestId('title-maps-show').first().click();
     await expect(page.getByTestId('marker-count')).toHaveText('5,000');
 
@@ -412,7 +433,9 @@ test.describe('in Games', () => {
       .locator('[data-testid="title-source"][data-pack="isle-wiki"]')
       .getByTestId('title-source-out')
       .click();
-    await expect(title.getByTestId('title-sources')).toHaveText(
+    await expect(title.getByTestId('title-sources')).toHaveText('2 map sources');
+    await expect(title.getByTestId('title-sources')).toHaveAttribute(
+      'title',
       'Sources: Atlas demo world, Second map site',
     );
     await expect(gameRow(page, 'isle-wiki')).toHaveCount(1);
@@ -481,9 +504,7 @@ test.describe('in Games', () => {
     await showWithAnother(page, 'Atlas Demo World!');
     await page.getByTestId('title-save').click();
     const title = page.getByTestId('title-row');
-    await expect(title.getByTestId('title-sources')).toHaveText(
-      'Sources: First map site, Second map site',
-    );
+    await expect(title.getByTestId('title-sources')).toHaveText('2 map sources');
     await title.getByTestId('title-sources-toggle').click();
     await expect(title.getByTestId('title-panel')).toBeVisible();
     // Nothing wider than the screen.
@@ -521,7 +542,9 @@ test.describe('in the Library', () => {
     const row = library.getByTestId('library-title');
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('Atlas demo world');
-    await expect(row.getByTestId('title-sources')).toHaveText(
+    await expect(row.getByTestId('title-sources')).toHaveText('2 map sources');
+    await expect(row.getByTestId('title-sources')).toHaveAttribute(
+      'title',
       'Sources: First map site, Second map site',
     );
     await expect(library.getByTestId('library-game')).toHaveCount(0);
@@ -566,25 +589,30 @@ test.describe('in the Library', () => {
     }
     await stored(page, { Fenmoor: ['fen-wiki', 'fen-map', 'fen-pages', 'fen-old'] });
 
-    // One importer's sources by their sites; the one left without a site
-    // keeps the plain name, and a name no other has stays as it is.
+    // The title's row says what it holds; the names of its sources, on one line, on hover:
+    // one importer's sources by their sites, the one left without a site by the plain name.
     const library = page.getByTestId('library');
-    await expect(library.getByTestId('library-title').getByTestId('title-sources')).toHaveText(
+    const line = library.getByTestId('library-title').getByTestId('title-sources');
+    await expect(line).toHaveText('4 map sources');
+    await expect(line).toHaveAttribute(
+      'title',
       `Sources: Example Wiki (wiki.fenmoor.example), Demo map site, Example Wiki (${LONG_HOST}), Example Wiki`,
     );
+    // In the card each source is on two lines: its name with its type, then the host of its
+    // site, which tells sources of one name apart. The game's own title is not said again.
     await expect(card.getByTestId('title-source').locator('.title-source-name')).toHaveText([
-      'Example Wiki (wiki.fenmoor.example)',
-      'Demo map site',
-      `Example Wiki (${LONG_HOST})`,
-      'Example Wiki',
+      'Example WikiMap',
+      'Demo map siteMap',
+      'Example WikiMap',
+      'Example WikiMap',
     ]);
-    // Under each name, the game's title and its site.
+    await expect(card.getByTestId('title-source-type')).toHaveText(['Map', 'Map', 'Map', 'Map']);
     await expect(card.getByTestId('title-source-detail')).toHaveText([
-      'Fenmoor · wiki.fenmoor.example · shown',
-      'Fenmoor · maps.fenmoor.example',
-      `Fenmoor · ${LONG_HOST}`,
-      'Fenmoor',
+      'wiki.fenmoor.example · shown',
+      'maps.fenmoor.example',
+      LONG_HOST,
     ]);
+    await expect(card.getByTestId('title-panel')).not.toContainText('Fenmoor ·');
     await expect(card).toContainText('This is the source Example Wiki (wiki.fenmoor.example).');
     // Buttons are named as the rows read.
     await expect(

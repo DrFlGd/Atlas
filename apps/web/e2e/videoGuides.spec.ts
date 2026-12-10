@@ -395,7 +395,7 @@ async function withTheVideoGuide(page: Page, playable = false): Promise<void> {
   await page.getByTestId('section-guides').click();
   await page.getByTestId('add-guides-from').click();
   const choice = page.getByTestId('guides-from-choice').filter({ hasText: 'Thornwood on foot' });
-  await expect(choice.getByTestId('guide-type-video')).toHaveText('A video guide');
+  await expect(choice.getByTestId('guide-type-video')).toHaveText('Video guide');
   await choice.click();
   await expect(page.getByTestId('guides-from-game')).toHaveText(/Thornwood on foot/);
 }
@@ -435,7 +435,7 @@ test.describe('a video guide read with a map', () => {
     await chooseSource(page, PACK);
     await expect(
       page.getByTestId('guides-source-chip').getByTestId('guides-source-type'),
-    ).toHaveText('Guide');
+    ).toHaveText('Video guide');
     // Its videos read in order: the first is next.
     await expect(page.getByTestId('guides-next')).toContainText('Crossing the Thornwood');
     await page.getByTestId('guides-next').click();

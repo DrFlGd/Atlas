@@ -282,6 +282,21 @@ describe('a list of games with titles', () => {
     ]);
   });
 
+  it('tells sources of one name and host apart by their own titles, else by number', () => {
+    const labels = sourceLabels([
+      { gameId: 'a', title: 'Crossing the marsh', siteName: 'Clips', site: 'clips.example' },
+      { gameId: 'b', title: 'The sunken villages', siteName: 'Clips', site: 'clips.example' },
+      { gameId: 'c', title: 'Fenmoor', siteName: 'Example Wiki', site: 'wiki.fenmoor.example' },
+      { gameId: 'd', title: 'Fenmoor', siteName: 'Example Wiki', site: 'wiki.fenmoor.example' },
+    ]);
+    expect([...labels.values()].map((label) => label.name)).toEqual([
+      'Clips · Crossing the marsh',
+      'Clips · The sunken villages',
+      'Example Wiki 1',
+      'Example Wiki 2',
+    ]);
+  });
+
   it('says what a title holds', () => {
     expect(titleHolds(2, 3)).toBe('2 map sources, 3 wikis and guides');
     expect(titleHolds(1, 1)).toBe('1 map source, 1 wiki or guide');

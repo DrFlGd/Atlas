@@ -193,6 +193,16 @@ function sourcesFor(game: LoadedGame): Sources {
       menu: otherTop.length > 0,
     });
   }
+  // Under a title, the sources are listed in the title's own order, so the list is the same
+  // whichever source of the title is shown. Sources read with the game from elsewhere follow.
+  const members = titleOf(gameId)?.members.map((member) => member.gameId) ?? [];
+  if (members.length > 0) {
+    const at = (source: { gameId: string }) => {
+      const index = members.indexOf(source.gameId);
+      return index < 0 ? members.length : index;
+    };
+    list.sort((a, b) => at(a) - at(b));
+  }
   const labels = sourceLabels(list.map((source) => namingFacts(source.gameId, source.pack)));
   for (const source of list) source.label = labels.get(source.gameId)!;
   return keep(guides, list as GuideSource[]);
@@ -210,7 +220,10 @@ function keep(guides: GameGuides, list: GuideSource[]): Sources {
   return sources;
 }
 
-/** The sources of pages a game's Guides shows, the game's own first; none without pages. */
+/**
+ * The sources of pages a game's Guides shows: the game's own first, or, for a game under a
+ * title, in the title's order (the same whichever of its sources is shown); none without pages.
+ */
 export function guideSourcesOf(game: LoadedGame): readonly GuideSource[] {
   return sourcesFor(game).list;
 }

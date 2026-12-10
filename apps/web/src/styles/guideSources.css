@@ -297,7 +297,7 @@
   font-weight: 700;
 }
 
-.guides-results-source:first-of-type {
+.guides-results-group:first-of-type > .guides-results-source {
   margin-top: 8px;
 }
 

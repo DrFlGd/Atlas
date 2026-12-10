@@ -328,12 +328,15 @@ function Frame({
   const at = useGuideSwitcher((s) => s.at);
   const root = useRef<HTMLElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
-  // The row shown has the focus, so the arrow keys and Enter choose from there.
+  // The row shown has the focus, so the arrow keys and Enter choose from there: once the list
+  // is in its place, as nothing hidden takes the focus.
+  const placed = !wide || !at || place !== null;
   useEffect(() => {
+    if (!placed) return;
     const rows = root.current?.querySelectorAll<HTMLElement>('[data-source-row]');
     const first = [...(rows ?? [])].find((row) => row.getAttribute('aria-current')) ?? rows?.[0];
     (first ?? root.current)?.focus({ preventScroll: false });
-  }, []);
+  }, [placed]);
   // A wide window: under the control pressed, or over it where there is no room below; put
   // again as its rows are read and it grows.
   useLayoutEffect(() => {

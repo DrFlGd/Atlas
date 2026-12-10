@@ -194,6 +194,8 @@ export function TitleSourcesPanel({
 }) {
   const catalog = useAtlas((s) => s.catalog);
   const labels = useSourceLabels(group);
+  // On one line, for what is read aloud and said in a notice: two sources of one name told apart.
+  const names = useSourceNames(group);
   const facts = useSourceFacts(group);
   const editable = useGameGroups((s) => canChangeGameGroups(s));
   const why = useGameGroups((s) => whyGroupsCannotChange(s));
@@ -206,6 +208,7 @@ export function TitleSourcesPanel({
         {present.map((entry) => {
           const label = labels.get(entry.id);
           const name = label?.name ?? entry.title;
+          const said = names.get(entry.id) ?? name;
           const type = sourceTypeOf(facts[entry.id]);
           const open = openLabel ?? (type === null || type === 'Map' ? 'Show' : 'Read');
           const shown = entry.id === shownId;
@@ -236,7 +239,7 @@ export function TitleSourcesPanel({
                   type="button"
                   className="button button-small"
                   data-testid="title-source-open"
-                  aria-label={`${open} ${name}`}
+                  aria-label={`${open} ${said}`}
                   onClick={() => {
                     onOpen(entry.id);
                   }}
@@ -249,8 +252,8 @@ export function TitleSourcesPanel({
                   type="button"
                   className="button button-small"
                   data-testid="title-source-out"
-                  aria-label={`Take ${name} out of ${group.title}`}
-                  onClick={() => void takeOutOfTitle(entry.id, name)}
+                  aria-label={`Take ${said} out of ${group.title}`}
+                  onClick={() => void takeOutOfTitle(entry.id, said)}
                 >
                   Take out
                 </button>

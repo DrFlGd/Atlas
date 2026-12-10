@@ -251,9 +251,11 @@ export interface SourceLabel {
  * Each source of a game as a list names it, by game id: its plain name (the
  * site's name, else its importer, "Your own", its host, and only then its
  * game's own title), with the host of its site as a second line. Sources of
- * one name are told apart by that second line; only those whose name and
- * host are both the same are numbered ("Example Wiki 1", "Example Wiki 2"),
- * in the order given.
+ * one name are told apart by that second line. Those whose name and host
+ * are both the same (two lists of videos of one site, say) are told apart
+ * by their own titles where every one of them has another ("Clips ·
+ * Crossing the marsh"), and only else numbered ("Example Wiki 1", "Example
+ * Wiki 2"), in the order given.
  */
 export function sourceLabels(sources: readonly SourceFacts[]): Map<string, SourceLabel> {
   const plain = sources.map(plainName);
@@ -270,8 +272,19 @@ export function sourceLabels(sources: readonly SourceFacts[]): Map<string, Sourc
   sources.forEach((source, i) => {
     const same = alike.get(key(i))!;
     const { name, named } = plain[i]!;
+    const titles = same.map((j) => titleKey(sources[j]!.title));
+    // Their own titles tell them apart when each has one, all different, that is not the name itself.
+    const byTitle =
+      named &&
+      new Set(titles).size === same.length &&
+      titles.every((title) => title !== '' && title !== titleKey(name));
     labels.set(source.gameId, {
-      name: same.length > 1 ? `${name} ${same.indexOf(i) + 1}` : name,
+      name:
+        same.length < 2
+          ? name
+          : byTitle
+            ? `${name} · ${source.title.trim()}`
+            : `${name} ${same.indexOf(i) + 1}`,
       host: hosts[i] === name.toLowerCase() ? null : hosts[i]!,
       named,
     });

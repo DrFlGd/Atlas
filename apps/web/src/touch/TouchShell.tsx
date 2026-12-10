@@ -1209,7 +1209,7 @@ function MapsMenu({ wide }: { wide: boolean }) {
         data-testid="maps-menu"
       >
         <div className="touch-sheet-head">
-          <h2 className="touch-sheet-title">{sources ? `Maps of ${group.title}` : 'Maps'}</h2>
+          <h2 className="touch-sheet-title">{sources ? `Maps for ${group.title}` : 'Maps'}</h2>
           <button type="button" className="touch-round-button" aria-label="Close" onClick={close}>
             <UiIcon name="close" size={18} strokeWidth={1.8} />
           </button>

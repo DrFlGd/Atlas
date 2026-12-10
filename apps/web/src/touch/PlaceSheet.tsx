@@ -284,7 +284,7 @@ function DetailsSummary({ game, locationId }: { game: LoadedGame; locationId: st
     photos > 0 ? (photos === 1 ? 'a photo' : `${photos} photos`) : null,
     lists > 0 ? `on ${lists === 1 ? '1 checklist' : `${lists} checklists`}` : null,
     guides > 0 ? `in ${guides === 1 ? '1 guide' : `${guides} guides`}` : null,
-    wiki ? 'from the wiki' : null,
+    wiki ? 'from wikis and guides' : null,
   ].filter((part) => part !== null);
   return (
     <>

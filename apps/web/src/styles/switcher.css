@@ -164,6 +164,20 @@
   min-height: 40px;
 }
 
+/*
+ * A phone: the wiki or guide shown has the room, so its name and the host of its site are
+ * whole. The game beside it is its cover alone; the chip's label still says its name.
+ */
+@media (max-width: 520px) {
+  .guides-compact > .guides-chips:has(> .guides-sources) .game-chip {
+    flex: none;
+  }
+
+  .guides-compact > .guides-chips:has(> .guides-sources) .game-chip-name {
+    display: none;
+  }
+}
+
 .guides-head .guides-chips {
   flex: none;
 }
