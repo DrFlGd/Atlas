@@ -212,20 +212,23 @@ pub struct PackLock {
     _file: File,
 }
 
+/// What saving a page answers when its game stayed busy for all of
+/// [`SAVE_WAIT`]: the screen knows the answer by its start
+/// ([`GAME_BUSY_START`]) and tries the page again later.
+pub const GAME_BUSY_START: &str = "This game is busy:";
+
+/// The longest saving a page waits for its game's folder while another
+/// window or app works on it (a pack file being made, a move).
+pub const SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// How often a save that waits looks whether the folder is free.
+const SAVE_WAIT_LOOK: std::time::Duration = std::time::Duration::from_millis(250);
+
 impl PackLock {
     pub fn acquire(pack_dir: &Path) -> Result<Self, String> {
-        let dir = pack_dir.join(META_DIR);
-        fs::create_dir_all(&dir)
-            .map_err(|error| format!("Cannot write to the pack folder: {error}"))?;
-        let file = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join(LOCK_FILE))
-            .map_err(|error| format!("Cannot write to the pack folder: {error}"))?;
-        match file.try_lock() {
-            Ok(()) => Ok(Self { _file: file }),
-            Err(fs::TryLockError::WouldBlock) => {
+        match Self::try_acquire(pack_dir)? {
+            Some(lock) => Ok(lock),
+            None => {
                 activity::warn(
                     Area::Library,
                     format!(
@@ -238,6 +241,78 @@ impl PackLock {
                     .to_owned(),
             )
             }
+        }
+    }
+
+    /// Takes the folder's lock, waiting up to `wait` while another window or
+    /// app holds it, as saving a page does: one line in the activity log
+    /// when it starts to wait, and one when it has the folder or gives up.
+    /// Blocking. Busy all along, it answers a sentence that starts with
+    /// [`GAME_BUSY_START`].
+    pub fn acquire_waiting(pack_dir: &Path, wait: std::time::Duration) -> Result<Self, String> {
+        let started = std::time::Instant::now();
+        let mut waiting = false;
+        loop {
+            if let Some(lock) = Self::try_acquire(pack_dir)? {
+                if waiting {
+                    activity::info(
+                        Area::Library,
+                        format!(
+                            "{} is free again after {} s: the page is saved",
+                            pack_dir.display(),
+                            started.elapsed().as_secs()
+                        ),
+                    );
+                }
+                return Ok(lock);
+            }
+            if !waiting {
+                waiting = true;
+                activity::info(
+                    Area::Library,
+                    format!(
+                        "{} is in use by another Atlas window or app (a pack file being made, a move); saving the page waits for it, up to {} s",
+                        pack_dir.display(),
+                        wait.as_secs()
+                    ),
+                );
+            }
+            if started.elapsed() >= wait {
+                activity::warn(
+                    Area::Library,
+                    format!(
+                        "{} was still in use after {} s: the page is not saved now",
+                        pack_dir.display(),
+                        wait.as_secs()
+                    ),
+                );
+                return Err(format!(
+                    "{GAME_BUSY_START} another Atlas window or app has been working on its files for {} minutes. The page is read again later.",
+                    wait.as_secs().div_ceil(60)
+                ));
+            }
+            std::thread::sleep(
+                SAVE_WAIT_LOOK
+                    .min(wait.saturating_sub(started.elapsed()))
+                    .max(std::time::Duration::from_millis(1)),
+            );
+        }
+    }
+
+    /// The folder's lock, or None while another window or app holds it.
+    fn try_acquire(pack_dir: &Path) -> Result<Option<Self>, String> {
+        let dir = pack_dir.join(META_DIR);
+        fs::create_dir_all(&dir)
+            .map_err(|error| format!("Cannot write to the pack folder: {error}"))?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(LOCK_FILE))
+            .map_err(|error| format!("Cannot write to the pack folder: {error}"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Self { _file: file })),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
             Err(fs::TryLockError::Error(error)) => {
                 Err(format!("Cannot lock the pack folder: {error}"))
             }
@@ -2054,7 +2129,8 @@ impl Library {
         } else if read_head(&dir).is_ok() && bundled.is_none() {
             return Err("A pack with this id that was not imported from a web page is already there, so it is not replaced.".to_owned());
         }
-        let _lock = PackLock::acquire(&dir)?;
+        // A pack file being made, or another window's work: saving waits for it.
+        let _lock = PackLock::acquire_waiting(&dir, SAVE_WAIT)?;
         // Where the pack kept its map images until now; see the end.
         #[cfg(feature = "downloads")]
         let mut tiles_before = crate::tiles::downscale::tile_addresses(&dir);
@@ -3745,6 +3821,27 @@ mod tests {
             .contains("Another Atlas"));
         drop(first);
         assert!(PackLock::acquire(&dir.0).is_ok());
+    }
+
+    #[test]
+    fn saving_waits_for_a_busy_folder_for_a_while_then_says_the_game_is_busy() {
+        let dir = TempDir::new("library-lock-wait");
+        // Let go while the save waits: it gets the folder.
+        let held = PackLock::acquire(&dir.0).unwrap();
+        let letting_go = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        let started = std::time::Instant::now();
+        let lock = PackLock::acquire_waiting(&dir.0, std::time::Duration::from_secs(10)).unwrap();
+        assert!(started.elapsed() >= std::time::Duration::from_millis(250));
+        letting_go.join().unwrap();
+        // Held all along: after the wait, an answer the screen knows as busy.
+        let error =
+            PackLock::acquire_waiting(&dir.0, std::time::Duration::from_millis(100)).unwrap_err();
+        assert!(error.starts_with(GAME_BUSY_START), "{error}");
+        drop(lock);
+        assert!(PackLock::acquire_waiting(&dir.0, std::time::Duration::ZERO).is_ok());
     }
 
     fn import(pack_id: &str, key: &str) -> SaveImport {

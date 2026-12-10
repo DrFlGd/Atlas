@@ -124,6 +124,7 @@ import {
   type RunState,
 } from './importRun';
 import { pagesToFollow, type FollowLinks } from './followLinks';
+import { saveWhenFree } from './gameBusy';
 import { notePackSaved, packSaves, packTurn } from './packTurns';
 import { packWritten } from './shownGameRefresh';
 import {
@@ -3644,25 +3645,28 @@ async function convertPage(
     });
     let listing: Listing;
     try {
-      listing = await library.saveImport({
-        packId: outcome.packId,
-        importer: { id: importer.id, title: importer.title },
-        sourceKey: outcome.sourceKey,
-        pageUrl: page.url,
-        importedAt: page.importedAt,
-        ...(outcome.mapId ? { mapId: outcome.mapId } : {}),
-        pageData: page.pageData,
-        files: packFiles({ ...outcome.pack, manifest }),
-        ...(bundled ? { refreshBundled: true } : {}),
-        // Pictures a page showed as the person browsed it, read from the page as it loaded them.
-        ...(page.way === 'browse' && outcome.pictureFiles
-          ? { pictures: Object.fromEntries(outcome.pictureFiles.map((p) => [p.file, p.data])) }
-          : {}),
-        // Whole pictures of maps cut for it, moved into the game's folder.
-        ...(outcome.cutPictures ? { cutPictures: outcome.cutPictures } : {}),
-        // 3D models of maps built for it, moved into the game's folder.
-        ...(outcome.sceneBuilds ? { sceneBuilds: outcome.sceneBuilds } : {}),
-      });
+      // A game busy with other work (a pack file being made): saved again after a pause.
+      listing = await saveWhenFree(() =>
+        library.saveImport({
+          packId: outcome.packId,
+          importer: { id: importer.id, title: importer.title },
+          sourceKey: outcome.sourceKey,
+          pageUrl: page.url,
+          importedAt: page.importedAt,
+          ...(outcome.mapId ? { mapId: outcome.mapId } : {}),
+          pageData: page.pageData,
+          files: packFiles({ ...outcome.pack, manifest }),
+          ...(bundled ? { refreshBundled: true } : {}),
+          // Pictures a page showed as the person browsed it, read from the page as it loaded them.
+          ...(page.way === 'browse' && outcome.pictureFiles
+            ? { pictures: Object.fromEntries(outcome.pictureFiles.map((p) => [p.file, p.data])) }
+            : {}),
+          // Whole pictures of maps cut for it, moved into the game's folder.
+          ...(outcome.cutPictures ? { cutPictures: outcome.cutPictures } : {}),
+          // 3D models of maps built for it, moved into the game's folder.
+          ...(outcome.sceneBuilds ? { sceneBuilds: outcome.sceneBuilds } : {}),
+        }),
+      );
       for (const cut of outcome.cutPictures ?? []) cutting.saved.add(cut.picture);
       for (const built of outcome.sceneBuilds ?? []) cutting.saved.add(built.build);
     } catch (error) {

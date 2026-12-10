@@ -8,6 +8,16 @@ use std::{fs, sync::Arc, time::Duration};
 use tokio::time::Instant;
 
 use super::{lock, DownloadManager};
+use crate::{activity::Area, tiles::pyramid::Detail};
+
+/// How a pack's download of map images was when it gave way to a write of
+/// the pack's files (see [`DownloadManager::stop_images_for_write`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GaveWay {
+    pub detail: Detail,
+    /// The person had paused it: it is paused again after the write.
+    pub paused: bool,
+}
 
 /// How often [`DownloadManager::stop_and_wait`] looks whether the job has ended.
 const POLL: Duration = Duration::from_millis(25);
@@ -88,6 +98,66 @@ impl DownloadManager {
             tokio::time::sleep(POLL).await;
         }
         Some(fetching)
+    }
+
+    /// Stops a pack's download of map images for a write of the pack's files
+    /// (a page saved), as its photos give way ([`Self::stop_photos_and_wait`]),
+    /// and waits until it has let go of the pack's folder. The images saved
+    /// stay; [`Self::start_images_again`] starts it again after the write,
+    /// from them. `Some(None)` when there was none; `None` when it has not
+    /// ended within `timeout`.
+    pub async fn stop_images_for_write(
+        self: &Arc<Self>,
+        pack_id: &str,
+        timeout: Duration,
+    ) -> Option<Option<GaveWay>> {
+        let going = {
+            let schedule = lock(&self.schedule);
+            schedule
+                .jobs
+                .get(pack_id)
+                .filter(|job| !job.finished && !job.photos)
+                .map(|job| GaveWay {
+                    detail: lock(&job.progress).snapshot.detail,
+                    paused: job.paused,
+                })
+        };
+        let Some(gave) = going else {
+            return Some(None);
+        };
+        self.log.info(
+            Area::Download,
+            format!(
+                "The map images of {pack_id} give way to a page being saved; they go on after it"
+            ),
+        );
+        // An error only means the job ended in the meantime.
+        let _ = self.cancel(pack_id);
+        let deadline = Instant::now() + timeout;
+        while self.images_active(pack_id) {
+            if Instant::now() >= deadline {
+                return None;
+            }
+            tokio::time::sleep(POLL).await;
+        }
+        Some(Some(gave))
+    }
+
+    /// Starts a pack's download of map images again after it gave way to a
+    /// write ([`Self::stop_images_for_write`]): from the images saved, at
+    /// the back of the line, paused again when the person had paused it.
+    pub fn start_images_again(self: &Arc<Self>, pack_id: &str, gave: GaveWay) {
+        match self.start(pack_id, gave.detail) {
+            Ok(_) => {
+                if gave.paused {
+                    let _ = self.pause(pack_id);
+                }
+            }
+            Err(error) => self.log.warn(
+                Area::Download,
+                format!("The map images of {pack_id} did not start again after the page was saved: {error}"),
+            ),
+        }
     }
 
     /// Forgets what is kept about a pack's downloads: its last job in this
@@ -226,6 +296,51 @@ mod tests {
         manager.forget("test");
         assert!(manager.snapshot("test").is_none());
         assert!(!pack.join(".atlas/download-job.json").exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn map_images_give_way_to_a_write_and_go_on_after_it() {
+        ensure_crypto();
+        let dir = TempDir::new("stop-for-write");
+        let server = MockServer::start(slow_server()).await;
+        let pack = dir.0.join("pack");
+        write_pack(&pack, &server);
+        let manager = manager(&dir, &pack);
+        // Nothing downloading: nothing to give way.
+        assert_eq!(
+            manager.stop_images_for_write("test", Duration::ZERO).await,
+            Some(None)
+        );
+        manager.start("test", Detail::Full).unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let gave = manager
+            .stop_images_for_write("test", Duration::from_secs(10))
+            .await
+            .expect("it stops in time")
+            .expect("it was downloading");
+        assert_eq!(
+            gave,
+            GaveWay {
+                detail: Detail::Full,
+                paused: false
+            }
+        );
+        // The pack's folder is free for the write.
+        let held = PackLock::acquire(&pack).unwrap();
+        drop(held);
+        manager.start_images_again("test", gave);
+        assert!(manager.images_active("test"));
+        // One the person paused is paused again.
+        manager.pause("test").unwrap();
+        let gave = manager
+            .stop_images_for_write("test", Duration::from_secs(10))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(gave.paused);
+        manager.start_images_again("test", gave);
+        assert_eq!(manager.snapshot("test").unwrap().state, JobState::Paused);
+        assert!(manager.stop_and_wait("test", Duration::from_secs(10)).await);
     }
 
     #[tokio::test(flavor = "multi_thread")]

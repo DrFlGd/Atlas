@@ -1647,20 +1647,29 @@ pub async fn library_save_import(
     downloads: DownloadsState<'_>,
     request: SaveImport,
 ) -> Result<Listing, String> {
-    if downloads.images_active(&request.pack_id) {
-        return Err(
-            "Map images of this game are downloading. Pause or cancel that first.".to_owned(),
-        );
-    }
+    // Map images of the game downloading give way to the write, as its
+    // pictures do: they stop, and go on after it from the images saved.
+    let pack_id = request.pack_id.clone();
+    let Some(images_again) = downloads
+        .stop_images_for_write(&pack_id, STOP_TIMEOUT)
+        .await
+    else {
+        return Err(format!(
+            "{} its map images are downloading and did not stop in time. The page is read again later.",
+            crate::library::GAME_BUSY_START
+        ));
+    };
     // The pictures of pages added before may still be coming in: that
     // download stops for the write and starts again after it, when it also
     // fetches the pictures these files list.
-    let pack_id = request.pack_id.clone();
     let Some(photos_again) = downloads.stop_photos_and_wait(&pack_id, STOP_TIMEOUT).await else {
-        return Err(
-            "The photos of this game are downloading and did not stop in time. Try again in a moment."
-                .to_owned(),
-        );
+        if let Some(gave) = images_again {
+            downloads.start_images_again(&pack_id, gave);
+        }
+        return Err(format!(
+            "{} its photos are downloading and did not stop in time. The page is read again later.",
+            crate::library::GAME_BUSY_START
+        ));
     };
     let library = Arc::clone(&library);
     let saved = blocking(move || {
@@ -1689,6 +1698,9 @@ pub async fn library_save_import(
         Ok(library.scan())
     })
     .await;
+    if let Some(gave) = images_again {
+        downloads.start_images_again(&pack_id, gave);
+    }
     if photos_again {
         downloads.start_photos(&pack_id);
     }

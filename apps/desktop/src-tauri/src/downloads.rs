@@ -21,6 +21,14 @@ use crate::tiles::images::ImagesLocation;
 #[cfg(feature = "downloads")]
 use crate::tiles::DownloadManager;
 
+/// How a pack's download of map images was when it gave way to a write.
+#[cfg(feature = "downloads")]
+pub use crate::tiles::manager::stop::GaveWay as ImagesGaveWay;
+/// A build without downloads has none to give way.
+#[cfg(not(feature = "downloads"))]
+#[derive(Clone, Copy, Debug)]
+pub enum ImagesGaveWay {}
+
 /// This app's downloads, as the maps library sees them. Cheap to clone.
 #[derive(Clone)]
 pub struct Downloads {
@@ -116,6 +124,34 @@ impl Downloads {
         let _ = self.manager.start_photos(pack_id);
         #[cfg(not(feature = "downloads"))]
         let _ = pack_id;
+    }
+
+    /// Stops a pack's download of map images for a write of the pack's
+    /// files, as its photos give way, and waits until it has let go of
+    /// them. `Some(Some(..))` when it was downloading, to be started again
+    /// with [`Self::start_images_again`] after the write; `Some(None)` when
+    /// there was none; `None` when it did not stop within `timeout`.
+    pub async fn stop_images_for_write(
+        &self,
+        pack_id: &str,
+        timeout: Duration,
+    ) -> Option<Option<ImagesGaveWay>> {
+        #[cfg(feature = "downloads")]
+        return self.manager.stop_images_for_write(pack_id, timeout).await;
+        #[cfg(not(feature = "downloads"))]
+        {
+            let _ = (pack_id, timeout);
+            Some(None)
+        }
+    }
+
+    /// Starts a pack's download of map images again after
+    /// [`Self::stop_images_for_write`].
+    pub fn start_images_again(&self, pack_id: &str, gave: ImagesGaveWay) {
+        #[cfg(feature = "downloads")]
+        self.manager.start_images_again(pack_id, gave);
+        #[cfg(not(feature = "downloads"))]
+        let _ = (pack_id, gave);
     }
 
     /// Forgets what is kept about a pack's downloads, such as the record of
