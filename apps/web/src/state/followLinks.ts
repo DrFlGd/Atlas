@@ -57,6 +57,19 @@ export function followsFrom(follow: FollowLinks, depth: number): boolean {
 }
 
 /**
+ * Whether a page read at `depth` leads to the pages of the site's own menu
+ * that it names (an importer's `menuLinks`, such as the menu a page's
+ * script holds) when its links are no longer followed: past the first
+ * step, unless only the pages ticked are read, and where the site's rules
+ * file lets a session go one step from the pages ticked (`linksAway`).
+ * Those pages are read as one step from a page ticked, whichever page
+ * named them, so a game gets every page of its site's menu.
+ */
+export function followsMenuFrom(follow: FollowLinks, depth: number, linksAway?: number): boolean {
+  return depth > 0 && follow !== 'ticked' && (linksAway === undefined || linksAway >= 1);
+}
+
+/**
  * The pages a go adds when a page it read at `depth` links to `links`:
  * each a page the importer reads and does not refuse, not left out, not
  * read before and not in the go already, each once, in the order linked.

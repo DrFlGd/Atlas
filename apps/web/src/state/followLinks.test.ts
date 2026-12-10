@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FOLLOW_CHOICES,
   followsFrom,
+  followsMenuFrom,
   isFollowLinks,
   pagesToFollow,
   type FollowLinks,
@@ -120,6 +121,19 @@ const LINKS: Record<string, string[]> = {
   Oars: ['Boats', 'Paint'],
   Sails: [],
   Paint: ['Oars'],
+  Lanterns: ['Wicks', 'Oil'],
+  Wicks: [],
+  Oil: [],
+};
+
+/**
+ * The pages of the wiki's own menu each page names besides its text (as a
+ * page's script holds the menu): Boats names Lanterns and Wicks, and
+ * Lanterns names Wicks again.
+ */
+const MENU: Record<string, string[]> = {
+  Boats: ['Lanterns', 'Wicks'],
+  Lanterns: ['Wicks'],
 };
 
 /** A go over `ticked`, following links as `mode` says, the way `importing.ts` does. */
@@ -129,9 +143,12 @@ async function go(
   {
     outcome,
     onPage,
+    withMenu = false,
   }: {
     outcome?: (slug: string) => PageOutcome | null;
     onPage?: (slug: string, run: ImportRun) => void;
+    /** The pages name the pages of the site's menu ({@link MENU}). */
+    withMenu?: boolean;
   } = {},
 ): Promise<{ read: string[]; final: RunState }> {
   const read: string[] = [];
@@ -150,18 +167,22 @@ async function go(
         const given = outcome?.(slug);
         if (given) return Promise.resolve(given);
         const depth = depths[index]!;
-        const { add } = pagesToFollow({
+        const menu = withMenu ? (MENU[slug] ?? []).map(at) : [];
+        const asked = { importer: wiki, inGo, read: keys('Welcome'), leftOut: keys('Dock') };
+        const links = pagesToFollow({
+          ...asked,
           follow: mode,
           depth,
-          links: (LINKS[slug] ?? []).map(at),
-          importer: wiki,
-          inGo,
-          read: keys('Welcome'),
-          leftOut: keys('Dock'),
-        });
+          links: [...(LINKS[slug] ?? []).map(at), ...menu],
+        }).add;
+        const byMenu =
+          followsMenuFrom(mode, depth) && !followsFrom(mode, depth)
+            ? pagesToFollow({ ...asked, follow: mode, depth: 0, links: menu }).add
+            : [];
+        const add = [...links, ...byMenu];
         if (!run.state.stopRequested) {
           for (const found of add) {
-            depths.push(depth + 1);
+            depths.push(byMenu.includes(found) ? 1 : depth + 1);
             inGo.add(pageKey(found));
           }
           run.add(add.map((found) => ({ url: found, foundOn: url })));
@@ -197,10 +218,44 @@ describe('a go that follows links', () => {
     expect(runSummary(final)).toBe('2 pages added');
   });
 
+  it('reads the pages of the site’s menu a page names, at any step, unless only the ticked', async () => {
+    // Boats, one step away, names Lanterns and Wicks in the site's menu: read, though its own
+    // links (Oars, Sails) are not. Lanterns' links (Oil) are not followed either.
+    const withMenu = { withMenu: true };
+    const { read } = await go('linked', ['Harbour'], withMenu);
+    expect(read).toEqual(['Harbour', 'Boats', 'Lanterns', 'Wicks']);
+    expect((await go('ticked', ['Harbour'], withMenu)).read).toEqual(['Harbour']);
+    // Ticked, Boats' menu pages are links like any other.
+    expect((await go('linked', ['Boats'], withMenu)).read).toEqual([
+      'Boats',
+      'Oars',
+      'Harbour',
+      'Sails',
+      'Lanterns',
+      'Wicks',
+    ]);
+    expect(followsMenuFrom('linked', 0)).toBe(false);
+    expect(followsMenuFrom('linked', 2)).toBe(true);
+    expect(followsMenuFrom('all', 1, 1)).toBe(true);
+    expect(followsMenuFrom('linked', 1, 0)).toBe(false);
+    expect(followsMenuFrom('ticked', 1)).toBe(false);
+  });
+
   it('follows every page those lead to, each once, until no new page is found', async () => {
     const { read, final } = await go('all', ['Harbour']);
     expect(read).toEqual(['Harbour', 'Boats', 'Oars', 'Sails', 'Paint']);
     expect(foundByLinks(final)).toBe(4);
+    // With the site's menu, every page of it too.
+    expect((await go('all', ['Harbour'], { withMenu: true })).read).toEqual([
+      'Harbour',
+      'Boats',
+      'Oars',
+      'Sails',
+      'Lanterns',
+      'Wicks',
+      'Paint',
+      'Oil',
+    ]);
   });
 
   it('a page ticked and linked to is read once, as ticked', async () => {

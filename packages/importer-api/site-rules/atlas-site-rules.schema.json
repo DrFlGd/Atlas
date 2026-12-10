@@ -903,6 +903,31 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "groups": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "pages": {
+                                    "minItems": 1,
+                                    "maxItems": 20,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": ["title", "pages"],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": ["title"],
@@ -1854,6 +1879,31 @@
                               "type": "array",
                               "items": {
                                 "type": "string"
+                              }
+                            },
+                            "groups": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "pages": {
+                                    "minItems": 1,
+                                    "maxItems": 20,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": ["title", "pages"],
+                                "additionalProperties": false
                               }
                             }
                           },
@@ -2815,6 +2865,31 @@
                               "type": "array",
                               "items": {
                                 "type": "string"
+                              }
+                            },
+                            "groups": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "pages": {
+                                    "minItems": 1,
+                                    "maxItems": 20,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": ["title", "pages"],
+                                "additionalProperties": false
                               }
                             }
                           },
@@ -6044,6 +6119,31 @@
                         "type": "array",
                         "items": {
                           "type": "string"
+                        }
+                      },
+                      "groups": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "pages": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["title", "pages"],
+                          "additionalProperties": false
                         }
                       }
                     },

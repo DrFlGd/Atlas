@@ -657,12 +657,28 @@ const menuHeadings = once(text(200), 'heading').min(1).max(MAX_MENU_HEADINGS);
 /** Sections `menu.sections` holds at most, and address patterns one section holds at most. */
 export const MAX_MENU_SECTIONS = 20;
 export const MAX_MENU_SECTION_PATTERNS = 20;
+/** Groups one section of `menu.sections` holds at most. */
+export const MAX_MENU_GROUPS = 20;
 
-/** One section of `menu.sections`: its title, the page that leads it, and the paths of its pages. */
+/**
+ * A group of the pages of a section of `menu.sections`, under a heading of
+ * the site's own drop-down (a column of a large menu): its title and the
+ * paths of its pages.
+ */
+const menuGroupSchema = z.strictObject({
+  title: text(200),
+  pages: z.array(pattern).min(1).max(MAX_MENU_SECTION_PATTERNS),
+});
+
+/**
+ * One section of `menu.sections`: its title, the page that leads it, the
+ * paths of its pages, and the groups they are shown in.
+ */
 const menuSectionSchema = z.strictObject({
   title: text(200),
   page: pattern.optional(),
   pages: z.array(pattern).min(1).max(MAX_MENU_SECTION_PATTERNS).optional(),
+  groups: z.array(menuGroupSchema).min(1).max(MAX_MENU_GROUPS).optional(),
 });
 
 /**
@@ -702,7 +718,18 @@ const menuSectionSchema = z.strictObject({
  *   start is the game's home, which lists them to tick (as
  *   `SECTION_PAGE_KIND`, which Atlas ticks at first), and its own page is
  *   a page only where it has text where `article.content` says (a home
- *   of news has none).
+ *   of news has none). A section's `groups` are the headings its
+ *   drop-down shows its pages under (the columns of a large menu), in
+ *   order: each with its `title` and the paths of its pages (`pages`); a
+ *   page of the section is shown under the first group whose patterns
+ *   match its address, after the page that leads the section, and the
+ *   section's other pages after the groups. A page a group names must
+ *   also be the section's (its `page` or `pages`).
+ *
+ * The pages the sections name that a page holds (in its text, or where
+ * `contents.also` and `contents.scripts` look) are what an importer hands
+ * as `menuLinks`: a session that follows links reads them from a page read
+ * at any step (see `ImportSuccess.menuLinks`).
  */
 const menuSchema = z.strictObject({
   from: z.enum(MENU_FROM).optional(),
@@ -743,6 +770,24 @@ function menuProblems(menu: SiteMenu | undefined, at: Path): SiteRulesProblem[] 
       });
     }
     titles.add(words);
+    const groups = new Set<string>();
+    (section.groups ?? []).forEach((group, j) => {
+      const named = group.title.trim().toLowerCase();
+      if (groups.has(named)) {
+        problems.push({
+          field: fieldPath([...at, 'sections', i, 'groups', j, 'title']),
+          message:
+            'is the title of an earlier group of the section: each group has a title of its own',
+        });
+      }
+      groups.add(named);
+    });
+    if (section.groups && section.pages === undefined) {
+      problems.push({
+        field: fieldPath([...at, 'sections', i, 'groups']),
+        message: 'needs the section\'s "pages": a group shows pages of the section',
+      });
+    }
   });
   return problems;
 }
@@ -3453,6 +3498,11 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
         }
         (section.pages ?? []).forEach((pattern, m) => {
           onlyStartPieces([...at, 'menu', 'sections', n, 'pages', m], pattern);
+        });
+        (section.groups ?? []).forEach((group, g) => {
+          group.pages.forEach((pattern, m) => {
+            onlyStartPieces([...at, 'menu', 'sections', n, 'groups', g, 'pages', m], pattern);
+          });
         });
       });
     }
