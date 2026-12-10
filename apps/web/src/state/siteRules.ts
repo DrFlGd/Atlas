@@ -314,13 +314,18 @@ function readersOf(rules: SiteRules): string[] {
 
 /**
  * Whether an importer reads a file of the person's: it has a reader the
- * file names, or the file is a refusal, which every importer with site
- * rules files reads.
+ * file names, or the file is a refusal or names a video site (whose
+ * stills and frames every reader looks for in pages, `video.stills`),
+ * which every importer with site rules files reads.
  */
 const readsFile = (importer: AtlasImporter, rules: SiteRules) =>
   isRefusal(rules)
     ? importer.sites !== undefined
-    : readersOf(rules).some((reader) => importer.sites?.readers.includes(reader));
+    : readersOf(rules).some(
+        (reader) =>
+          importer.sites !== undefined &&
+          (importer.sites.readers.includes(reader) || reader === VIDEO_READER),
+      );
 
 /** The files an importer comes with, checked: those whose form is wrong are left out. */
 function builtInFiles(importer: AtlasImporter): { name: string; rules: SiteRules }[] {
