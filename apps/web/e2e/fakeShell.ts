@@ -796,6 +796,10 @@ function installFakeShell({
       case 'import_jobs_going':
         shell.jobsGoing = args.count as number;
         return null;
+      case 'app_wait':
+        // The shell's timer: here the page's own (the test's clock).
+        await new Promise((resolve) => setTimeout(resolve, args.ms as number));
+        return null;
       case 'desktop_info':
         return {
           name: 'Atlas',

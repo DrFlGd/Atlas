@@ -34,6 +34,7 @@
     "allow-import-close",
     "allow-import-show",
     "allow-import-jobs-going",
+    "allow-app-wait",
     "allow-import-navigate",
     "allow-import-run-once",
     "allow-import-report",

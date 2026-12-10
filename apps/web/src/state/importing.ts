@@ -126,6 +126,7 @@ import {
 } from './importRun';
 import { pagesToFollow, type FollowLinks } from './followLinks';
 import { gameFull, saveWhenFree } from './gameBusy';
+import { waitFor } from './shellWait';
 import { keepSavedPack, takeSavedPack } from './savedPacks';
 import { notePackSaved, packSaves, packTurn } from './packTurns';
 import { packWritten } from './shownGameRefresh';
@@ -3112,15 +3113,12 @@ async function runPages(
   return final;
 }
 
-const sleep = async (ms: number): Promise<void> => {
-  // Browsers cannot schedule a timer longer than a signed 32-bit integer.
-  // Split longer file values into timers rather than shortening the pause.
-  while (ms > 0) {
-    const part = Math.min(ms, 2_147_483_647);
-    await new Promise<void>((resolve) => setTimeout(resolve, part));
-    ms -= part;
-  }
-};
+/**
+ * The pauses of a session, and its looks at a page window: with the shell's
+ * timer, which a hidden or minimised window does not slow down (see
+ * `shellWait.ts`). Long pauses of a rules file are split, never shortened.
+ */
+const sleep = (ms: number): Promise<void> => waitFor(ms);
 
 /**
  * "Download a map's images as soon as it is added" (a default setting of

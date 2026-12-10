@@ -30,6 +30,7 @@ import {
 import { stopReasonText, type RunState } from './importRun';
 import { SETTINGS, progressStore } from './services';
 import { useAtlas } from './store';
+import { waitFor } from './shellWait';
 
 /**
  * Adding the games of a site's list one after another (the issue: add
@@ -432,12 +433,15 @@ export function runGamesJob(
       ms <= 0
         ? Promise.resolve()
         : new Promise<void>((resolve) => {
-            const timer = setTimeout(done, ms);
+            // The shell's timer, which a hidden window does not slow down; Stop wakes it.
+            let over = false;
             function done() {
-              clearTimeout(timer);
+              if (over) return;
+              over = true;
               control.wake = undefined;
               resolve();
             }
+            void waitFor(ms).then(done);
             control.wake = done;
           }),
     step: () => undefined,
@@ -474,13 +478,16 @@ function pause(ms: number): Promise<void> {
   if (ms <= 0) return Promise.resolve();
   set({ nextAt: Date.now() + ms });
   return new Promise<void>((resolve) => {
-    const timer = setTimeout(done, ms);
+    // The shell's timer, which a hidden window does not slow down; Stop wakes it.
+    let over = false;
     function done() {
-      clearTimeout(timer);
-      wake = null;
+      if (over) return;
+      over = true;
+      if (wake === done) wake = null;
       set({ nextAt: null });
       resolve();
     }
+    void waitFor(ms).then(done);
     wake = done;
   });
 }

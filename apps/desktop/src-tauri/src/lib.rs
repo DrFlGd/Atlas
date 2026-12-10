@@ -147,6 +147,7 @@ macro_rules! viewer_commands {
             commands::import_close,
             commands::import_show,
             commands::import_jobs_going,
+            commands::app_wait,
             commands::import_navigate,
             commands::import_run_once,
             commands::import_report,

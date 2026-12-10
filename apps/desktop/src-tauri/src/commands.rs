@@ -3413,6 +3413,20 @@ pub async fn import_show<R: Runtime>(
     Ok(shown)
 }
 
+/// The longest one wait of [`app_wait`] lasts; longer waits ask again.
+const MAX_APP_WAIT_MS: u64 = 10 * 60 * 1000;
+
+/// Waits `ms` milliseconds (at most ten minutes) and answers. The web app's
+/// pauses between the pages of a site wait here: a timer of the page is
+/// slowed down a great deal while its window is hidden or minimised
+/// (WebView2 wakes a hidden page's timers about once a minute after a few
+/// minutes), a timer of the shell is not.
+#[tauri::command]
+pub async fn app_wait(ms: u64) -> Result<(), String> {
+    tokio::time::sleep(Duration::from_millis(ms.min(MAX_APP_WAIT_MS))).await;
+    Ok(())
+}
+
 /// How many jobs of Downloads are in its queue now: while there are any,
 /// closing the app's window asks first (see `imports::ask_before_close`).
 /// Only the app's own window may say.
@@ -3879,6 +3893,14 @@ pub async fn activity_log_read() -> Result<RecentLog, String> {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn the_shells_wait_answers_after_the_time_asked() {
+        let started = std::time::Instant::now();
+        super::app_wait(30).await.unwrap();
+        assert!(started.elapsed() >= std::time::Duration::from_millis(30));
+        assert_eq!(super::MAX_APP_WAIT_MS, 600_000);
+    }
+
     use super::*;
     use crate::tiles::store::tests::TempDir;
 

@@ -2381,6 +2381,12 @@ export interface DesktopBridge {
     install(): Promise<void>;
   };
   /** Files of one list (`.atlaslist`), through the system's dialogs. */
+  /**
+   * A wait of the shell: answers after `ms` milliseconds (at most ten
+   * minutes a call). Unlike a timer of the page, it is not slowed down
+   * while the app's window is hidden or minimised.
+   */
+  wait(ms: number): Promise<void>;
   listFiles: {
     /** Asks where to save, then saves. Null when the dialog was closed. */
     save(suggestedName: string, contents: string): Promise<{ name: string } | null>;
@@ -2881,6 +2887,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       progress: () => call('update_progress'),
       install: () => call('update_install'),
     },
+    wait: (ms) => call('app_wait', { ms: Math.max(0, Math.round(ms)) }),
     listFiles: {
       save: (suggestedName, contents) => call('list_file_save', { suggestedName, contents }),
       open: () => call('list_file_open'),

@@ -975,6 +975,18 @@ impl Imports {
                         }
                     }
                 });
+        // On Windows, WebView2 slows the timers of a page whose window is
+        // hidden, minimised or covered (to about once a minute after a few
+        // minutes), and a page read in a job may wait behind other windows
+        // for long: page windows run without that slowing. Browser arguments
+        // other than the app window's need a data folder of their own; every
+        // page window shares this one (they are private windows anyway).
+        let builder = match page_window_data(app) {
+            Some(folder) if cfg!(windows) => builder
+                .data_directory(folder)
+                .additional_browser_args(PAGE_WINDOW_BROWSER_ARGS),
+            _ => builder,
+        };
         // A page's map only loads the images in its view: as large as the
         // screen allows while it is measured.
         #[cfg(feature = "downloads")]
@@ -2167,4 +2179,17 @@ pub fn ask_before_close<R: Runtime>(
         ),
     );
     true
+}
+
+/// The browser arguments of page windows on Windows: wry's own
+/// (`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`), and
+/// no slowing of the timers of a page whose window is hidden or covered.
+const PAGE_WINDOW_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IntensiveWakeUpThrottling --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+
+/// The data folder page windows share on Windows (see `PAGE_WINDOW_BROWSER_ARGS`).
+fn page_window_data<R: Runtime>(app: &AppHandle<R>) -> Option<std::path::PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|dir| dir.join("page-windows"))
 }
