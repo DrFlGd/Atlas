@@ -457,10 +457,11 @@ test.describe('pages their site shows only to a person', () => {
     await page.screenshot({ path: `${SHOTS}/window-waiting.png` });
     // Downloads says so in neutral words, and "Show its window" brings the window forward.
     await page.getByTestId('all-downloads').click();
-    const needs = page.getByTestId('downloads-session-needs-you');
+    // The pages read now are a job of Downloads.
+    const needs = page.getByTestId('saved-job-needs-you');
     await expect(needs).toContainText('The page’s window wants attention: press Show its window.');
     await expect(needs).not.toContainText('person');
-    await needs.getByTestId('downloads-session-show-window').click();
+    await needs.getByTestId('saved-job-show-window').click();
     await expect
       .poll(async () => (await mock(page)).events.slice(from).filter((e) => e.what === 'show'))
       .toEqual([expect.objectContaining({ url: `${WIKI}/Gates` })]);

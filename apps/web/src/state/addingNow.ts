@@ -1,7 +1,7 @@
 import { isNameTyped } from './findSources';
 import { useFoundAdding } from './foundAdding';
 import { parseAddresses } from './importRun';
-import { useImport } from './importing';
+import { isJobRun, useImport } from './importing';
 import { useVideoImport, videosGoing } from './videoImport';
 
 /**
@@ -22,7 +22,9 @@ export function useAddingBusy(): boolean {
     phase.kind === 'converting' ||
     (phase.kind === 'games' && phase.step === 'going') ||
     (phase.kind === 'browse' && !phase.ended) ||
-    ((phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running')
+    ((phase.kind === 'run' || phase.kind === 'listing') &&
+      phase.run.status === 'running' &&
+      !isJobRun(phase))
   );
 }
 

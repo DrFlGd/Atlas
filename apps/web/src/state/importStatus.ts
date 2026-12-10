@@ -3,7 +3,7 @@ import { useImportJobs } from './importJobs';
 import { useImport } from './importing';
 import { waitingForPerson } from './importRun';
 import { isActive } from './jobQueue';
-import { runningRun } from './nowLine';
+import { sessionRun } from './nowLine';
 import { useVideoImport, videosGoing } from './videoImport';
 
 /**
@@ -65,7 +65,7 @@ export function useImportStatus(): ImportStatus {
   const queue = useImportJobs((s) => s.queue);
   const downloads = useDownloadsView((s) => s.jobs);
   const videos = useVideoImport(videosGoing);
-  const run = runningRun(phase);
+  const run = sessionRun(phase);
   return importStatusOf({
     session: run ? { needsYou: waitingForPerson(run) } : null,
     sessionStopped:

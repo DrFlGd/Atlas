@@ -1,7 +1,7 @@
 import { downloadPercent } from '../components/downloadFormat';
 import type { JobEntry } from '../desktop';
 import { useDownloadsView } from './downloadsView';
-import { runWhyItWaits, useImport, type ImportPhase } from './importing';
+import { isJobRun, runWhyItWaits, useImport, type ImportPhase } from './importing';
 import { foundText, waitingForPerson, type RunState } from './importRun';
 import { useVideoImport, videosGoing, type VideoImportState } from './videoImport';
 
@@ -45,6 +45,15 @@ export function runningRun(phase: ImportPhase): RunState | null {
   return (phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running'
     ? phase.run
     : null;
+}
+
+/**
+ * The run of a session of Add going now, if any: not the run of a job that
+ * Add shows (pages read now from Add), which is counted and listed with the
+ * jobs of Downloads.
+ */
+export function sessionRun(phase: ImportPhase): RunState | null {
+  return isJobRun(phase) ? null : runningRun(phase);
 }
 
 /** Of a run, the pages dealt with. */

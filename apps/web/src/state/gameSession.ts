@@ -25,6 +25,7 @@ import {
   siteWayOf,
   stopRun,
   useImport,
+  type JobSessionHooks,
 } from './importing';
 import { stopReasonText, type RunState } from './importRun';
 import { SETTINGS, progressStore } from './services';
@@ -389,22 +390,60 @@ export async function continueKeptSession(): Promise<void> {
   void askFree();
 }
 
+/** How a games job is stopped: after the page open now (Pause), or at once (Remove). */
+export interface GamesJobControl {
+  stopped: boolean;
+  /** Wakes the pause between two pages. */
+  wake?: () => void;
+}
+
 /**
- * Runs the games of a job (see `importJobs.ts`) as a session of their own,
- * as if started from its plan; what it came to, or null when a session is
- * going already.
+ * Runs the games of a job (see `importJobs.ts`) in sessions of its own:
+ * its game pages and its pages are read beside the steps of Add, which
+ * stay free, and nothing of it is shown there. `job` hears of each of its
+ * sessions; `control.stopped` stops it after the page open now. What it
+ * came to.
  */
-export async function runGamesOf(
+export function runGamesJob(
   planned: Omit<GameSession, 'results' | 'stopped' | 'startedAt'>,
-): Promise<GameSession | null> {
-  if (get().going) return null;
-  backTo = null;
-  set({
-    session: { ...planned, results: {}, stopped: null, startedAt: new Date().toISOString() },
-    stopAsked: false,
+  job: JobSessionHooks,
+  control: GamesJobControl,
+  onUpdate: (session: GameSession, current: string | null) => void,
+): Promise<GameSession> {
+  let current: string | null = null;
+  let shown: GameSession = {
+    ...planned,
+    results: {},
+    stopped: null,
+    startedAt: new Date().toISOString(),
+  };
+  return addGames(shown, {
+    update: (session) => {
+      shown = session;
+      onUpdate(session, current);
+    },
+    noted: () => Promise.resolve(),
+    current: (id) => {
+      current = id;
+      onUpdate(shown, current);
+    },
+    stopAsked: () => control.stopped,
+    pause: (ms) =>
+      ms <= 0
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            const timer = setTimeout(done, ms);
+            function done() {
+              clearTimeout(timer);
+              control.wake = undefined;
+              resolve();
+            }
+            control.wake = done;
+          }),
+    step: () => undefined,
+    readGamePage: (importer, url) => readGamePage(importer, url, job),
+    addGamePages: (importer, pages) => addGamePages(importer, pages, job),
   });
-  await startGames();
-  return get().session;
 }
 
 /** The system the games are filed under when the list does not say one of a game. */
@@ -450,22 +489,84 @@ const STOPPED = 'You stopped adding games. The games left are kept, to continue 
 const NO_DATA_TWICE =
   'The pages of two games in a row did not provide their data, so this app stopped rather than read the rest. The site may be asking you to sign in or to confirm you are a person, or it may not be letting pages load just now. You can continue later.';
 
+/**
+ * What the games loop ({@link addGames}) works with: the session shown in
+ * Add keeps its state in the store, a games job its own (see
+ * `importJobs.ts`), with a session id of its own for its pages.
+ */
+export interface GamesIo {
+  /** The session as it is now, after each change. */
+  update(session: GameSession): void;
+  /** What came of one game: kept, for the session shown, to continue later. */
+  noted(session: GameSession): Promise<void>;
+  /** The game being read now, or null. */
+  current(id: string | null): void;
+  /** Whether Stop was pressed. */
+  stopAsked(): boolean;
+  /** The pause before the next page, woken by Stop. */
+  pause(ms: number): Promise<void>;
+  /** The pause is under way, or a game's page is next: for the steps shown. */
+  step(): void;
+  readGamePage(importer: AtlasImporter, url: string): ReturnType<typeof readGamePage>;
+  addGamePages(
+    importer: AtlasImporter,
+    pages: readonly { url: string; title: string; group?: string }[],
+  ): ReturnType<typeof addGamePages>;
+}
+
 /** Starts, or continues, adding the games of the plan shown, one at a time. */
 export async function startGames(): Promise<void> {
   const planned = get().session;
   if (!planned || get().going) return;
+  set({ going: true, stopAsked: false, session: { ...planned, stopped: null }, kept: null });
+  showGamesStep('going');
+  let last: GameSession = { ...planned, stopped: null };
+  try {
+    last = await addGames(planned, {
+      update: (session) => {
+        last = session;
+        set({ session });
+      },
+      noted: (session) => keep(session),
+      current: (id) => {
+        set({ current: id });
+      },
+      stopAsked: () => get().stopAsked,
+      pause,
+      step: () => {
+        showGamesStep('going');
+      },
+      readGamePage: (importer, url) => readGamePage(importer, url),
+      addGamePages: (importer, pages) => addGamePages(importer, pages),
+    });
+  } finally {
+    set({ going: false, current: null, nextAt: null });
+    await keep(last);
+    // Another import that took over shows its own steps.
+    const phase = useImport.getState().phase;
+    if (phase.kind === 'games' || phase.kind === 'listing' || phase.kind === 'run') {
+      showGamesStep('done');
+    }
+  }
+}
+
+/**
+ * Adds the games of `planned` left, one at a time, through `io`: the
+ * steps shown in Add ({@link startGames}) or a games job's own session.
+ * What the session came to.
+ */
+export async function addGames(planned: GameSession, io: GamesIo): Promise<GameSession> {
   let session: GameSession = { ...planned, stopped: null };
   const update = (next: GameSession) => {
     session = next;
-    set({ session });
+    io.update(session);
   };
   const note = async (id: string, result: GameResult) => {
     update({ ...session, results: { ...session.results, [id]: result } });
-    await keep(session);
+    await io.noted(session);
   };
-  set({ going: true, stopAsked: false, session, kept: null });
-  showGamesStep('going');
-  await keep(session);
+  io.update(session);
+  await io.noted(session);
   // A page asked for at one of its anchors, and robots.txt, are asked for once in the session.
   const release = holdFetchedPages();
   try {
@@ -475,7 +576,7 @@ export async function startGames(): Promise<void> {
         ...session,
         stopped: 'The importer of this list is not in this app now, so nothing was read.',
       });
-      return;
+      return session;
     }
     if ((await siteWayOf(importer, session.catalogue)) === 'browse') {
       update({
@@ -483,7 +584,7 @@ export async function startGames(): Promise<void> {
         stopped:
           'You chose to read this site only as you browse it, so this app does not open its pages by itself. Choose another way to read it to add its games.',
       });
-      return;
+      return session;
     }
     // Games here before the session, and those it adds, are never matched with each other.
     const apart = new Set(session.games.map((game) => game.id));
@@ -494,27 +595,27 @@ export async function startGames(): Promise<void> {
       const ms = sitePauseMs(importer, url);
       const left = lastRead + ms - Date.now();
       if (lastRead === 0 || left <= 0) return;
-      showGamesStep('going');
-      await pause(left);
+      io.step();
+      await io.pause(left);
     };
     for (const game of session.games) {
       if (!isLeft(session, game.id)) continue;
-      if (get().stopAsked) {
+      if (io.stopAsked()) {
         update({ ...session, stopped: STOPPED });
         break;
       }
-      set({ current: game.id });
-      showGamesStep('going');
+      io.current(game.id);
+      io.step();
       let listed: ListedPage[];
       if (game.direct) {
         listed = [{ url: game.address, kind: MAP_KIND, title: game.name }];
       } else {
         await waitPause(game.address);
-        if (get().stopAsked) {
+        if (io.stopAsked()) {
           update({ ...session, stopped: STOPPED });
           break;
         }
-        const read = await readGamePage(importer, game.address);
+        const read = await io.readGamePage(importer, game.address);
         lastRead = Date.now();
         if (!read) {
           update({ ...session, stopped: 'Adding games was cancelled. The games left are kept.' });
@@ -554,12 +655,12 @@ export async function startGames(): Promise<void> {
         continue;
       }
       await waitPause(pages[0]!.url);
-      if (get().stopAsked) {
+      if (io.stopAsked()) {
         update({ ...session, stopped: STOPPED });
         break;
       }
       const before = new Set(useAtlas.getState().library?.packs.map((pack) => pack.id) ?? []);
-      const final = await addGamePages(importer, pages);
+      const final = await io.addGamePages(importer, pages);
       lastRead = Date.now();
       if (!final) {
         update({ ...session, stopped: 'This app cannot read pages here.' });
@@ -610,12 +711,7 @@ export async function startGames(): Promise<void> {
     }
   } finally {
     release();
-    set({ going: false, current: null, nextAt: null });
-    await keep(session);
-    // Another import that took over shows its own steps.
-    const phase = useImport.getState().phase;
-    if (phase.kind === 'games' || phase.kind === 'listing' || phase.kind === 'run') {
-      showGamesStep('done');
-    }
+    io.current(null);
   }
+  return session;
 }

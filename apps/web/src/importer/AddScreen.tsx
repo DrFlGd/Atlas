@@ -22,7 +22,14 @@ import {
   useAdding,
   useUsedAdding,
 } from '../state/addingDefaults';
-import { closeAdding, submitAddresses, useImport, type ImportPhase } from '../state/importing';
+import {
+  closeAdding,
+  isJobRun,
+  resetImport,
+  submitAddresses,
+  useImport,
+  type ImportPhase,
+} from '../state/importing';
 import { saveAddressesAsJob, useImportJobs } from '../state/importJobs';
 import { openSiteRules } from '../state/libraryView';
 import {
@@ -84,8 +91,10 @@ export function AddScreen() {
   useEffect(() => {
     if (under) showAddWay('one');
   }, [under]);
-  // While steps of adding are shown, another way waits for Done: its tab says so.
-  const busy = phase.kind !== 'idle';
+  // While steps of adding are shown, another way waits for Done: its tab says so. Pages read
+  // now are a job of Downloads: Add is free beside them, and another way leaves them going.
+  const jobShown = isJobRun(phase);
+  const busy = phase.kind !== 'idle' && !jobShown;
   const waits = busy ? { disabled: true, title: 'Press Done first to add another way' } : {};
   const tabs = [
     { id: 'one' as const, label: 'One address', icon: 'link' as const, ...waits },
@@ -156,7 +165,9 @@ export function AddScreen() {
         tabs={tabs}
         value={way}
         onChange={(next) => {
-          if (!busy) showAddWay(next);
+          if (busy) return;
+          if (jobShown) resetImport();
+          showAddWay(next);
         }}
       />
       {way === 'one' ? <OneAddress /> : null}

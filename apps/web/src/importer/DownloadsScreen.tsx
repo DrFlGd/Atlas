@@ -45,7 +45,7 @@ import { useImportStatus } from '../state/importStatus';
 import { isActive, isOver, type OpenPage, type QueueEntry } from '../state/jobQueue';
 import { JOB_STATUS_WORDS, diagnosticsLines } from '../state/jobWords';
 import { openImport, openSiteRules, showLibraryAdd } from '../state/libraryView';
-import { downloadLabel, gameTitle, runDone, runningRun, videosNowText } from '../state/nowLine';
+import { downloadLabel, gameTitle, runDone, sessionRun, videosNowText } from '../state/nowLine';
 import { WAY_WORDS, atOnceWords, hostOf, pauseWords, useSiteFacts } from '../state/siteFacts';
 import { useAtlas } from '../state/store';
 import { stopVideos, useVideoImport, videosGoing } from '../state/videoImport';
@@ -116,7 +116,7 @@ export function DownloadsScreen() {
     void loadAddingDefaults();
   }, []);
 
-  const session = runningRun(phase);
+  const session = sessionRun(phase);
   const sessionStopped =
     phase.kind === 'run' &&
     phase.run.status === 'stopped' &&

@@ -8,7 +8,13 @@ import { isActive as downloadGoing } from './downloads';
 import { askSite, loadFindSites, useFind } from './findSources';
 import { isFollowLinks, type FollowLinks } from './followLinks';
 import { titleFromAddress } from './gameChoice';
-import { gamesLeft, runGamesOf, stopGames, useGameSession, type SessionGame } from './gameSession';
+import {
+  gamesLeft,
+  runGamesJob as runGamesJobSession,
+  useGameSession,
+  type GamesJobControl,
+  type SessionGame,
+} from './gameSession';
 import {
   cancelJobSession,
   loadImporters,
@@ -16,6 +22,8 @@ import {
   pagesOfChoice,
   readsInAWindow,
   resetImport,
+  setReadNowAsJob,
+  showJobInAdd,
   runJobPages,
   sessionGoing,
   showSessionWindow,
@@ -24,6 +32,7 @@ import {
   useImport,
   type JobPage,
   type JobSessionHooks,
+  type ReadNow,
 } from './importing';
 import {
   RUN_PAUSE_MS,
@@ -84,8 +93,8 @@ import { SETTINGS, progressStore } from './services';
 
 /** What a job reads. */
 export type JobWhat =
-  /** Map pages, one go. */
-  | { kind: 'pages'; site: string; pages: JobPage[] }
+  /** Map pages, one go; `update`: those in the maps folder already are refreshed (Update). */
+  | { kind: 'pages'; site: string; pages: JobPage[]; update?: boolean }
   /** Games of a site's list, one at a time (see `gameSession.ts`). */
   | {
       kind: 'games';
@@ -111,6 +120,13 @@ export interface ImportJob {
   autoPack?: boolean;
   /** Pages: those not read yet when it was paused or stopped, which it reads when it runs again. */
   left?: string[];
+  /**
+   * Pages read now from Add (see `readNow` of `importing.ts`): started at
+   * once, shown in Add while it is left on it, and gone from Downloads
+   * once it ends (pages not read are kept for later in Add, as before).
+   * Paused, it stays, as any job.
+   */
+  once?: boolean;
 }
 
 /** The most jobs kept. */
@@ -187,9 +203,10 @@ export function keptJobs(value: unknown): ImportJob[] {
     })
     .slice(0, MAX_JOBS)
     .map((job) => {
-      const { follow, autoPack, left, ...rest } = job;
+      const { follow, autoPack, left, once, ...rest } = job;
       return {
         ...rest,
+        ...(once === true ? { once: true } : {}),
         ...(isFollowLinks(follow) ? { follow } : {}),
         ...(typeof autoPack === 'boolean' ? { autoPack } : {}),
         ...(Array.isArray(left) && left.every((one) => typeof one === 'string') && left.length > 0
@@ -226,7 +243,7 @@ function write(jobs: ImportJob[]): void {
 /** Saves an import as a job, and says where it is. Returns the job, or null when it cannot be kept. */
 export async function saveJob(
   what: JobWhat,
-  options: { follow?: FollowLinks; autoPack?: boolean; quiet?: boolean } = {},
+  options: { follow?: FollowLinks; autoPack?: boolean; quiet?: boolean; once?: boolean } = {},
 ): Promise<ImportJob | null> {
   await loadJobs();
   const items = what.kind === 'pages' ? what.pages.length : what.games.length;
@@ -248,6 +265,7 @@ export async function saveJob(
     what,
     ...(options.follow ? { follow: options.follow } : {}),
     ...(options.autoPack !== undefined ? { autoPack: options.autoPack } : {}),
+    ...(options.once ? { once: true } : {}),
   };
   write([...get().jobs, job]);
   if (options.quiet) return job;
@@ -564,7 +582,8 @@ export async function startJob(id: string): Promise<void> {
     notify(`${job.name} cannot run as a job. ${why}`, 'error');
     return;
   }
-  jobQueue().add(id, siteOfJob(job.what), job.what.kind === 'games' ? 'shown' : 'own');
+  // Every job reads in sessions of its own: none waits for the steps of Add.
+  jobQueue().add(id, siteOfJob(job.what));
 }
 
 /** Pause: a job running stops after the pages it reads, keeping the rest; one waiting is held. */
@@ -588,6 +607,87 @@ export function moveJob(id: string, by: -1 | 1): void {
   engine?.step(id, by);
 }
 
+/** What a job of pages read now from Add has besides what is kept: for its session only. */
+const readNowExtras = new Map<string, Pick<ReadNow, 'leftOut' | 'onEnd'>>();
+
+/**
+ * The end of a job of pages read now from Add: paused, it stays as any job
+ * (no longer "once"); otherwise the pages it did not read are kept for
+ * later in Add, as a session of Add keeps them, and it leaves Downloads
+ * once the queue is done with it.
+ */
+function endOnce(
+  id: string,
+  final: RunState | null,
+  paused: boolean,
+  onEnd: ReadNow['onEnd'],
+): void {
+  if (paused && final?.stopReason === 'stop') {
+    write(
+      get().jobs.map((job) => {
+        if (job.id !== id) return job;
+        const { once: _, ...rest } = job;
+        return rest;
+      }),
+    );
+    return;
+  }
+  void onEnd?.(final).catch(() => undefined);
+  // After the queue has noted its end.
+  setTimeout(() => {
+    engine?.remove(id);
+    write(get().jobs.filter((job) => job.id !== id));
+  }, 0);
+}
+
+/**
+ * Pages read now from Add (see `readNow` of `importing.ts`): a job, saved
+ * and started at once, that Add shows while it is left on it. When the
+ * site is busy with another job, it waits in Downloads, and Add says so.
+ * False when no job can be made (the most jobs kept): Add reads them itself.
+ */
+async function readNowJob(read: ReadNow): Promise<boolean> {
+  const job = await saveJob(
+    {
+      kind: 'pages',
+      site: await siteOf(read.pages),
+      pages: read.pages,
+      ...(read.update ? { update: true } : {}),
+    },
+    // As Add read them before: no pack file is made at the end.
+    { quiet: true, once: true, autoPack: false, ...(read.follow ? { follow: read.follow } : {}) },
+  );
+  if (!job) return false;
+  readNowExtras.set(job.id, {
+    ...(read.leftOut ? { leftOut: read.leftOut } : {}),
+    ...(read.onEnd ? { onEnd: read.onEnd } : {}),
+  });
+  showJobInAdd(job.id);
+  await startJobNow(job.id);
+  const status = engine?.get(job.id)?.status;
+  if (status !== 'running' && status !== 'needs-you') {
+    showJobInAdd(null);
+    resetImport();
+    if (status === 'queued') {
+      notify(
+        `${job.name} waits in Downloads: another job reads its site now, and it starts when that job is done.`,
+        'info',
+        {
+          action: {
+            label: 'Open Downloads',
+            run: () => {
+              setDownloadsOpen(true);
+            },
+          },
+        },
+      );
+    }
+  }
+  return true;
+}
+
+setReadNowAsJob(readNowJob);
+
 /** The runs of the pages jobs going now, by job, for "Show its window". */
 const jobRunsById = new Map<string, ImportRun>();
 
@@ -597,10 +697,8 @@ const jobRunsById = new Map<string, ImportRun>();
  * Add). Says so when no window of it is open.
  */
 export async function showJobWindow(id: string): Promise<void> {
-  const job = get().jobs.find((one) => one.id === id);
   const run = jobRunsById.get(id) ?? null;
-  if (job?.what.kind === 'pages' && !run) return;
-  const shown = await showSessionWindow(run);
+  const shown = run ? await showSessionWindow(run) : false;
   if (!shown) notify('Its window is not open now.', 'info');
 }
 
@@ -704,13 +802,19 @@ function runPagesJob(
     const importers = await loadImporters();
     const importer = importers.find((one) => one.id === pages[0]?.importerId);
     if (importer && pages[0]) sitePauses.set(site, sitePauseMs(importer, pages[0].url));
+    const extras = readNowExtras.get(job.id);
+    readNowExtras.delete(job.id);
     const final = await runJobPages(pages, {
       job: hooks,
       firstPauseMs: controls.firstPauseMs,
       ...(job.follow ? { follow: job.follow } : {}),
+      ...(what.update ? { update: true } : {}),
+      ...(extras?.leftOut ? { leftOut: extras.leftOut } : {}),
+      ...(job.once ? { shownJob: job.id } : {}),
     }).finally(() => {
       jobRunsById.delete(job.id);
     });
+    if (job.once) endOnce(job.id, final, asked.pause, extras?.onEnd);
     if (!final) {
       noteRun(job.id, 'Not run: this app cannot read pages here.');
       return { kind: 'failed', message: 'This app cannot read pages here.' };
@@ -758,37 +862,57 @@ function runGamesJob(
   controls: JobControls,
 ): RunningJob {
   const asked = { pause: false };
-  // The games of a site's list run through the steps shown in Add: they say how far they are.
-  const unfollow = useGameSession.subscribe((state) => {
-    const session = state.session;
-    if (session?.catalogue !== what.catalogue) return;
-    const current = session.games.find((game) => game.id === state.current);
-    controls.report({
-      diagnostics: {
-        currentPage: current?.address ?? null,
-        pagesDone: Object.keys(session.results).length,
-        pagesFound: session.games.length,
-      },
-    });
-  });
+  const control: GamesJobControl = { stopped: false };
+  /** The session of the game read now (its game page, then its pages), to stop it. */
+  let run: ImportRun | null = null;
+  const answers: Record<string, number> = {};
+  // Each game's page and pages are read in sessions of the job's own, beside the steps of Add.
+  const hooks: JobSessionHooks = {
+    onRun(started) {
+      run = started;
+      jobRunsById.set(job.id, started);
+      if (control.stopped) started.stop();
+    },
+    onChange(state) {
+      const { needsYou, openPages, step } = runDiagnostics(state);
+      controls.report({ diagnostics: { openPages, step }, needsYou });
+    },
+    onAnswer(status) {
+      answers[String(status)] = (answers[String(status)] ?? 0) + 1;
+      controls.report({ diagnostics: { lastStatus: status, answers: { ...answers } } });
+    },
+    onWindows(count) {
+      controls.report({ diagnostics: { windows: count } });
+    },
+  };
   const done = (async (): Promise<JobEnd> => {
     try {
       const importers = await loadImporters();
       const importer = importers.find((one) => one.id === what.importerId);
       const first = what.games[0];
       if (importer && first) sitePauses.set(siteOfJob(what), sitePauseMs(importer, first.address));
-      const session = await runGamesOf({
-        importerId: what.importerId,
-        importerTitle: what.importerTitle,
-        site: what.site,
-        catalogue: what.catalogue,
-        system: what.system,
-        games: what.games,
-      });
-      if (!session) {
-        noteRun(job.id, 'Not run: games were being added already.');
-        return { kind: 'failed', message: 'Games were being added already.' };
-      }
+      const session = await runGamesJobSession(
+        {
+          importerId: what.importerId,
+          importerTitle: what.importerTitle,
+          site: what.site,
+          catalogue: what.catalogue,
+          system: what.system,
+          games: what.games,
+        },
+        hooks,
+        control,
+        (state, current) => {
+          const game = state.games.find((one) => one.id === current);
+          controls.report({
+            diagnostics: {
+              currentPage: game?.address ?? null,
+              pagesDone: Object.keys(state.results).length,
+              pagesFound: state.games.length,
+            },
+          });
+        },
+      );
       const added = Object.values(session.results).flatMap((result) =>
         result.kind === 'added' && result.partial !== true ? [result.packId] : [],
       );
@@ -802,16 +926,22 @@ function runGamesJob(
       if (session.stopped === null) return { kind: 'done', message: text };
       return asked.pause ? { kind: 'paused', message: text } : { kind: 'stopped', message: text };
     } finally {
-      unfollow();
+      jobRunsById.delete(job.id);
     }
   })();
+  const stop = () => {
+    control.stopped = true;
+    control.wake?.();
+  };
   return {
     pause() {
       asked.pause = true;
-      stopGames();
+      stop();
+      run?.stop();
     },
     cancel() {
-      stopGames();
+      stop();
+      if (run) cancelJobSession(run);
     },
     done,
   };

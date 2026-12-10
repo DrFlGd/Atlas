@@ -1,6 +1,14 @@
 import { mkdir } from 'node:fs/promises';
 import { expect, test } from './layout';
-import { DOWNLOADS_BUILD, SITE as PASTED, openedPages, realErrors, setUp, url } from './fakeShell';
+import {
+  DOWNLOADS_BUILD,
+  SITE as PASTED,
+  openedPages,
+  realErrors,
+  setMock,
+  setUp,
+  url,
+} from './fakeShell';
 import { collectErrors, openAdd, storedSetting, showAddWay } from './helpers';
 
 /**
@@ -124,5 +132,44 @@ test('saves imports as jobs, lists them in Downloads, changes them and runs thos
   await pagesRow.getByTestId('saved-job-remove').click();
   await pagesRow.getByTestId('saved-job-remove-confirm').click();
   await expect(jobs).toHaveCount(1);
+  expect(realErrors(errors)).toEqual([]);
+});
+
+test('pages read now from Add are a job of Downloads, and Add stays free beside it', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await setUp(page);
+  await openAdd(page);
+  const flow = page.getByTestId('library-flow');
+
+  // A game's page lists its maps; East Field holds the session until it is let go.
+  await page.getByTestId('add-map-url').fill(`${PASTED}/test-valley`);
+  await page.getByTestId('add-map-start').click();
+  await expect(flow).toHaveAttribute('data-phase', 'choose', { timeout: 30_000 });
+  await setMock(page, { hold: ['east-field'] });
+  await page.getByTestId('add-map-choose-confirm').click();
+
+  // Add shows it as it goes, and every other way of adding stays open beside it.
+  await expect(flow).toHaveAttribute('data-run', 'running', { timeout: 30_000 });
+  await expect(page.getByTestId('add-way-several')).toBeEnabled();
+  await expect(page.getByTestId('add-way-list')).toBeEnabled();
+  await page.getByTestId('all-downloads').click();
+  const job = page.getByTestId('downloads-panel').getByTestId('saved-job');
+  await expect(job).toHaveCount(1);
+  await expect(job).toHaveAttribute('data-state', /running|needs-you/u);
+
+  // Leaving it for another way lets it go on in Downloads; Add is free at once.
+  await openAdd(page);
+  await page.getByTestId('add-way-several').click();
+  await expect(flow).toHaveAttribute('data-phase', 'idle');
+  await expect(flow).toHaveAttribute('data-way', 'several');
+  await setMock(page, { hold: [] });
+
+  // Once it is done, it leaves Downloads: what it added stays.
+  await page.getByTestId('all-downloads').click();
+  await expect(page.getByTestId('downloads-panel').getByTestId('saved-job')).toHaveCount(0, {
+    timeout: 60_000,
+  });
   expect(realErrors(errors)).toEqual([]);
 });

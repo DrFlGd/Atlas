@@ -356,7 +356,19 @@ export type ImportPhase =
       importers: string[];
     }
   /** Several pages, one after another; `shownPackId` is the game shown when it ended. */
-  | { kind: 'run'; run: RunState; shownPackId: string | null; update: boolean }
+  | {
+      kind: 'run';
+      run: RunState;
+      shownPackId: string | null;
+      update: boolean;
+      /**
+       * The job of Downloads whose session this is: pages read now from Add
+       * are a job (see {@link readNow}), shown here while Add is left on it.
+       * Add stays free: leaving it, or another way of adding, lets the job
+       * go on in Downloads.
+       */
+      job?: string;
+    }
   /**
    * Pages that list others (game pages, a list of games, a site's list or
    * search for a game's name) being read, one at a time; `site` names the
@@ -421,6 +433,27 @@ export const useImport = create<{
 const setPhase = (phase: ImportPhase) => {
   useImport.setState({ phase });
 };
+
+/** The session (of a job started from Add) whose run Add shows now, if any. */
+let shownJobRun: number | null = null;
+/** The job whose session Add is to show once it starts (see {@link showJobInAdd}). */
+let pendingShownJob: string | null = null;
+/** The phase the job shown last gave Add: any other phase ends the showing. */
+let mirroredPhase: ImportPhase | null = null;
+useImport.subscribe((state) => {
+  if (shownJobRun !== null && state.phase !== mirroredPhase) {
+    shownJobRun = null;
+    mirroredPhase = null;
+  }
+});
+
+/** Add shows the session of job `jobId` once it starts (pages read now from Add); null: none. */
+export function showJobInAdd(jobId: string | null): void {
+  pendingShownJob = jobId;
+}
+
+/** Whether a phase is the run of a job, shown in Add: Add is free beside it. */
+export const isJobRun = (phase: ImportPhase): boolean => phase.kind === 'run' && !!phase.job;
 
 export {
   POLL_MS,
@@ -2115,6 +2148,8 @@ export async function cancelImport(): Promise<void> {
     report({ importerId: currentImporter, outcome: 'cancelled' });
   }
   currentRun?.cancel();
+  if (shownListing) cancelJobSession(shownListing.run);
+  shownListing = null;
   session++;
   setPhase({ kind: 'idle' });
   if (__ATLAS_DOWNLOADS__ && desktop && downloadsOffered(useAtlas.getState())) {
@@ -2134,7 +2169,9 @@ export const sessionGoing = (phase: ImportPhase): boolean =>
   phase.kind === 'waiting' ||
   phase.kind === 'converting' ||
   (phase.kind === 'browse' && !phase.ended) ||
-  ((phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running');
+  ((phase.kind === 'run' || phase.kind === 'listing') &&
+    phase.run.status === 'running' &&
+    !isJobRun(phase));
 
 /**
  * After a wiki was deleted to start it again from the beginning: the
@@ -2156,7 +2193,9 @@ export function resetImport(): void {
     (phase.kind === 'games' && phase.step === 'going') ||
     phase.kind === 'waiting' ||
     (phase.kind === 'browse' && !phase.ended) ||
-    ((phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running')
+    ((phase.kind === 'run' || phase.kind === 'listing') &&
+      phase.run.status === 'running' &&
+      !isJobRun(phase))
   ) {
     return;
   }
@@ -2260,7 +2299,7 @@ export async function submitAddresses(text: string): Promise<void> {
     });
     return;
   }
-  await startRun(checked, 0);
+  await readNow(checked, 0);
 }
 
 /** Whether a game read from this site with this importer is in the Library. */
@@ -2462,7 +2501,7 @@ export async function confirmChecked(): Promise<void> {
     return;
   }
   const importers = await loadImporters();
-  await startRun(
+  await readNow(
     checkAddresses(
       usable.map((address) => address.url),
       importers,
@@ -2500,6 +2539,9 @@ const REWRITE_PROGRESS_MS = 250;
 /** Stops the run, or the reading of game pages, after the page that is open now. */
 export function stopRun(): void {
   currentRun?.stop();
+  shownListing?.run.stop();
+  // The job of pages read now from Add, while Add shows it.
+  if (shownJobRun !== null) jobRuns.get(shownJobRun)?.stop();
 }
 
 const outcomeOf = (
@@ -2527,6 +2569,66 @@ const outcomeOf = (
  * of the pages read are followed (see `followLinks.ts`): the pages found
  * are added to the go, after the others: a go has no page limit.
  */
+/** Pages read now from Add, as a job of Downloads (see `importJobs.ts`, which sets it). */
+export interface ReadNow {
+  pages: JobPage[];
+  follow?: FollowLinks;
+  update?: boolean;
+  leftOut?: number;
+  /** Called with how the session ended, once it has: pages not read are kept for later. */
+  onEnd?: (final: RunState | null) => Promise<void>;
+}
+
+let readNowAsJob: ((read: ReadNow) => Promise<boolean>) | null = null;
+
+/** Set by `importJobs.ts`: makes pages read now from Add a job, started at once; false when it cannot. */
+export function setReadNowAsJob(read: ((read: ReadNow) => Promise<boolean>) | null): void {
+  readNowAsJob = read;
+}
+
+/**
+ * Reads pages now, from Add: as a job of Downloads started at once, which
+ * Add shows while it is left on it and which goes on when the person
+ * leaves it, so Add is free for the next address (L1); in the session of
+ * Add itself only when no job can be made (no jobs in this app, or the
+ * most jobs kept). `onEnd` hears how the session ended.
+ */
+async function readNow(
+  checked: readonly CheckedAddress<AtlasImporter>[],
+  leftOut: number,
+  options: { update?: boolean; follow?: ReadonlyMap<string, FollowLinks> } = {},
+  onEnd?: (final: RunState | null) => Promise<void>,
+): Promise<void> {
+  const pages: JobPage[] = checked.flatMap(({ url, importer, listed }) =>
+    importer
+      ? [
+          {
+            url,
+            title: listed?.title ?? url,
+            importerId: importer.id,
+            ...(listed?.group ? { group: listed.group } : {}),
+          },
+        ]
+      : [],
+  );
+  if (readNowAsJob && desktop && pages.length > 0) {
+    const follow = options.follow?.get(pages[0]!.importerId);
+    const made = await readNowAsJob({
+      pages,
+      ...(follow ? { follow } : {}),
+      ...(options.update ? { update: true } : {}),
+      ...(leftOut > 0 ? { leftOut } : {}),
+      ...(onEnd ? { onEnd } : {}),
+    });
+    if (made) return;
+  }
+  const final = await startRun(checked, leftOut, {
+    ...(options.update ? { update: true } : {}),
+    ...(options.follow ? { follow: options.follow } : {}),
+  });
+  await onEnd?.(final);
+}
+
 function startRun(...args: Parameters<typeof runPages>): ReturnType<typeof runPages> {
   return counted(() => runPages(...args));
 }
@@ -2542,9 +2644,11 @@ async function runPages(
     show?: boolean;
     /** A job's session, beside the session shown (see {@link JobSessionHooks}). */
     job?: JobSessionHooks;
+    /** The job's id, when Add is to show its session (see {@link showJobInAdd}). */
+    shownJob?: string;
   } = {},
 ): Promise<RunState | null> {
-  const { update = false, firstPauseMs = 0, follow, show = true, job } = options;
+  const { update = false, firstPauseMs = 0, follow, show = true, job, shownJob } = options;
   const shell = desktop;
   if (!shell) return null;
   const pages: {
@@ -2563,6 +2667,10 @@ async function runPages(
   // A job's session goes on beside the session shown; any other takes over from it.
   const id = job ? -++lastJobSession : ++session;
   if (job) jobSessions.set(id, job);
+  if (job && shownJob !== undefined && pendingShownJob === shownJob) {
+    pendingShownJob = null;
+    shownJobRun = id;
+  }
   const concurrency = (index: number) => {
     const page = pages[index]!;
     const site = sites[index];
@@ -2600,6 +2708,10 @@ async function runPages(
       sleep,
       onChange: (state) => {
         if (id === session) setPhase({ kind: 'run', run: state, shownPackId: null, update });
+        else if (shownJobRun === id) {
+          mirroredPhase = { kind: 'run', run: state, shownPackId: null, update, job: shownJob! };
+          setPhase(mirroredPhase);
+        }
         job?.onChange?.(state);
       },
       async groupEnded() {
@@ -2950,18 +3062,26 @@ async function runPages(
   rateStopped.delete(id);
   sharedAnswers.forget(id);
   sessionWindows.delete(id);
-  if (id !== session) return final;
+  // A job's session shown in Add (pages read now from Add) ends there as the session shown does.
+  const mirrored = shownJobRun === id;
+  if (id !== session && !mirrored) return final;
 
   // Show the game of the last map added, as after a single import.
   const last = final.pages.findLast(
     (page) => page.state.kind === 'added' && page.state.mapId !== undefined,
   )?.state;
   let shownPackId: string | null = null;
-  if (show && last?.kind === 'added' && last.mapId) {
+  if ((show || mirrored) && last?.kind === 'added' && last.mapId) {
     const entry = useAtlas.getState().catalog.find((p) => p.id === last.packId);
     if (entry && (await showMap(entry, last.mapId))) shownPackId = last.packId;
   }
   if (id === session) setPhase({ kind: 'run', run: final, shownPackId, update });
+  // Still shown: another step (Done, the next source found) may have taken Add meanwhile.
+  else if (mirrored && shownJobRun === id) {
+    mirroredPhase = { kind: 'run', run: final, shownPackId, update, job: shownJob! };
+    setPhase(mirroredPhase);
+    shownJobRun = null;
+  }
   return final;
 }
 
@@ -4286,10 +4406,25 @@ async function readListings(
   purpose: ListingPurpose,
   /** The site whose list or search is read, for the person. */
   siteName?: string,
+  /** A job's session (a games job's game pages), beside the steps of Add: shows nothing there. */
+  job?: JobSessionHooks,
 ): Promise<{ run: RunState; results: ListingResult[] } | null> {
   const shell = desktop;
   if (!shell) return null;
-  const id = ++session;
+  // A list is read in a session of its own: it never ends another session, and no other ends
+  // it. One read for Add is shown there, and a new one for Add, or Done, ends only it.
+  const id = -++lastJobSession;
+  jobSessions.set(id, job ?? {});
+  if (!job && shownListing) cancelJobSession(shownListing.run);
+  // Its own window, when a page of it is read in one, so it never takes another session's.
+  let own: { pages: PageWindows; bridge: ImportWindowBridge; slot: number } | undefined;
+  const windowOf = () => {
+    if (!own) {
+      const slot = takeSlot();
+      own = { pages: newPageWindows(), bridge: windowFor(shell, slot), slot };
+    }
+    return own;
+  };
   const results: ListingResult[] = [];
   // A finder's list grows by its next pages as they are read.
   const items = [...given];
@@ -4299,7 +4434,7 @@ async function readListings(
     {
       sleep,
       onChange: (state) => {
-        if (id === session) {
+        if (!job && shownListing?.id === id) {
           setPhase({
             kind: 'listing',
             run: state,
@@ -4307,6 +4442,7 @@ async function readListings(
             ...(siteName ? { site: siteName } : {}),
           });
         }
+        job?.onChange?.(state);
       },
       async importPage(index, url, update) {
         const item = items[index]!;
@@ -4322,6 +4458,7 @@ async function readListings(
               : site?.way === 'window' && part?.pageReader
                 ? 'window'
                 : undefined;
+        const inWindow = way !== 'browse' && !fetcherFor(item.importer, item.reading, url, way);
         const read = await readPage(
           shell,
           url,
@@ -4334,6 +4471,8 @@ async function readListings(
           null,
           null,
           way,
+          undefined,
+          inWindow ? windowOf() : undefined,
         );
         if (read.state !== 'ready') {
           if (read.state === 'cancelled') {
@@ -4390,12 +4529,36 @@ async function readListings(
     (index) => sitePauseMs(items[index]!.importer, items[index]!.url),
     items[0] ? pauseLeft(sitePauseMs(items[0].importer, items[0].url)) : 0,
   );
-  currentRun = run;
-  const final = await run.run();
-  if (currentRun === run) currentRun = null;
-  if (id !== session) return null;
+  jobRuns.set(id, run);
+  if (job) job.onRun?.(run);
+  else shownListing = { id, run };
+  sessionWindows.set(id, () => (own ? own.bridge.show() : Promise.resolve(false)));
+  const final = await run.run().finally(async () => {
+    jobRuns.delete(id);
+    sessionWindows.delete(id);
+    const window = own;
+    own = undefined;
+    if (window) {
+      await window.pages.close(window.bridge);
+      pageWindows.releasedAt = Math.max(pageWindows.releasedAt, window.pages.releasedAt);
+      slotsInUse.delete(window.slot);
+    }
+  });
+  // Ended by a new list for Add, by Done or by removing its job: what it read is not used.
+  const ended = !jobSessions.has(id);
+  jobSessions.delete(id);
+  sharedAnswers.forget(id);
+  rateStopped.delete(id);
+  if (!job) {
+    if (shownListing?.id !== id) return null;
+    shownListing = null;
+  }
+  if (ended) return null;
   return { run: final, results };
 }
+
+/** The list read for Add now (its session), if any: Stop and Done end it, and only it. */
+let shownListing: { id: number; run: ImportRun } | null = null;
 
 const canAdd = (importer: AtlasImporter, url: string) => {
   try {
@@ -4917,8 +5080,15 @@ export async function siteWayOf(
 export async function readGamePage(
   importer: AtlasImporter,
   url: string,
+  /** A games job's session, beside the steps of Add (see {@link JobSessionHooks}). */
+  job?: JobSessionHooks,
 ): Promise<{ run: RunState; pages: ListedPage[] | null; message: string | null } | null> {
-  const read = await readListings([{ url, importer, reading: 'game' }], 'catalogue-games');
+  const read = await readListings(
+    [{ url, importer, reading: 'game' }],
+    'catalogue-games',
+    undefined,
+    job,
+  );
   if (!read) return null;
   const result = read.results[0];
   if (result?.ok && 'pages' in result) return { run: read.run, pages: result.pages, message: null };
@@ -4932,17 +5102,16 @@ export async function readGamePage(
 export function addGamePages(
   importer: AtlasImporter,
   pages: readonly { url: string; title: string; group?: string }[],
+  /** A games job's session, beside the steps of Add (see {@link JobSessionHooks}). */
+  job?: JobSessionHooks,
 ): Promise<RunState | null> {
-  return startRun(
-    pages.map((page) => ({
-      url: page.url,
-      importer,
-      problem: null,
-      listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
-    })),
-    0,
-    { show: false },
-  );
+  const checked = pages.map((page) => ({
+    url: page.url,
+    importer,
+    problem: null,
+    listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
+  }));
+  return job ? runPages(checked, 0, { show: false, job }) : startRun(checked, 0, { show: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -4953,6 +5122,8 @@ export interface JobPage {
   url: string;
   title: string;
   importerId: string;
+  /** The heading it is filed under on its site's contents, when it has one. */
+  group?: string;
 }
 
 /**
@@ -5035,7 +5206,17 @@ export async function readsInAWindow(
  */
 export async function runJobPages(
   pages: readonly JobPage[],
-  options: { job?: JobSessionHooks; follow?: FollowLinks; firstPauseMs?: number } = {},
+  options: {
+    job?: JobSessionHooks;
+    follow?: FollowLinks;
+    firstPauseMs?: number;
+    /** Pages already in the maps folder are refreshed (Update), as the run says. */
+    update?: boolean;
+    /** Addresses left out before the run, for its counts. */
+    leftOut?: number;
+    /** The job's id, when Add shows its session (pages read now from Add). */
+    shownJob?: string;
+  } = {},
 ): Promise<RunState | null> {
   const importers = await loadImporters();
   const checked = pages.map((page) => {
@@ -5044,7 +5225,7 @@ export async function runJobPages(
       url: page.url,
       importer,
       problem: importer ? null : 'The importer that read this page is not in this app now.',
-      listed: { title: page.title },
+      listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
     };
   });
   const follow =
@@ -5055,11 +5236,17 @@ export async function runJobPages(
     show: false,
     ...(follow ? { follow } : {}),
     ...(options.firstPauseMs ? { firstPauseMs: options.firstPauseMs } : {}),
+    ...(options.update ? { update: true } : {}),
   };
+  const leftOut = options.leftOut ?? 0;
   // A job's session runs beside others: it is not counted among what the steps of adding wait for.
   return options.job
-    ? runPages(checked, 0, { ...settings, job: options.job })
-    : startRun(checked, 0, settings);
+    ? runPages(checked, leftOut, {
+        ...settings,
+        job: options.job,
+        ...(options.shownJob ? { shownJob: options.shownJob } : {}),
+      })
+    : startRun(checked, leftOut, settings);
 }
 
 // ---------------------------------------------------------------------------
@@ -5480,7 +5667,7 @@ export async function confirmChoice(): Promise<void> {
       follow.set(page.importerId, await followOf(page.importerId));
     }
   }
-  const final = await startRun(
+  await readNow(
     now.map((page) => ({
       url: page.url,
       importer: importers.find((i) => i.id === page.importerId) ?? null,
@@ -5489,8 +5676,8 @@ export async function confirmChoice(): Promise<void> {
     })),
     0,
     { update: phase.choice.mode === 'update', follow },
+    (final) => requeueUnread(now, final),
   );
-  await requeueUnread(now, final);
 }
 
 // ---------------------------------------------------------------------------
@@ -5633,7 +5820,7 @@ async function readChosen(
     ...(page.group ? { group: page.group } : {}),
     queues: true,
   }));
-  const final = await startRun(
+  await readNow(
     chosen.map((page) => ({
       url: page.url,
       importer,
@@ -5642,8 +5829,8 @@ async function readChosen(
     })),
     0,
     { follow: new Map([[importer.id, follow]]) },
+    (final) => requeueUnread(chosen, final),
   );
-  await requeueUnread(chosen, final);
 }
 
 /**
