@@ -148,6 +148,7 @@ interface ShellEvent {
    * `save`: the app saved a pack, made from the page at that address.
    * `delete`: the app deleted a pack (its id).
    * `styles`: the app asked for the style sheets kept for a game.
+   * `show`: the person brought the page window to the front ("Show its window").
    */
   what:
     | 'open'
@@ -160,7 +161,8 @@ interface ShellEvent {
     | 'source'
     | 'save'
     | 'delete'
-    | 'styles';
+    | 'styles'
+    | 'show';
   url: string | null;
   at: number;
   purpose?: string;
@@ -1031,6 +1033,10 @@ function installFakeShell({
         }
         return answer;
       }
+      case 'import_show':
+        // "Show its window": the page window open now is brought to the front.
+        if (current) shell.events.push({ what: 'show', url: current.url, at: Date.now() });
+        return current !== null;
       case 'import_close':
         if (current) shell.events.push({ what: 'close', url: current.url, at: Date.now() });
         current = null;

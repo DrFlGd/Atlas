@@ -2056,6 +2056,11 @@ export interface DesktopBridge {
      * null when it held nothing. Only in a build with downloads.
      */
     keepOffline(packId: string, slot?: number): Promise<OfflineKept | null>;
+    /**
+     * Brings the page window of `slot` to the front, because the person
+     * asked to see it ("Show its window"): false when it is not open.
+     */
+    show(slot?: number): Promise<boolean>;
     close(slot?: number): Promise<void>;
     /** Records how an import ended in the activity log. */
     report(report: ImportReport): Promise<void>;
@@ -2706,6 +2711,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
         ? (packId, slot) =>
             call('import_keep_offline', { packId, ...(slot !== undefined ? { slot } : {}) })
         : () => Promise.resolve(null),
+      show: (slot) => (slot === undefined ? call('import_show') : call('import_show', { slot })),
       close: (slot) => (slot === undefined ? call('import_close') : call('import_close', { slot })),
       report: (report) => call('import_report', { report }),
     },

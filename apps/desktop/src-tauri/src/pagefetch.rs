@@ -159,7 +159,13 @@ pub async fn fetch_page(address: &str) -> Result<FetchedPage, String> {
         body.extend_from_slice(&chunk[..chunk.len().min(room)]);
         if body.len() >= MAX_FETCHED_BYTES {
             // Anything more is not read: the answer is longer than this app keeps.
-            cut = cut || response.chunk().await.ok().flatten().is_some_and(|more| !more.is_empty());
+            cut = cut
+                || response
+                    .chunk()
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|more| !more.is_empty());
             break;
         }
     }

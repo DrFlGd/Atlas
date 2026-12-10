@@ -27,6 +27,7 @@ import {
   loadJobs,
   moveJob,
   pauseJob,
+  showJobWindow,
   removeJob,
   resumeJob,
   setJobOptions,
@@ -37,7 +38,7 @@ import {
   whyJobNeedsPerson,
   type ImportJob,
 } from '../state/importJobs';
-import { stopRun, useImport } from '../state/importing';
+import { showSessionWindow, stopRun, useImport } from '../state/importing';
 import { foundText, stopReasonText, waitingForPerson, type RunState } from '../state/importRun';
 import { runWhyItWaits } from '../state/pageWindow';
 import { useImportStatus } from '../state/importStatus';
@@ -632,19 +633,26 @@ export function ReaderRows({
 }
 
 /**
- * What a page that waits in its window may need from the person, and why
- * it waits when its reader or the window said. A page waits once it has
- * given nothing for a while: that may be a check that the reader is a
- * person, or a page that is slow. A notice or a banner on the page is
- * neither, and needs nothing.
+ * A page that waits in its window: the window wants the person's
+ * attention, and "Show its window" brings it to the front. Neutral: it
+ * never says what the page shows, only what its reader or the window said
+ * (`why`, in their own words), when they said something.
  */
 function WaitingNote({ why }: { why: string | null }) {
   return (
     <>
-      A page in its window has given nothing for a while.{why ? ` ${why}` : ''} If it asks you to
-      confirm you are a person, answer it there: Atlas never answers it. A notice or banner on the
-      page, such as news from the site, needs nothing from you.
+      The page’s window wants attention: press Show its window.{why ? ` ${why}` : ''} Whatever the
+      page shows, this app never answers it for you.
     </>
+  );
+}
+
+/** "Show its window": brings the page window of a job (or of the session shown) to the front. */
+function ShowWindow({ show, testId }: { show: () => void; testId: string }) {
+  return (
+    <button type="button" className="button button-small" data-testid={testId} onClick={show}>
+      Show its window
+    </button>
   );
 }
 
@@ -693,6 +701,12 @@ function SessionRow({ run, window }: { run: RunState; window: boolean }) {
           <span className="imp-note-text">
             <WaitingNote why={runWhyItWaits(run)} />
           </span>
+          <ShowWindow
+            testId="downloads-session-show-window"
+            show={() => {
+              void showSessionWindow();
+            }}
+          />
         </div>
       ) : null}
       <ReaderRows pages={open} window={window} lastStatus={null} />
@@ -934,6 +948,12 @@ function JobItem({
           <span className="imp-note-text">
             <WaitingNote why={d?.openPages.find((page) => page.waiting)?.why ?? null} />
           </span>
+          <ShowWindow
+            testId="saved-job-show-window"
+            show={() => {
+              void showJobWindow(job.id);
+            }}
+          />
           <button
             type="button"
             className="button button-small"

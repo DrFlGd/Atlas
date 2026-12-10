@@ -29,9 +29,7 @@ export function diagnosticsLines(
   const d = entry.diagnostics;
   const lines: string[] = [];
   if (entry.status === 'needs-you') {
-    lines.push(
-      'A page in its window has given nothing for a while. If it asks you to confirm you are a person, answer it there, and the job goes on.',
-    );
+    lines.push('The page’s window wants attention: press Show its window.');
   }
   if (entry.status === 'queued') {
     lines.push(

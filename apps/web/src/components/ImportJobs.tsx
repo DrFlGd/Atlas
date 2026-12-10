@@ -202,8 +202,8 @@ function JobRow({
       </span>
       {window && !person ? (
         <span className="muted small" data-testid="saved-job-window">
-          It reads in a window of this app. If a page asks you to confirm you are a person, the job
-          shows Needs you and waits for you there; other sites’ jobs go on.
+          It reads in a window of this app. If a page’s window wants attention, the job shows Needs
+          you, with Show its window; other sites’ jobs go on.
         </span>
       ) : null}
       {person ? (

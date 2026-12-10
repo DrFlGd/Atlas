@@ -18,6 +18,7 @@ import {
   resetImport,
   runJobPages,
   sessionGoing,
+  showSessionWindow,
   shownSessionSites,
   sitePauseMs,
   useImport,
@@ -587,6 +588,22 @@ export function moveJob(id: string, by: -1 | 1): void {
   engine?.step(id, by);
 }
 
+/** The runs of the pages jobs going now, by job, for "Show its window". */
+const jobRunsById = new Map<string, ImportRun>();
+
+/**
+ * "Show its window", on a job whose page wants attention: brings the page
+ * window of its session to the front (a games job's is the session shown in
+ * Add). Says so when no window of it is open.
+ */
+export async function showJobWindow(id: string): Promise<void> {
+  const job = get().jobs.find((one) => one.id === id);
+  const run = jobRunsById.get(id) ?? null;
+  if (job?.what.kind === 'pages' && !run) return;
+  const shown = await showSessionWindow(run);
+  if (!shown) notify('Its window is not open now.', 'info');
+}
+
 /** Runs one job, as the queue asks. */
 function startOne(id: string, controls: JobControls): RunningJob {
   const job = get().jobs.find((one) => one.id === id);
@@ -662,6 +679,7 @@ function runPagesJob(
   const hooks: JobSessionHooks = {
     onRun(started) {
       run = started;
+      jobRunsById.set(job.id, started);
       if (asked.cancel) cancelJobSession(started);
       else if (asked.pause) started.stop();
     },
@@ -690,6 +708,8 @@ function runPagesJob(
       job: hooks,
       firstPauseMs: controls.firstPauseMs,
       ...(job.follow ? { follow: job.follow } : {}),
+    }).finally(() => {
+      jobRunsById.delete(job.id);
     });
     if (!final) {
       noteRun(job.id, 'Not run: this app cannot read pages here.');

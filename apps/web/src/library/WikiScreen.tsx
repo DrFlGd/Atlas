@@ -408,7 +408,7 @@ export function WikiScreen({
                       : ''
                   }.${
                     progress?.waiting
-                      ? ` The page window is waiting for you: if the page asks you to confirm you are a person, answer it there. This app does not answer it for you.${progress.why ? ` ${progress.why}` : ''}`
+                      ? ` The page window is waiting for you: it wants attention, and Downloads can show it.${progress.why ? ` ${progress.why}` : ''} Whatever the page shows, this app never answers it for you.`
                       : ''
                   } Stop ends it after the pages open now.`
                 : tickedRows.length > 0

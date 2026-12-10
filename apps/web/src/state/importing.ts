@@ -555,8 +555,27 @@ function windowFor(shell: NonNullable<typeof desktop>, slot: number): ImportWind
     navigate: (url, reader, importer) => bridge.navigate(url, reader, importer, slot),
     poll: () => bridge.poll(slot),
     runOnce: (script, argument) => bridge.runOnce(script, argument, slot),
+    show: () => bridge.show(slot),
     close: () => bridge.close(slot),
   };
+}
+
+/** By session: brings its page window to the front, the one of a page that wants attention first. */
+const sessionWindows = new Map<number, () => Promise<boolean>>();
+
+/**
+ * "Show its window": brings the page window of a session to the front (a
+ * job's, by its run; else the session shown in Add), the window of a page
+ * that wants attention first. False when no window of it is open.
+ */
+export async function showSessionWindow(run?: ImportRun | null): Promise<boolean> {
+  let id: number | null = null;
+  if (run) {
+    for (const [one, going] of jobRuns) if (going === run) id = one;
+  }
+  if (id === null && (!run || run === currentRun)) id = session;
+  const show = id === null ? undefined : sessionWindows.get(id);
+  return show ? show().catch(() => false) : false;
 }
 
 /**
@@ -2839,6 +2858,15 @@ async function runPages(
     jobRuns.set(id, run);
     job.onRun?.(run);
   } else currentRun = run;
+  sessionWindows.set(id, () => {
+    const waiting = run.state.pages.findIndex(
+      (page) => page.state.kind === 'open' && page.state.attention === true,
+    );
+    const worker = waiting < 0 ? undefined : readBy.get(waiting);
+    const own = worker === undefined ? undefined : workerWindows.get(worker);
+    const bridge = own?.bridge ?? [...workerWindows.values()][0]?.bridge ?? shell.importWindow;
+    return bridge.show();
+  });
   // The pages of an importer that names addresses to fetch become guides.
   if (pages.length > 0 && pages.every((page) => page.importer.fetch)) {
     run.state = { ...run.state, guidePages: true };
@@ -2921,6 +2949,7 @@ async function runPages(
   });
   rateStopped.delete(id);
   sharedAnswers.forget(id);
+  sessionWindows.delete(id);
   if (id !== session) return final;
 
   // Show the game of the last map added, as after a single import.

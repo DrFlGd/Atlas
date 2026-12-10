@@ -1396,6 +1396,24 @@ impl Imports {
         lock(&self.session).is_some() || lock(&self.workers).values().any(Self::is_open)
     }
 
+    /// Brings this window to the front, at the person's request ("Show its
+    /// window" on a job that needs them): out of the task bar if it was
+    /// minimised, shown and focused. False when it is not open.
+    pub fn show<R: Runtime>(&self, app: &AppHandle<R>) -> bool {
+        let Some(window) = app.get_webview_window(&self.label) else {
+            return false;
+        };
+        #[cfg(desktop)]
+        {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        #[cfg(mobile)]
+        let _ = window;
+        true
+    }
+
     /// Closes this window, if it is open. The windows of other slots stay:
     /// each belongs to a session or job of its own, which closes it.
     pub fn close<R: Runtime>(&self, app: &AppHandle<R>) {

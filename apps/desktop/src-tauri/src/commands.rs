@@ -3283,8 +3283,7 @@ fn lock_poll(
 /// `lock_poll`) is read for a list (a game's pages, or games) rather than
 /// page data (a map page, or a checklist or guide page), for the wording of
 /// the log: each window its own, as jobs read side by side.
-fn lock_listing(
-) -> std::sync::MutexGuard<'static, std::collections::BTreeMap<Option<u32>, bool>> {
+fn lock_listing() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<Option<u32>, bool>> {
     static LISTING: std::sync::Mutex<std::collections::BTreeMap<Option<u32>, bool>> =
         std::sync::Mutex::new(std::collections::BTreeMap::new());
     LISTING
@@ -3376,6 +3375,29 @@ pub async fn import_run_once<R: Runtime>(
         .for_slot(slot)
         .run_once(&app, &script, &argument)
         .await
+}
+
+/// Brings the page window of `slot` to the front, because the person
+/// pressed "Show its window" on a job whose page wants attention. Only the
+/// app's own window may ask. False when that window is not open.
+#[tauri::command]
+pub async fn import_show<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    imports: State<'_, Imports>,
+    slot: Option<u32>,
+) -> Result<bool, String> {
+    if window.label() != crate::MAIN_WINDOW {
+        return Err("Only the app's own window can show a page window.".to_owned());
+    }
+    let shown = imports.for_slot(slot).show(&app);
+    if shown {
+        activity::info(
+            Area::Import,
+            "The person brought a page window to the front from Downloads",
+        );
+    }
+    Ok(shown)
 }
 
 #[tauri::command]

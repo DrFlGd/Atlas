@@ -145,6 +145,7 @@ macro_rules! viewer_commands {
             commands::import_open,
             commands::import_poll,
             commands::import_close,
+            commands::import_show,
             commands::import_navigate,
             commands::import_run_once,
             commands::import_report,
