@@ -14,6 +14,7 @@ import {
   checkOutcome,
   checkPictureTiles,
   fetchAddresses,
+  moreFetchAddresses,
   fetchVerdict,
   findImporter,
   findReader,
@@ -1508,7 +1509,16 @@ async function fetchPage(
     return { state: 'refused', message };
   };
   try {
-    for (const address of named.addresses) {
+    // The addresses named first, then once those more the importer names from what they gave.
+    const addresses = [...named.addresses];
+    let askedMore = false;
+    for (let at = 0; at < addresses.length || !askedMore; at++) {
+      if (at === addresses.length) {
+        askedMore = true;
+        addresses.push(...moreFetchAddresses(fetcher, url, fetched));
+        if (at === addresses.length) break;
+      }
+      const address = addresses[at]!;
       // The page of another anchor read before in this go or session: not asked for again.
       const before = anchoredPages.get(id, url, address);
       if (before) {

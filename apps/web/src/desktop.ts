@@ -1920,6 +1920,15 @@ export interface DesktopBridge {
     /** "Download location photos": the pictures a pack lists to be fetched later. */
     photosPlan(packId: string): Promise<PhotoPlan>;
     photosStart(packId: string): Promise<DownloadSnapshot>;
+    /**
+     * The pace of each site's pictures, by host (a host counts for the
+     * hosts under it), as the site rules files in force set it: photo jobs
+     * that start afterwards go at it. Optional: a shell without it keeps
+     * the download settings for every site.
+     */
+    photosSetPaces?(
+      paces: Readonly<Record<string, { pauseMs?: number; concurrency?: number }>>,
+    ): Promise<void>;
     /** "Download again at full size": the photos kept smaller, asked for once more each. */
     photosStartAgain(packId: string): Promise<DownloadSnapshot>;
     /** "Get this map's icons": downloads the pictures of the pack's types only. */
@@ -2623,6 +2632,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
             call<unknown>('import_files_download', { token, url, path }).then(bytesOf),
           photosPlan: (packId) => call('photos_plan', { packId }),
           photosStart: (packId) => call('photos_start', { packId }),
+          photosSetPaces: (paces) => call('photos_set_paces', { paces }),
           photosStartAgain: (packId) => call('photos_start_again', { packId }),
           photosStartTypes: (packId) => call('photos_start_types', { packId }),
           photosRetry: (packId, addresses) =>

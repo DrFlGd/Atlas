@@ -53,6 +53,8 @@ pub mod owngame;
 mod owngame_commands;
 pub mod ownlists;
 pub mod ownpictures;
+#[cfg(feature = "downloads")]
+mod packedbody;
 pub mod packfile;
 mod packs;
 #[cfg(feature = "downloads")]
@@ -265,6 +267,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         commands::tiles_snapshot,
         commands::photos_plan,
         commands::photos_start,
+        commands::photos_set_paces,
         commands::photos_start_again,
         commands::photos_start_types,
         commands::photos_retry,

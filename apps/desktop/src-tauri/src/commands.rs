@@ -931,6 +931,22 @@ pub async fn photos_start(manager: Manager<'_>, pack_id: String) -> Result<Snaps
     manager.start_photos(&pack_id)
 }
 
+/// The pace of each site's pictures, by host, as the site rules files in
+/// force set it (`pictures.pauseMs`, `pictures.concurrency`): photo jobs
+/// that start afterwards go at it.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn photos_set_paces(
+    manager: Manager<'_>,
+    paces: std::collections::HashMap<String, crate::tiles::manager::PicturePace>,
+) -> Result<(), String> {
+    if paces.len() > 10_000 {
+        return Err("Too many sites.".to_owned());
+    }
+    manager.set_picture_paces(paces);
+    Ok(())
+}
+
 /// "Get this map's icons": the pictures of the pack's types not here yet,
 /// as a photo job of their own.
 #[cfg(feature = "downloads")]

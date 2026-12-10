@@ -375,6 +375,7 @@ export async function applySitesTo(importer: AtlasImporter): Promise<void> {
       importer.id,
       builtInFiles(importer).map((file) => ({ name: file.name, own: false, rules: file.rules })),
     );
+    handPicturePaces();
     return;
   }
   try {
@@ -384,6 +385,73 @@ export async function applySitesTo(importer: AtlasImporter): Promise<void> {
   } catch (error) {
     console.error(error);
   }
+  handPicturePaces();
+}
+
+/** The pace of a site's pictures, as a rules file sets it (see {@link picturePacesOf}). */
+export interface PicturePace {
+  pauseMs?: number;
+  concurrency?: number;
+}
+
+/**
+ * The pace of each site's pictures that `files` set (`pictures.pauseMs`,
+ * `pictures.concurrency` of a part), by host: every host of the file and
+ * of the part's `pictures.hosts`, in lower case, without `www.` and
+ * without a `{game}.` in front (a host counts for the hosts under it). A
+ * file of the person's first; the first file that names a host sets its
+ * pace. A host no file sets a pace for is not listed: its pictures go at
+ * the person's download settings, one at a time.
+ */
+export function picturePacesOf(files: readonly AppliedSiteRules[]): Record<string, PicturePace> {
+  const paces: Record<string, PicturePace> = {};
+  const plain = (host: string) =>
+    host
+      .trim()
+      .toLowerCase()
+      .replace(/^\{game\}\./u, '')
+      .replace(/^www\./u, '');
+  for (const file of [...files.filter((one) => one.own), ...files.filter((one) => !one.own)]) {
+    if (!isSiteFile(file.rules)) continue;
+    const named = new Set<string>();
+    for (const part of file.rules.parts) {
+      if (isVideoPart(part)) continue;
+      const pictures = part.pictures as
+        { hosts?: readonly string[]; pauseMs?: number; concurrency?: number } | undefined;
+      if (pictures?.pauseMs === undefined && pictures?.concurrency === undefined) continue;
+      const pace: PicturePace = {
+        ...(pictures.pauseMs !== undefined ? { pauseMs: pictures.pauseMs } : {}),
+        ...(pictures.concurrency !== undefined ? { concurrency: pictures.concurrency } : {}),
+      };
+      for (const host of [...file.rules.site.hosts, ...(pictures.hosts ?? [])].map(plain)) {
+        if (host === '' || named.has(host) || Object.hasOwn(paces, host)) continue;
+        named.add(host);
+        paces[host] = pace;
+      }
+    }
+  }
+  return paces;
+}
+
+/** What the shell was last handed, as text, so that the same is not handed twice. */
+let handedPaces = '';
+
+/**
+ * Hands the shell the pace of each site's pictures that the files in force
+ * set ({@link picturePacesOf}): its photo jobs that start afterwards go at
+ * it. Nothing in an app without downloads. Never throws.
+ */
+function handPicturePaces(): void {
+  const tiles = desktop?.tiles;
+  if (!tiles?.photosSetPaces) return;
+  const paces = picturePacesOf([...inForce.values()].flat());
+  const text = JSON.stringify(paces);
+  if (text === handedPaces) return;
+  handedPaces = text;
+  tiles.photosSetPaces(paces).catch((error: unknown) => {
+    handedPaces = '';
+    console.error(error);
+  });
 }
 
 /**
