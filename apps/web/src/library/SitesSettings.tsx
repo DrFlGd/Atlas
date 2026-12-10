@@ -16,6 +16,7 @@ import {
   loadSites,
   removeSiteFile,
   saveSiteRulesFile,
+  showRulesTutorial,
   switchSite,
   trialInWords,
   trialRead,
@@ -33,6 +34,7 @@ import { rulesFileFor } from '../state/siteFacts';
 import { openSiteSetup } from '../state/siteSetup';
 import { RulesEditor } from './RulesEditor';
 import { RevertConfirm } from './RulesForm';
+import { RulesTutorial } from './RulesTutorial';
 import { AddedFile } from './SiteSwitchOn';
 
 /**
@@ -47,8 +49,9 @@ import { AddedFile } from './SiteSwitchOn';
  * person's ("Edit…"), a copy of a shipped file ("Edit a copy…") or a new
  * file ("New rules file…"); "Settings…", the same editor on the file's
  * settings as ordinary controls; "Back to the shipped file" on a file of
- * the person's that takes the place of a shipped file; and the guide and
- * the schema to save for writing one.
+ * the person's that takes the place of a shipped file; the guide and the
+ * schema to save for writing one; and "Rules file tutorial", where an
+ * importer comes with one (`RulesTutorial.tsx`).
  */
 export function SitesSettings() {
   const offered = useAtlas(sitesOffered);
@@ -56,6 +59,7 @@ export function SitesSettings() {
   const entries = useSites((s) => s.entries);
   const error = useSites((s) => s.error);
   const folder = useSites((s) => s.folder);
+  const tutorial = useSites((s) => s.tutorial !== null);
   const editorError = useRulesEditor((s) => s.error);
   const focus = useLibrary((s) => s.siteFocus);
   const [query, setQuery] = useState('');
@@ -108,7 +112,9 @@ export function SitesSettings() {
                 </span>
                 <span className="imp-pop-line">
                   The guide tells you, or anyone helping you, how to write a site rules file, and
-                  the schema describes its fields for a program that checks one.
+                  the schema describes its fields for a program that checks one. Where the importers
+                  come with a tutorial, “Rules file tutorial” shows it: how to add a site and how to
+                  fix a file, step by step.
                 </span>
               </>
             }
@@ -155,6 +161,19 @@ export function SitesSettings() {
               />
             </label>
             <span className="imp-grow" />
+            {tutorial ? (
+              <button
+                type="button"
+                className="button button-small"
+                data-testid="sites-tutorial"
+                title="How to add a site and fix a rules file, step by step"
+                onClick={() => {
+                  showRulesTutorial(true);
+                }}
+              >
+                Rules file tutorial
+              </button>
+            ) : null}
             <button
               type="button"
               className="button button-small"
@@ -209,6 +228,7 @@ export function SitesSettings() {
         </div>
       </section>
       <RulesEditor />
+      <RulesTutorial />
     </>
   );
 }

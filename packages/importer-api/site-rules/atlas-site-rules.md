@@ -25,9 +25,9 @@ You write a description of a site. You do not download the site. These rules hol
 
 **What you may read**
 
-- **Pages the owner saved come first.** Ask for a saved copy of the start page, two or three ordinary pages, and one page of each unusual form (a list page, a page with a table, a map page with its files).
-- **If you read the live site yourself,** read its `robots.txt` first and follow it. Then read at most ten pages, one at a time, with a pause of some seconds between them, under your own honest name. Never crawl the site to "see what is there": the sitemap or the menu tells you.
-- **Stop at the first refusal.** A refusal is an answer of 403 or 429, a page that asks whether you are a person, or a sign-in page. Do not try again another way. Write it in your report.
+- **Only pages the owner saved.** Ask for a saved copy of the start page, two or three ordinary pages, and one page of each unusual form (a list page, a page with a table, a map page with its files). Work from those files alone.
+- **Never read the live site yourself.** Do not send any request to the site, its `robots.txt` or its sitemap from your own machine or a cloud machine, not even one page. If you need another page, ask the owner to save it.
+- **If a saved page is a refusal** (a 403 or 429 page, a page that asks whether you are a person, or a sign-in page), do not look for another way in. Write it in your report.
 
 **What you never do**
 
@@ -47,7 +47,7 @@ You write a description of a site. You do not download the site. These rules hol
 Eight steps, in this order. Most sites need steps 1 to 3 and a file of ten lines.
 
 1. **Name the parts.** Decide what the site holds: a wiki (pages that link to each other), a guide (pages in a set order, such as a walkthrough), a map (locations on a picture), or several. One file holds all parts of one site, and they become one game in Atlas.
-2. **Look for a built-in reader.** Many wikis run on an engine the Importer already reads. The readers and the signs of each engine are in the last section of the guide your Importer saves (Settings, "Sites", "Save the guide…"); this public copy names none. With a built-in reader the part needs its type and its reader, and you can skip to step 6.
+2. **Look for a built-in reader.** Many wikis run on an engine the Importer already reads. The readers and the signs of each engine are in the last section of the guide your Importer saves (Settings, "Sites", "Save the guide…"); this public copy names none. Where your Importer comes with a tutorial, its Site rules screen shows it ("Rules file tutorial"): a step-by-step way in, with its messages and examples of the sites it reads. With a built-in reader the part needs its type and its reader, and you can skip to step 6.
 3. **Read `robots.txt` and the terms.** They decide which ways of reading you offer (see `reading`).
 4. **Find the list of pages.** In order of preference: a sitemap, a menu that lists every page, or the links from the start page.
 5. **Find the content in a page.** On three saved pages of different forms, find the one element that holds the article and nothing else, the title, and what inside the article is not content (menus, edit links, comment forms, advertising).
