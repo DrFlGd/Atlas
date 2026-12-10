@@ -207,7 +207,7 @@ const MENU_FROM_WORDS: Record<MenuFrom, string> = {
   side: 'The side menu only',
   both: 'The main part of the home page, then the side menu',
   main: 'The main part of the home page only',
-  top: 'The bar across the top of the pages; Atlas shows it across the top too (the Guide layout)',
+  top: 'The bar across the top of the pages; Atlas shows it across the top too (the layout “Menu across the top”)',
 };
 
 const LAYOUT_READ_WORDS: Record<LayoutRead, string> = {

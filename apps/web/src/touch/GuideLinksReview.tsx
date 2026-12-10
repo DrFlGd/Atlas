@@ -1,4 +1,4 @@
-import type { Candidate, PageMatch, TargetInfo } from '@atlas/core';
+import type { Candidate, PageMatch, SourceLabel, TargetInfo } from '@atlas/core';
 import type { LinkChoice } from '@atlas/schema';
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { UiIcon } from '../components/icons';
@@ -20,6 +20,7 @@ import {
 } from '../state/guideMatches';
 import type { LoadedGame } from '../state/store';
 import { openPlace } from './reader';
+import { usePageSources } from './sourceView';
 import { useTouch } from './state';
 
 /**
@@ -175,7 +176,10 @@ function ReviewGroup({
   action?: React.ReactNode;
 }) {
   const headingId = useId();
+  const sources = usePageSources(game);
   if (matches.length === 0) return null;
+  // The pages of the wiki or guide chosen in Guides first.
+  const ordered = sources.chosenFirst(matches, (match) => match.guideId);
   return (
     <section className="guide-links-group" aria-labelledby={headingId} data-testid={testId}>
       <div className="guide-links-group-head">
@@ -186,11 +190,12 @@ function ReviewGroup({
       </div>
       <p className="guide-links-group-line">{line}</p>
       <ul className="touch-plain-list guide-links-rows">
-        {matches.map((match) => (
+        {ordered.map((match) => (
           <ReviewRow
             key={match.guideId}
             game={game}
             match={match}
+            source={sources.several ? (sources.of(match.guideId)?.label ?? null) : null}
             choice={choices[match.guideId]}
             editable={editable}
           />
@@ -204,11 +209,14 @@ function ReviewGroup({
 function ReviewRow({
   game,
   match,
+  source,
   choice,
   editable,
 }: {
   game: LoadedGame;
   match: PageMatch;
+  /** The wiki or guide the page is of, where the game has several: its second line. */
+  source: SourceLabel | null;
   choice: LinkChoice | undefined;
   editable: boolean;
 }) {
@@ -235,6 +243,11 @@ function ReviewRow({
           <UiIcon name="book" size={18} />
           <span>{match.title}</span>
         </button>
+        {source ? (
+          <p className="guide-links-source" data-testid="link-row-source">
+            {source.host ? `${source.name} · ${source.host}` : source.name}
+          </p>
+        ) : null}
         <p className="guide-links-target" data-testid="link-target-text">
           {choice?.state === 'skipped' ? (
             'Skipped: not linked'

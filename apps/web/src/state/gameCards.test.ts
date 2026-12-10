@@ -16,6 +16,11 @@ describe('what a game holds, in a few words', () => {
     expect(cardWords({ maps: map(1), pages: null, inOrder: false })).toBe('1 map');
   });
 
+  it('says a pack of videos is a video guide, whether one video or a list of them', () => {
+    expect(cardWords({ maps: [], pages: 1, inOrder: false, video: true })).toBe('Video guide');
+    expect(cardWords({ maps: [], pages: 9, inOrder: true, video: true })).toBe('Video guide');
+  });
+
   it('says nothing of a game not read yet', () => {
     expect(cardWords(undefined)).toBe('');
   });

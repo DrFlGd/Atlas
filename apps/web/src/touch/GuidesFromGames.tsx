@@ -17,6 +17,7 @@ import {
   useSourceNames,
   useTitleOf,
 } from '../state/gameGroups';
+import { guideSource } from '../state/guideSources';
 import { useAtlas, type LoadedGame } from '../state/store';
 
 const NONE: readonly never[] = [];
@@ -78,32 +79,47 @@ export function GuidesFromGames({
         <>
           <h2 className="guide-links-group-title">Pages from other games</h2>
           <ul className="touch-plain-list guides-from-list">
-            {others.map((other) => (
-              <li key={other.gameId} className="guides-from-row" data-testid="guides-from-game">
-                <UiIcon name={other.pack.data.videos?.length ? 'video' : 'book'} size={18} />
-                <span className="guides-from-name">{other.title}</span>
-                {other.pack.data.videos?.length ? (
-                  <span className="guide-type-video" data-testid="guide-type-video">
-                    A video guide
+            {others.map((other) => {
+              // Named as the list of wikis and guides names it: by its site, then the host of
+              // its site. Pages for another game say which game.
+              const label = guideSource(game, other.gameId)?.label;
+              const name = label?.name ?? other.title;
+              const more = [
+                label?.host,
+                !other.ofTitle && other.title !== name ? `for ${other.title}` : null,
+              ].filter(Boolean);
+              return (
+                <li key={other.gameId} className="guides-from-row" data-testid="guides-from-game">
+                  <UiIcon name={other.pack.data.videos?.length ? 'video' : 'book'} size={18} />
+                  <span className="guides-from-name">
+                    {name}
+                    {more.length > 0 ? (
+                      <span className="guides-from-note"> · {more.join(' · ')}</span>
+                    ) : null}
                   </span>
-                ) : null}
-                {other.ofTitle ? (
-                  <span className="guides-from-note" data-testid="guides-from-title">
-                    With this title
-                  </span>
-                ) : editable ? (
-                  <button
-                    type="button"
-                    className="touch-text-button"
-                    onClick={() => {
-                      removeGuidesFrom(other.gameId);
-                    }}
-                  >
-                    Stop reading here
-                  </button>
-                ) : null}
-              </li>
-            ))}
+                  {other.pack.data.videos?.length ? (
+                    <span className="guide-type-video" data-testid="guide-type-video">
+                      Video guide
+                    </span>
+                  ) : null}
+                  {other.ofTitle ? (
+                    <span className="guides-from-note" data-testid="guides-from-title">
+                      With this title
+                    </span>
+                  ) : editable ? (
+                    <button
+                      type="button"
+                      className="touch-text-button"
+                      onClick={() => {
+                        removeGuidesFrom(other.gameId);
+                      }}
+                    >
+                      Stop reading here
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })}
             {missing.map((id) => (
               <li key={id} className="guides-from-row muted">
                 <span className="guides-from-name">
@@ -172,7 +188,7 @@ export function GuidesFromGames({
                       <span className="guides-entry-name">{other.title}</span>
                       {other.video ? (
                         <span className="guide-type-video" data-testid="guide-type-video">
-                          A video guide
+                          Video guide
                         </span>
                       ) : null}
                       {other.guides !== null ? (
@@ -210,8 +226,12 @@ export function TitleMaps({ game }: { game: LoadedGame }) {
   );
   if (withMaps.length === 0) return null;
   return (
-    <section className="guides-from" aria-label={`Maps of ${group.title}`} data-testid="title-maps">
-      <h2 className="guide-links-group-title">Maps of {group.title}</h2>
+    <section
+      className="guides-from"
+      aria-label={`Maps for ${group.title}`}
+      data-testid="title-maps"
+    >
+      <h2 className="guide-links-group-title">Maps for {group.title}</h2>
       <p className="guide-links-group-line">
         These pages are a source of {group.title}. Its pages show in Guides with every source.
       </p>

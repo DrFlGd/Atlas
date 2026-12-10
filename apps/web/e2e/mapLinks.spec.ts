@@ -6,9 +6,11 @@ import { expect, test } from './layout';
 /**
  * Links of a guide's pages to a location of a map (the manifest's
  * `mapLinks`): a made-up guide, a game of pages with no map, shown under
- * one title with the demo world. A link whose location the demo world has
- * is the app's own link and opens the map there, switching game from the
- * guide; one whose location no map has stays a web link. Nothing leaves
+ * one title with the demo world. Reading the guide from its title keeps
+ * the map source shown: a link whose location the demo world has is the
+ * app's own link and opens the map there. From the guide opened on its
+ * own, the link switches game to the map. A link whose location no map
+ * has stays a web link. Nothing leaves
  * this computer: the guide's links name hosts under `example.org`, and a
  * link to the web is never followed.
  */
@@ -118,7 +120,17 @@ async function oneTitle(page: Page): Promise<void> {
   await expect(page.getByTestId('title-row')).toHaveCount(1);
 }
 
-/** Opens the guide, a source of the title, on its page of chests. */
+/** The guide's page of chests, from the contents of the Guides shown. */
+async function openChests(page: Page): Promise<void> {
+  await openGuidesSection(page, 'Chests');
+  await page.getByTestId('guides-page-link').filter({ hasText: 'Chests of the isle' }).click();
+  await expect(page.getByTestId('guides-page')).toContainText('Three chests of the isle');
+}
+
+/**
+ * Reads the guide, a source of the title, on its page of chests: the map
+ * source of the title stays the game shown, with Guides on the guide.
+ */
 async function openGuidePage(page: Page): Promise<void> {
   const title = page.getByTestId('title-row');
   await title.getByTestId('title-sources-toggle').click();
@@ -127,9 +139,17 @@ async function openGuidePage(page: Page): Promise<void> {
     .getByTestId('title-source-open')
     .click();
   await expect(page.getByTestId('section-guides')).toHaveAttribute('aria-current', /page|true/);
-  await openGuidesSection(page, 'Chests');
-  await page.getByTestId('guides-page-link').filter({ hasText: 'Chests of the isle' }).click();
-  await expect(page.getByTestId('guides-page')).toContainText('Three chests of the isle');
+  await expect(page.getByTestId('guides-source-chip')).toHaveAttribute('data-source', GUIDE);
+  await openChests(page);
+}
+
+/** Opens the guide on its own, as a game of its own with no map, on its page of chests. */
+async function openGuideAlone(page: Page): Promise<void> {
+  await page.getByTestId('section-guides').click();
+  await page.getByTestId('guides-source-chip').click();
+  await page.getByTestId('guides-sources-menu').getByTestId('guides-source-alone').click();
+  await expect(page.getByTestId('guides-source-chip')).toHaveCount(0);
+  await openChests(page);
 }
 
 /** The guide page's links: found ones are buttons of the app, the others links to the web. */
@@ -163,8 +183,8 @@ test('a link of the guide opens its location on the map of the title, one not fo
   await oneTitle(page);
   await openGuidePage(page);
 
-  // The guide is shown, the map is another source of its title.
-  await expectLinks(page, true);
+  // The guide is read with the map of its title: the links are the game's own.
+  await expectLinks(page, false);
   await page.getByTestId('guides-page').getByRole('link', { name: 'own map' }).hover();
   await shot(page, '1-guide-page-desktop');
 
@@ -172,19 +192,17 @@ test('a link of the guide opens its location on the map of the title, one not fo
     .getByTestId('guides-page')
     .getByRole('button', { name: 'gilded chest', exact: true })
     .click();
-  // The demo world opens on its map, at the location.
+  // The map of the title, at the location.
   await expect(page.getByTestId('marker-count')).toHaveText('5,000');
   await expect(page.getByTestId('map-chip')).toContainText('The Sundered Isle');
   await expect(page.getByTestId('selected-name')).toHaveText('Gilded chest 1');
   await page.waitForTimeout(800);
   await shot(page, '2-map-after-following-desktop');
 
-  // With the map shown, Guides shows the guide the link was followed from, a source of
-  // the title chosen at its top, and a link leads to another map of the title.
+  // Guides still shows the guide, and a link leads to another map of the title.
   await page.getByTestId('section-guides').click();
   await expect(page.getByTestId('guides-source-chip')).toContainText('Isle Guide');
-  await openGuidesSection(page, 'Chests');
-  await page.getByTestId('guides-page-link').filter({ hasText: 'Chests of the isle' }).click();
+  await openChests(page);
   await expectLinks(page, false);
   await page
     .getByTestId('guides-page')
@@ -192,6 +210,18 @@ test('a link of the guide opens its location on the map of the title, one not fo
     .click();
   await expect(page.getByTestId('map-chip')).toContainText('The Hollow Deep');
   await expect(page.getByTestId('selected-name')).toHaveText('Iron-bound chest 3');
+
+  // The guide opened on its own is a game with no map: its link opens the demo world,
+  // another source of its title, on its map at the location.
+  await openGuideAlone(page);
+  await expectLinks(page, true);
+  await page
+    .getByTestId('guides-page')
+    .getByRole('button', { name: 'gilded chest', exact: true })
+    .click();
+  await expect(page.getByTestId('marker-count')).toHaveText('5,000');
+  await expect(page.getByTestId('map-chip')).toContainText('The Sundered Isle');
+  await expect(page.getByTestId('selected-name')).toHaveText('Gilded chest 1');
   expect(errors.filter((e) => !e.includes('404') && !e.includes('ERR_FAILED'))).toEqual([]);
 });
 
@@ -203,7 +233,7 @@ test('at phone size, the link opens the map of the title at its location', async
   await expect(page.getByTestId('marker-count')).toHaveText('5,000');
   await oneTitle(page);
   await openGuidePage(page);
-  await expectLinks(page, true);
+  await expectLinks(page, false);
   // Nothing wider than the screen.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,

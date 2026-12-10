@@ -164,6 +164,20 @@
   min-height: 40px;
 }
 
+/*
+ * A phone: the wiki or guide shown has the room, so its name and the host of its site are
+ * whole. The game beside it is its cover alone; the chip's label still says its name.
+ */
+@media (max-width: 520px) {
+  .guides-compact > .guides-chips:has(> .guides-sources) .game-chip {
+    flex: none;
+  }
+
+  .guides-compact > .guides-chips:has(> .guides-sources) .game-chip-name {
+    display: none;
+  }
+}
+
 .guides-head .guides-chips {
   flex: none;
 }
@@ -396,6 +410,15 @@
   border-radius: 999px;
   color: var(--atlas-muted);
   font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Under "Maps for <game>": the name of each map source of the game's title. */
+.game-switcher-source-name {
+  margin: 0;
+  padding: 8px 10px 2px;
+  color: var(--atlas-muted);
+  font-size: 13px;
   font-weight: 600;
 }
 

@@ -8,7 +8,7 @@ import { choosePlace } from './touch';
  * made-up wiki compared by name with its map (Waystones is sure, a type;
  * Stone wardens is sure, a location name; Wolves is unsure, only near
  * "Wolf den"; Regions and the others have no match), reviewed and
- * confirmed; "From the wiki" on a location's card; "Show on the map" on a
+ * confirmed; "From wikis and guides" on a location's card; "Show on the map" on a
  * page; a guide linked in a step of one's own list; the choices kept after
  * a reload; and the pages of another game (a wiki with no map) read with
  * the demo's map.
@@ -116,11 +116,11 @@ test.describe('on a computer', () => {
     await page.goto('./');
     await linkDemoPages(page);
 
-    // From the wiki, on the card of a waystone: the page of its type.
+    // From wikis and guides, on the card of a waystone: the page of its type.
     await page.getByTestId('section-map').click();
     await choosePlace(page, 'Thornwood waystone 1');
     const wiki = page.getByTestId('from-the-wiki');
-    await expect(wiki).toContainText('From the wiki');
+    await expect(wiki).toContainText('From wikis and guides');
     await expect(wiki.locator('.place-wiki-title')).toHaveText(
       'Waystones · about the type Waystone',
     );
@@ -371,8 +371,9 @@ test.describe('the pages of another game', () => {
     await reloadSaved(page);
     await expect(page.getByTestId('marker-count')).toHaveText('5,000');
     await choosePlace(page, 'Wolf den 1');
+    // The game has two wikis now: the card says which the page is of.
     await expect(page.getByTestId('from-the-wiki').locator('.place-wiki-title')).toHaveText(
-      'Wolf dens · about this location',
+      'Wolf dens · Isle Wiki · about this location',
     );
     await page.getByTestId('read-wiki-page').click();
     await expect(page.getByTestId('guides-page')).toHaveAttribute(

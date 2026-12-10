@@ -1,12 +1,18 @@
+import { groupOf, type SourceLabel } from '@atlas/core';
+import { parseId } from '@atlas/schema';
+import { useEffect } from 'react';
 import { GameCover } from '../components/GameCover';
 import { UiIcon } from '../components/icons';
-import { showMap, switchGame } from '../state/actions';
+import { showMap } from '../state/actions';
 import { openChecklist } from '../state/checklists';
 import { numberFormat } from '../state/derived';
+import { labelsOfSources, loadSourceFacts, useGameGroups, useTitleOf } from '../state/gameGroups';
+import { loadGuideLinks } from '../state/guideLinks';
 import { guidesOf } from '../state/guides';
 import { latestPlace, useRecentGames, type RecentGame } from '../state/recentGames';
 import { useAtlas } from '../state/store';
-import { openHome } from '../touch/gameSwitching';
+import { openHome, showInTitle } from '../touch/gameSwitching';
+import { TitleGuidesButton } from '../touch/GuideSwitcher';
 import { percentOf } from '../touch/listText';
 import { openPlace } from '../touch/reader';
 import { showSection } from '../touch/state';
@@ -17,7 +23,9 @@ import '../styles/gameHome.css';
  * What the Library shows of its games besides their names: a cover for
  * each (see `GameCover.tsx`), how much of a game is found, and "Carry
  * on", the games shown lately, each one press away from where the person
- * was in it (see `recentGames.ts`). Used by the Library of the desktop
+ * was in it (see `recentGames.ts`). A game shown under one title with
+ * others (see `state/gameGroups.ts`) has one card under "Carry on", for
+ * the source used last, with that source named in its line. Used by the Library of the desktop
  * app (`LibraryScreen.tsx`) and of the browser and Android builds
  * (`touch/GamesScreen.tsx`).
  */
@@ -25,12 +33,19 @@ import '../styles/gameHome.css';
 /** Games under "Carry on" at most. */
 const CARRY_ON = 3;
 
-/** Shows a game where the person was in it last. */
+/**
+ * Shows a game where the person was in it last. A wiki or guide of a title
+ * is read with the title's map source: the game does not become the wiki
+ * (see `showInTitle`).
+ */
 async function carryOn(game: RecentGame): Promise<void> {
   const place = latestPlace(game);
-  if (useAtlas.getState().game?.entry.id !== game.id) await switchGame(game.id);
+  if (await showInTitle(game.id, place?.kind === 'page' ? place.id : null)) return;
   const shown = useAtlas.getState().game;
   if (shown?.entry.id !== game.id) return;
+  // A page of another wiki or guide read with the game is there once the game's links are read.
+  if (place?.kind === 'page') await loadGuideLinks(shown).catch(() => undefined);
+  if (useAtlas.getState().game !== shown) return;
   if (place?.kind === 'map' && shown.pack.maps.has(place.id)) {
     showMap(place.id);
     showSection('map');
@@ -51,8 +66,42 @@ const PLACE_ICON = { map: 'map', page: 'book', list: 'checklist' } as const;
 export function CarryOn() {
   const catalog = useAtlas((s) => s.catalog);
   const recent = useRecentGames((s) => s.games);
+  const groups = useGameGroups((s) => s.groups);
+  const facts = useGameGroups((s) => s.facts);
   const here = new Set(catalog.map((entry) => entry.id));
-  const games = recent.filter((game) => here.has(game.id) && latestPlace(game)).slice(0, CARRY_ON);
+  // One card for each title: the source of it used last stands for it.
+  const titles = new Set<string>();
+  const games = recent
+    .filter((game) => {
+      if (!here.has(game.id) || !latestPlace(game)) return false;
+      const title = groupOf(groups, game.id)?.id ?? game.id;
+      if (titles.has(title)) return false;
+      titles.add(title);
+      return true;
+    })
+    .slice(0, CARRY_ON);
+  // The sources of the titles listed are named in their lines.
+  const titled = games.flatMap((game) => groupOf(groups, game.id)?.members ?? []);
+  const wanted = titled
+    .map((member) => member.gameId)
+    .filter((id) => here.has(id) && !facts[id])
+    .join('\n');
+  useEffect(() => {
+    if (wanted === '') return;
+    const ids = new Set(wanted.split('\n'));
+    void loadSourceFacts(catalog.filter((entry) => ids.has(entry.id)));
+  }, [wanted, catalog]);
+  /**
+   * The source a place is of, as its title's sources are named; null for a game under no
+   * title. Said only where it names a site: the game's own title is on the card already.
+   */
+  const sourceOf = (game: RecentGame): SourceLabel | null => {
+    const group = groupOf(groups, game.id);
+    const place = latestPlace(game);
+    if (!group || !place) return null;
+    const of = place.kind === 'page' ? (parseId(place.id)?.gameId ?? game.id) : game.id;
+    return labelsOfSources(group, catalog, facts).get(of) ?? null;
+  };
   // One game only is the game shown: its own sections are one press away already.
   if (games.length === 0 || catalog.length < 2) return null;
   return (
@@ -63,6 +112,9 @@ export function CarryOn() {
       <ul className="touch-plain-list carry-on-list">
         {games.map((game) => {
           const place = latestPlace(game)!;
+          const group = groupOf(groups, game.id);
+          const source = sourceOf(game);
+          const title = group?.title ?? game.title;
           const found =
             place.kind === 'map' && game.total > 0
               ? `, ${numberFormat.format(game.found)} of ${numberFormat.format(game.total)} found`
@@ -78,12 +130,15 @@ export function CarryOn() {
                   void carryOn(game);
                 }}
               >
-                <GameCover id={game.id} title={game.title} className="carry-on-cover" />
+                <GameCover id={game.id} title={title} className="carry-on-cover" />
                 <span className="carry-on-words">
-                  <span className="carry-on-name">{game.title}</span>
+                  <span className="carry-on-name">{title}</span>
                   <span className="carry-on-place">
                     {PLACE_WORD[place.kind]}: {place.name}
                     {found}
+                    {source?.named ? (
+                      <span data-testid="carry-on-source"> · {source.name}</span>
+                    ) : null}
                   </span>
                 </span>
                 <span className="carry-on-go">
@@ -111,8 +166,22 @@ export function FoundLine({ ids }: { ids: readonly string[] }) {
   );
 }
 
-/** "Open": a game's home page, from its cover in the desktop app's Library. */
+/**
+ * "Open": a game's home page, from its cover in the desktop app's Library.
+ * A title with wikis and guides has "Wikis and guides" under it, which
+ * lists them (see `GuideSwitcher.tsx`).
+ */
 export function OpenHomeButton({ id, title }: { id: string; title: string }) {
+  const group = useTitleOf(id);
+  return (
+    <>
+      <OpenButton id={id} title={title} />
+      {group ? <TitleGuidesButton group={group} className="cover-open cover-guides" words /> : null}
+    </>
+  );
+}
+
+function OpenButton({ id, title }: { id: string; title: string }) {
   return (
     <button
       type="button"

@@ -23,6 +23,8 @@ export interface GameCard {
   pages: number | null;
   /** Its pages are a guide, read in order; else a wiki. */
   inOrder: boolean;
+  /** It is a video guide: its pages are videos (its pack was made by the reader of videos). */
+  video?: boolean;
   /** The address of its cover's picture; null when it has none of its own. */
   cover: string | null;
 }
@@ -40,6 +42,15 @@ export const useGameCards = create<{
 export const mapThumbKey = (gameId: string, mapId: string) => `${gameId}\n${mapId}`;
 
 const known = new Map<string, Promise<GameCard>>();
+
+/** The importer a video guide's pack is saved under (see `videoImport.ts`). */
+const VIDEO_IMPORTER_ID = 'atlas-videos';
+
+/** The id of the importer a manifest says made its pack, where it says. */
+function importerId(manifest: Record<string, unknown>): unknown {
+  const source = isRecord(manifest.source) ? manifest.source : null;
+  return source && isRecord(source.importer) ? source.importer.id : undefined;
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -186,6 +197,7 @@ function cardOf(entry: PackEntry): Promise<GameCard> {
         ),
         pages,
         inOrder: record.pagesInOrder === true,
+        ...(importerId(record) === VIDEO_IMPORTER_ID ? { video: true } : {}),
         cover,
       };
     })();
@@ -246,12 +258,18 @@ export async function loadMapThumbs(game: LoadedGame): Promise<void> {
   }
 }
 
-/** What a game holds, in a few words: "Wiki, 2 maps". Empty when nothing is known. */
-export function cardWords(card: Pick<GameCard, 'maps' | 'pages' | 'inOrder'> | undefined): string {
+/**
+ * What a game holds, in a few words: "Wiki, 2 maps". Its pages go by their
+ * type, as everywhere: "Wiki", "Guide" or "Video guide". Empty when nothing
+ * is known.
+ */
+export function cardWords(
+  card: Pick<GameCard, 'maps' | 'pages' | 'inOrder' | 'video'> | undefined,
+): string {
   if (!card) return '';
   const words: string[] = [];
   if (card.pages === null ? card.maps.length === 0 : card.pages > 0) {
-    words.push(card.inOrder ? 'Guide' : 'Wiki');
+    words.push(card.video ? 'Video guide' : card.inOrder ? 'Guide' : 'Wiki');
   }
   if (card.maps.length > 0)
     words.push(card.maps.length === 1 ? '1 map' : `${card.maps.length} maps`);

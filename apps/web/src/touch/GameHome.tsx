@@ -1,5 +1,5 @@
 import { checklistTally, type ChecklistEntry } from '@atlas/core';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { GameCover } from '../components/GameCover';
 import { GlyphBadge, UiIcon } from '../components/icons';
 import { showMap } from '../state/actions';
@@ -7,25 +7,22 @@ import { openChecklist } from '../state/checklists';
 import { numberFormat, useSummary } from '../state/derived';
 import { loadGameCards, loadMapThumbs, mapThumbKey, useGameCards } from '../state/gameCards';
 import { useGameName } from '../state/gameGroups';
-import { guidesOf } from '../state/guides';
-import {
-  chooseGuideSource,
-  guideSourcesOf,
-  isReadInOrder,
-  loadReadLast,
-  sourcePages,
-  useGuideSources,
-  type GuideSource,
-} from '../state/guideSources';
-import { useGuideLinks } from '../state/guideLinks';
+import { guideSource } from '../state/guideSources';
 import { libraryOffered } from '../state/libraryView';
 import { useOwnLists } from '../state/ownLists';
-import { useOwnPages } from '../state/ownPages';
 import { useRecentGames } from '../state/recentGames';
 import { useAtlas, type LoadedGame } from '../state/store';
+import { readSource } from './gameSwitching';
+import { SourceRows } from './GuideSwitcher';
+import {
+  closeGuideSwitcher,
+  openGuideSwitcher,
+  typeCounts,
+  useGuideSwitcherOpen,
+  useShownSourceRows,
+} from './guideSwitcherState';
 import { ofText, percentOf } from './listText';
 import { everythingOf, listById } from './listViews';
-import { openPlace } from './reader';
 import { showSection } from './state';
 import { Meter, ProgressRing } from './widgets';
 import '../styles/gameHome.css';
@@ -38,13 +35,47 @@ import '../styles/gameHome.css';
  * the section it belongs to.
  *
  * It shows what the game holds on this device and where the person was:
- * the map shown last, the page read last and the list opened last (see
- * `recentGames.ts`) are one press away.
+ * the map shown last, the wiki or guide read last and the list opened last
+ * (see `recentGames.ts`) are one press away.
+ *
+ * Its wikis and guides are the one list the app shows everywhere (see
+ * `GuideSwitcher.tsx`): the chips at the top count them by type and lead
+ * to the list, the button "Read" opens the one read last, and the arrow
+ * beside it opens the list to choose another. The list stands above the
+ * maps, which show two rows until "All maps" is pressed, so a game with
+ * many maps does not push its guides out of sight.
  */
 
 /** Lists and types shown at most; the rest is one press away. */
 const LISTS_SHOWN = 5;
 const TYPES_SHOWN = 6;
+/** Rows of maps shown until "All maps" is pressed. */
+const MAP_ROWS = 2;
+
+/**
+ * How many columns a grid lays its children in, kept up to date as it is
+ * resized: for a list that shows whole rows only.
+ */
+function useGridColumns(): [React.RefObject<HTMLUListElement | null>, number] {
+  const grid = useRef<HTMLUListElement>(null);
+  const [columns, setColumns] = useState(3);
+  useEffect(() => {
+    const element = grid.current;
+    if (!element) return;
+    const measure = () => {
+      const count = getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length;
+      if (count > 0) setColumns(count);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  return [grid, columns];
+}
 
 export function GameHome() {
   const game = useAtlas((s) => s.game);
@@ -83,15 +114,16 @@ function Home({ game }: { game: LoadedGame }) {
   const name = useGameName(game);
   const thumbs = useGameCards((s) => s.mapThumbs);
   const recent = useRecentGames((s) => s.games.find((seen) => seen.id === game.entry.id));
-  // The pages of other games, and the person's own, change the sources.
-  useGuideLinks((s) => s.others);
-  const ownPages = useOwnPages();
-  const sourcesState = useGuideSources();
+  // The game's wikis and guides, as the list of them shows each (see `GuideSwitcher.tsx`).
+  const sources = useShownSourceRows(game);
   const ownLists = useOwnLists((s) => s.lists);
   const gameId = game.entry.id;
   const maps = game.pack.data.maps;
-  const sources = guideSourcesOf(game);
-  const sourceIds = sources.map((source) => source.gameId).join('\n');
+  const [allMaps, setAllMaps] = useState(false);
+  const [mapsGrid, mapColumns] = useGridColumns();
+  const switcherFrom = useId();
+  const mapsListId = useId();
+  const switcherOpen = useGuideSwitcherOpen(switcherFrom);
 
   useEffect(() => {
     void loadGameCards(catalog);
@@ -99,10 +131,6 @@ function Home({ game }: { game: LoadedGame }) {
   useEffect(() => {
     void loadMapThumbs(game);
   }, [game]);
-  useEffect(() => {
-    void loadReadLast(sourceIds === '' ? [] : sourceIds.split('\n'));
-  }, [sourceIds]);
-
   const lists = useMemo(() => {
     const everything = everythingOf(game);
     const own = ownLists.flatMap((list) => listById(game, list.checklist.id) ?? []);
@@ -129,16 +157,16 @@ function Home({ game }: { game: LoadedGame }) {
   const tally = summary?.pack ?? { found: 0, total: 0 };
   const value = percentOf(tally.found, tally.total);
   const lastMap = maps.find((map) => map.id === (recent?.map?.id ?? mapId)) ?? maps[0];
-  const contents = guidesOf(game).contents;
-  const lastPage = recent?.page ? contents.guide(recent.page.id) : undefined;
   const lastList = recent?.list ? listById(game, recent.list.id) : undefined;
-  const typeOf = (source: GuideSource) =>
-    isReadInOrder(source, sourcesState, ownPages) ? 'Guide' : 'Wiki';
-  const sourceName = (source: GuideSource) => (source.own ? name : source.title);
+  // What it holds, each a way to its card: "Maps 3", "Wikis 2", "Guides 1", "Lists 6".
   const chips = [
-    maps.length > 0 ? `Maps ${numberFormat.format(maps.length)}` : null,
-    ...new Set(sources.map(typeOf)),
-    lists.length > 0 ? `Lists ${numberFormat.format(lists.length)}` : null,
+    maps.length > 0
+      ? { words: `Maps ${numberFormat.format(maps.length)}`, card: 'game-home-maps' }
+      : null,
+    ...typeCounts(sources).map((words) => ({ words, card: 'game-home-sources' })),
+    lists.length > 0
+      ? { words: `Lists ${numberFormat.format(lists.length)}`, card: 'game-home-lists' }
+      : null,
   ].filter((chip) => chip !== null);
   const manifest = game.pack.manifest;
   const site = manifest.schemaVersion === 2 ? manifest.source?.site : undefined;
@@ -152,13 +180,23 @@ function Home({ game }: { game: LoadedGame }) {
     showMap(id);
     showSection('map');
   };
-  const openSource = (source: GuideSource, pageId?: string) => {
-    chooseGuideSource(game.pack.manifest.gameId, source.gameId);
-    showSection('guides');
-    if (pageId && contents.guide(pageId)) openPlace({ kind: 'page', guideId: pageId });
-    else openPlace({ kind: 'home', source: source.gameId });
+  // The wiki or guide "Read" opens: the one remembered for the game, else one read, else the first.
+  const toRead = sources.find((source) => source.current) ?? sources[0];
+  const toReadNamed = toRead ? (guideSource(game, toRead.id)?.label.named ?? true) : false;
+  const toCard = (id: string) => {
+    const card = document.getElementById(id)?.closest<HTMLElement>('.game-home-card');
+    if (!card) return;
+    card.scrollIntoView({ block: 'start', behavior: 'auto' });
+    card.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
   };
-  const firstSource = sources[0];
+  // Whole rows of maps, the map shown last among them.
+  const mapsShown = (() => {
+    const most = Math.max(1, mapColumns) * MAP_ROWS;
+    if (allMaps || maps.length <= most) return maps;
+    const first = maps.slice(0, most);
+    if (lastMap && !first.includes(lastMap)) first[most - 1] = lastMap;
+    return first;
+  })();
 
   return (
     <div className="touch-page game-home" data-testid="game-home" data-game={gameId}>
@@ -189,8 +227,19 @@ function Home({ game }: { game: LoadedGame }) {
             {chips.length > 0 ? (
               <ul className="touch-plain-list game-home-chips" aria-label="What it holds">
                 {chips.map((chip) => (
-                  <li key={chip} className="game-home-chip">
-                    {chip}
+                  <li key={chip.words}>
+                    <button
+                      type="button"
+                      className="game-home-chip"
+                      data-testid="game-home-chip"
+                      data-card={chip.card}
+                      title="Shows it below"
+                      onClick={() => {
+                        toCard(chip.card);
+                      }}
+                    >
+                      {chip.words}
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -235,25 +284,64 @@ function Home({ game }: { game: LoadedGame }) {
                 </span>
               </button>
             ) : null}
-            {firstSource ? (
-              <button
-                type="button"
-                className={lastMap ? 'touch-button' : 'touch-button touch-button-primary'}
-                data-testid="game-home-read"
-                onClick={() => {
-                  if (lastPage) {
-                    showSection('guides');
-                    openPlace({ kind: 'page', guideId: lastPage.id });
-                  } else openSource(firstSource);
-                }}
+            {toRead ? (
+              <div
+                className={`game-home-read${lastMap ? '' : ' game-home-read-primary'}`}
+                data-testid="game-home-read-group"
               >
-                <UiIcon name="book" size={18} />
-                <span className="game-home-action-text">
-                  {lastPage
-                    ? `Read on: ${lastPage.title}`
-                    : `Read the ${typeOf(firstSource).toLowerCase()}`}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  className={lastMap ? 'touch-button' : 'touch-button touch-button-primary'}
+                  data-testid="game-home-read"
+                  data-source={toRead.id}
+                  title={
+                    [
+                      toRead.host ? `${toRead.name} · ${toRead.host}` : null,
+                      toRead.lastRead
+                        ? `Opens at the page you last read: ${toRead.lastRead.title}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join('. ') || undefined
+                  }
+                  onClick={() => {
+                    readSource(toRead.id, toRead.lastRead?.id);
+                  }}
+                >
+                  <UiIcon name={toRead.type === 'Video guide' ? 'video' : 'book'} size={18} />
+                  <span className="game-home-action-text">
+                    {toReadNamed ? `Read: ${toRead.name}` : `Read the ${toRead.type.toLowerCase()}`}
+                  </span>
+                </button>
+                {sources.length > 1 ? (
+                  <button
+                    type="button"
+                    className={
+                      lastMap
+                        ? 'touch-button game-home-read-more'
+                        : 'touch-button touch-button-primary game-home-read-more'
+                    }
+                    aria-haspopup="dialog"
+                    aria-expanded={switcherOpen}
+                    aria-label={`Choose another wiki or guide for ${name}`}
+                    title="Choose another wiki or guide"
+                    data-testid="game-home-sources-open"
+                    onClick={(event) => {
+                      if (switcherOpen) closeGuideSwitcher();
+                      else {
+                        // Under the whole of the button, not its arrow alone.
+                        openGuideSwitcher(event.currentTarget, {
+                          from: switcherFrom,
+                          resume: true,
+                          anchor: event.currentTarget.closest('.game-home-read'),
+                        });
+                      }
+                    }}
+                  >
+                    <UiIcon name="chevronDown" size={16} strokeWidth={2} />
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             {lastList ? (
               <button
@@ -276,6 +364,27 @@ function Home({ game }: { game: LoadedGame }) {
 
         <div className="game-home-columns">
           <div className="game-home-column">
+            {sources.length > 0 ? (
+              <section className="game-home-card" aria-labelledby="game-home-sources">
+                <div className="game-home-card-head">
+                  <UiIcon name="book" size={16} />
+                  <h2 className="touch-group-title" id="game-home-sources">
+                    Wikis and guides for {name}
+                  </h2>
+                </div>
+                <div className="source-rows-inset">
+                  <SourceRows
+                    rows={sources}
+                    testId="game-home-source"
+                    go
+                    onChoose={(source) => {
+                      readSource(source.id, source.lastRead?.id);
+                    }}
+                  />
+                </div>
+              </section>
+            ) : null}
+
             {maps.length > 0 ? (
               <section className="game-home-card" aria-labelledby="game-home-maps">
                 <div className="game-home-card-head">
@@ -288,8 +397,13 @@ function Home({ game }: { game: LoadedGame }) {
                     {levels > 0 ? `, ${numberFormat.format(levels)} levels` : ''}
                   </span>
                 </div>
-                <ul className="touch-plain-list game-home-maps">
-                  {maps.map((map) => {
+                <ul
+                  ref={mapsGrid}
+                  className="touch-plain-list game-home-maps"
+                  id={mapsListId}
+                  data-all={allMaps || mapsShown.length === maps.length ? 'true' : 'false'}
+                >
+                  {mapsShown.map((map) => {
                     const mapTally = summary?.map(map.id);
                     const layers = game.pack.layersOf(map.id);
                     const thumb = thumbs[mapThumbKey(gameId, map.id)];
@@ -334,65 +448,25 @@ function Home({ game }: { game: LoadedGame }) {
                     );
                   })}
                 </ul>
-              </section>
-            ) : null}
-
-            {sources.length > 0 ? (
-              <section className="game-home-card" aria-labelledby="game-home-sources">
-                <div className="game-home-card-head">
-                  <UiIcon name="book" size={16} />
-                  <h2 className="touch-group-title" id="game-home-sources">
-                    Wikis and guides
-                  </h2>
-                </div>
-                <ul className="touch-plain-list game-home-rows">
-                  {sources.map((source) => {
-                    const pages = sourcePages(game, source);
-                    const readId = sourcesState.readLast[source.gameId];
-                    const read =
-                      (readId ? pages.find((page) => page.id === readId) : undefined) ??
-                      (lastPage && pages.some((page) => page.id === lastPage.id)
-                        ? lastPage
-                        : undefined);
-                    const inOrder = typeOf(source) === 'Guide';
-                    const at = read ? pages.findIndex((page) => page.id === read.id) + 1 : 0;
-                    const words = [
-                      `${numberFormat.format(pages.length)} ${pages.length === 1 ? 'page' : 'pages'}.`,
-                      read
-                        ? inOrder
-                          ? `Part ${numberFormat.format(at)} of ${numberFormat.format(pages.length)}: ${read.title}`
-                          : `You last read: ${read.title}`
-                        : source.site
-                          ? `From ${source.site}`
-                          : null,
-                    ].filter(Boolean);
-                    return (
-                      <li key={source.gameId}>
-                        <button
-                          type="button"
-                          className="game-home-row"
-                          data-testid="game-home-source"
-                          data-source={source.gameId}
-                          onClick={() => {
-                            openSource(source, read?.id);
-                          }}
-                        >
-                          <span className="game-home-row-icon" aria-hidden="true">
-                            <UiIcon name="book" size={18} />
-                          </span>
-                          <span className="game-home-row-words">
-                            <span className="game-home-row-name">
-                              {sourceName(source)}
-                              <span className="game-switcher-tag">{typeOf(source)}</span>
-                            </span>
-                            <span className="game-home-row-note">{words.join(' ')}</span>
-                          </span>
-                          <span className="game-home-row-go">{read ? 'Carry on' : 'Read'}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
+                {maps.length > mapsShown.length || allMaps ? (
+                  <button
+                    type="button"
+                    className="touch-text-button game-home-all-maps"
+                    aria-expanded={allMaps}
+                    aria-controls={mapsListId}
+                    data-testid="game-home-all-maps"
+                    onClick={() => {
+                      setAllMaps(!allMaps);
+                    }}
+                  >
+                    <UiIcon
+                      name={allMaps ? 'chevronUp' : 'chevronDown'}
+                      size={16}
+                      strokeWidth={2}
+                    />
+                    {allMaps ? 'Fewer maps' : `All ${numberFormat.format(maps.length)} maps`}
+                  </button>
+                ) : null}
               </section>
             ) : null}
           </div>

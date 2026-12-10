@@ -2689,12 +2689,26 @@ function SearchResults({
   const guidebookHits = useGuidebookHits(game.entry.id, query);
   const magazineHits = useMagazineHits(game.entry.id, query);
   const captionHits = useCaptionHits(game, query);
-  // A page of another source than the one shown says which, so the choice of source hides none.
-  const elsewhere = (guideId: string): string | null => {
-    if (view.sources.length < 2) return null;
-    const source = sourceOfEntry(game, guideId);
-    return source && source !== view.shown ? (view.names.get(source.gameId) ?? source.title) : null;
-  };
+  // With several wikis and guides, the pages found are listed under the one each is of, the
+  // one shown first, so the choice of source hides none and two pages of one name are told apart.
+  const groups = useMemo(() => {
+    if (view.sources.length < 2) return [{ source: undefined as SourceView['shown'], hits }];
+    const bySource = new Map<SourceView['shown'], GuideHit[]>();
+    for (const hit of hits) {
+      const source = sourceOfEntry(game, hit.guide.id);
+      bySource.set(source, [...(bySource.get(source) ?? []), hit]);
+    }
+    const order = [
+      ...(view.shown ? [view.shown] : []),
+      ...view.sources.filter((source) => source !== view.shown),
+      undefined,
+    ];
+    return order.flatMap((source) => {
+      const found = bySource.get(source);
+      return found ? [{ source, hits: found }] : [];
+    });
+  }, [game, hits, view.sources, view.shown]);
+  const headed = view.sources.length > 1;
   return (
     <div className="guides-results" data-testid="guides-results">
       <h1 className="guides-title">Search</h1>
@@ -2707,29 +2721,50 @@ function SearchResults({
               ? `No page has “${query.trim()}”.`
               : `${hits.length === 100 ? 'The first 100' : hits.length} page${hits.length === 1 ? '' : 's'} with “${query.trim()}”`}
       </p>
-      <ul className="touch-plain-list guides-entries">
-        {hits.map((hit) => (
-          <li key={hit.guide.id} className="guides-result-row" data-testid="guides-result-row">
-            <button
-              type="button"
-              className="guides-entry guides-result"
-              data-testid="guides-result"
-              onClick={() => {
-                openPlace({ kind: 'page', guideId: hit.guide.id });
-              }}
-            >
-              <span className="guides-result-title">{hit.guide.title}</span>
-              {hit.snippet ? <Snippet hit={hit} /> : null}
-              <ResultSource name={elsewhere(hit.guide.id)} />
-            </button>
-            <AddToBuildButton
-              game={game}
-              thing={{ name: hit.guide.title, guideId: hit.guide.id }}
-              small
-            />
-          </li>
-        ))}
-      </ul>
+      {groups.map(({ source, hits: found }) => (
+        <section
+          key={source?.gameId ?? ''}
+          className="guides-results-group"
+          aria-label={source ? `In ${source.label.name}` : undefined}
+          data-testid="guides-results-group"
+          data-source={source?.gameId}
+        >
+          {headed && source ? (
+            <h2 className="guides-results-source" data-testid="guides-result-source">
+              <span>{source.label.name}</span>
+              {source.label.host ? (
+                <span className="guides-results-source-host">{source.label.host}</span>
+              ) : null}
+              <span className="guides-results-source-count">
+                {found.length === 1 ? '1 page' : `${found.length} pages`}
+                {source === view.shown ? ' · shown' : ''}
+              </span>
+            </h2>
+          ) : null}
+          <ul className="touch-plain-list guides-entries">
+            {found.map((hit) => (
+              <li key={hit.guide.id} className="guides-result-row" data-testid="guides-result-row">
+                <button
+                  type="button"
+                  className="guides-entry guides-result"
+                  data-testid="guides-result"
+                  onClick={() => {
+                    openPlace({ kind: 'page', guideId: hit.guide.id });
+                  }}
+                >
+                  <span className="guides-result-title">{hit.guide.title}</span>
+                  {hit.snippet ? <Snippet hit={hit} /> : null}
+                </button>
+                <AddToBuildButton
+                  game={game}
+                  thing={{ name: hit.guide.title, guideId: hit.guide.id }}
+                  small
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       <CaptionResults
         results={captionHits}
         open={(result) => {
@@ -2739,17 +2774,6 @@ function SearchResults({
       <GuidebookResults hits={guidebookHits} query={query} />
       <GuidebookResults hits={magazineHits} query={query} heading="In magazines" />
     </div>
-  );
-}
-
-/** Under a result of another source than the one shown: which it is of. */
-function ResultSource({ name }: { name: string | null }) {
-  if (!name) return null;
-  return (
-    <span className="guides-result-source" data-testid="guides-result-source">
-      <UiIcon name="book" size={14} />
-      In {name}
-    </span>
   );
 }
 

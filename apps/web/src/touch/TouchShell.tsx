@@ -51,6 +51,7 @@ import type { Section } from './backStack';
 import { FiltersSheet, FiltersPanel, ChipRow } from './FiltersView';
 import { GameHome } from './GameHome';
 import { GameChip, GameSwitcher } from './GameSwitcher';
+import { GuideSwitcher } from './GuideSwitcher';
 import { useFollowRecentGames } from './gameSwitching';
 import { GamesScreen } from './GamesScreen';
 import { GuidesScreen } from './GuidesScreen';
@@ -352,6 +353,7 @@ export function TouchShell({
       {wide && editorMode !== 'edit' && !locating && !page ? <NextUpCard /> : null}
       <MapsMenu wide={wide} />
       <GameSwitcher wide={wide} />
+      <GuideSwitcher wide={wide} />
       <PackArrivalNote />
       <UpdateNotice />
       <TouchToast wide={wide} />
@@ -1214,7 +1216,7 @@ function MapsMenu({ wide }: { wide: boolean }) {
         data-testid="maps-menu"
       >
         <div className="touch-sheet-head">
-          <h2 className="touch-sheet-title">{sources ? `Maps of ${group.title}` : 'Maps'}</h2>
+          <h2 className="touch-sheet-title">{sources ? `Maps for ${group.title}` : 'Maps'}</h2>
           <button type="button" className="touch-round-button" aria-label="Close" onClick={close}>
             <UiIcon name="close" size={18} strokeWidth={1.8} />
           </button>
