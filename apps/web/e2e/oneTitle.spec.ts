@@ -443,7 +443,8 @@ test.describe('in Games', () => {
     await reloadShown(page);
     await page.getByTestId('section-guides').click();
     await expect(sections).toHaveText([/Basics/, /The isle/, /Gear/]);
-    await expect(page.getByTestId('guides-source-chip')).toHaveCount(0);
+    // The pages of the two map sources are still listed: each has pages of its own.
+    expect(await guideSources(page)).toEqual(['demo', 'isles-two']);
     expect(errors.filter((e) => !e.includes('404'))).toEqual([]);
   });
 
