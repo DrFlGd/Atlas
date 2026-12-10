@@ -87,7 +87,9 @@ describe('the guide', () => {
     // and the three examples of finding a game by its name (one with the game's other names).
     // And a video part, a part that keeps the site's own look, a part with rules for answers,
     // and a part whose menu names its sections. And a part with an offline copy of the site.
-    expect(blocks.length).toBe(28);
+    // And the limits of reading, the pace and sizes of pictures, a built-in reader's pages and
+    // limits, and the stills and frames of a video site.
+    expect(blocks.length).toBe(32);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {
@@ -230,13 +232,13 @@ describe('checking a file', () => {
             type: 'wiki',
             reader: 'example-engine',
             reading: { ways: ['fetch', 'fetch'], pause: 0.5 },
-            pages: { include: ['/**'] },
+            order: { from: 'menu' },
           },
         ];
       }),
     );
     expect(found.map((p) => p.field).sort()).toEqual([
-      'parts[0].pages',
+      'parts[0].order',
       'parts[0].reading.pause',
       'parts[0].reading.ways[1]',
     ]);
@@ -246,7 +248,7 @@ describe('checking a file', () => {
       'Part 1, reading.ways, entry 2: "fetch" is listed twice; list each way once.',
     );
     expect(texts).toContain(
-      'Part 1, pages: is a field of a wiki or guide part read by rules, not of this part.',
+      'Part 1, order: is a field of a guide part read by rules, not of this part.',
     );
   });
 

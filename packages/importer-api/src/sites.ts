@@ -16,7 +16,14 @@
 import { NO_LICENCE_RECORDED, isPageWidth, type PageWidth } from '@atlas/schema';
 import { isReadingWay, readsInWindow, type ReadingWay } from './fetching';
 import type { AtlasImporter } from './index';
-import type { LayoutRead } from './siteRules';
+import {
+  MAX_LINKS_AWAY,
+  MAX_PAGES_PER_SESSION,
+  MAX_PICTURE_CONCURRENCY,
+  MAX_STOP_AFTER_NO_DATA,
+  READING_WAIT_SECONDS,
+  type LayoutRead,
+} from './siteRules';
 import { answerRulesOf, type AnswerRules } from './answers';
 import { MAX_ADDRESS_BEGINNINGS, addressBeginningProblem, selectorProblem } from './sitePatterns';
 
@@ -126,6 +133,34 @@ export interface SiteInfo {
    * shown. An app that does not know it leaves it out.
    */
   offline?: SiteOffline;
+  /**
+   * Optional: the pace of the site's pictures, as its site rules file sets
+   * it (`pictures.pauseMs`, `pictures.concurrency`): the pause after each
+   * picture, in milliseconds, and the pictures fetched at once. Without
+   * them the app's download settings hold, one picture at a time.
+   */
+  picturePauseMs?: number;
+  pictureConcurrency?: number;
+  /**
+   * Optional: how long a window of the app waits for a page of the site,
+   * in seconds (`reading.waitSeconds`), within the limits an importer may
+   * set; the importer's own wait without it.
+   */
+  waitSeconds?: number;
+  /** Optional: pages in a row without their data before a session stops (`reading.stopAfterNoData`). */
+  stopAfterNoData?: number;
+  /**
+   * Optional: the pause before the window kept for a session moves to the
+   * next page of the site, where no `pauseMs` is set (`reading.windowPauseMs`).
+   */
+  windowPauseMs?: number;
+  /**
+   * Optional: how many steps of links a session may follow from the pages
+   * ticked (`pages.limits.linksAway`, and `contents.follow`), and how many
+   * pages one session may hold at most (`pages.limits.pagesPerSession`).
+   */
+  linksAway?: number;
+  pagesPerSession?: number;
 }
 
 /** Hosts, tool pages and selectors {@link SiteOffline} holds at most. */
@@ -454,7 +489,16 @@ export function siteInfoOf(
     permission,
     answers,
     offline,
+    picturePauseMs,
+    pictureConcurrency,
+    waitSeconds,
+    stopAfterNoData,
+    windowPauseMs,
+    linksAway,
+    pagesPerSession,
   } = given as Record<string, unknown>;
+  const whole = (value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
   if (typeof key !== 'string' || key.length > MAX_SITE_KEY_CHARS || !SITE_KEY.test(key)) {
     return fallback;
   }
@@ -498,6 +542,15 @@ export function siteInfoOf(
     ...permissionOf(permission),
     ...answersOf(answers),
     ...offlineOf(offline),
+    ...(whole(picturePauseMs, 0) ? { picturePauseMs } : {}),
+    ...(whole(pictureConcurrency, 1, MAX_PICTURE_CONCURRENCY) ? { pictureConcurrency } : {}),
+    ...(whole(waitSeconds, READING_WAIT_SECONDS.min, READING_WAIT_SECONDS.max)
+      ? { waitSeconds }
+      : {}),
+    ...(whole(stopAfterNoData, 1, MAX_STOP_AFTER_NO_DATA) ? { stopAfterNoData } : {}),
+    ...(whole(windowPauseMs, 0) ? { windowPauseMs } : {}),
+    ...(whole(linksAway, 0, MAX_LINKS_AWAY) ? { linksAway } : {}),
+    ...(whole(pagesPerSession, 1, MAX_PAGES_PER_SESSION) ? { pagesPerSession } : {}),
   };
 }
 
