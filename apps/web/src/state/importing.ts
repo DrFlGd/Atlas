@@ -63,6 +63,7 @@ import {
   type OriginalPage,
   type PageObservations,
   type PageStyles,
+  type PageVideoLink,
   type PictureSize,
   type PictureSummary,
   type PictureTiles,
@@ -204,7 +205,14 @@ import {
 } from './readingWays';
 import { SETTINGS, progressStore } from './services';
 import { applySitesTo, rulesPaceFor, videoSiteOf, videoSitesOn } from './siteRules';
-import { closeVideos, startVideos } from './videoImport';
+import { closeVideos, limitsFor, loadVideoTools, startVideos } from './videoImport';
+import {
+  loadPageVideoJobs,
+  pageVideoChoice,
+  queuePageVideos,
+  setPageVideoServices,
+  withPageVideosKept,
+} from './pageVideos';
 import { useAtlas } from './store';
 import {
   forgetSiteNotes,
@@ -296,6 +304,8 @@ export type ImportPhase =
       pictures?: boolean;
       /** Its location photos are downloaded after its map images (see `mapPhotos.ts`). */
       photos?: boolean;
+      /** The videos its pages show from video sites (see `pageVideos.ts`). */
+      pageVideos?: PageVideoLink[];
       /** A game of pages built again: where its pages are in its contents (see {@link pagesFiling}). */
       filing?: PagesFiling;
       /** A game of pages built again: whether its pages were laid out as a browser shows them. */
@@ -478,6 +488,22 @@ function loadImporter(entry: ImporterEntry): Promise<AtlasImporter> {
     loaded.set(entry.id, promise);
   }
   return promise;
+}
+
+/**
+ * The downloads of the videos the pages show (see `pageVideos.ts`): with
+ * the sites they are downloaded from and the video tools, as they are at
+ * each video's turn; the jobs left when the app closed go on.
+ */
+export function startPageVideos(): void {
+  if (!__ATLAS_DOWNLOADS__) return;
+  setPageVideoServices({
+    videoSite: async (url) => videoSiteOf(url, await videoSitesOn(await loadImporters())),
+    limits: (site, choice) =>
+      limitsFor(site, choice.quality, choice.captions, choice.captionLanguages),
+    toolsReady: async () => (await loadVideoTools())?.ready === true,
+  });
+  void loadPageVideoJobs();
 }
 
 /** Every importer of this build that loads. */
@@ -2524,6 +2550,9 @@ async function runPages(
   const { update = false, firstPauseMs = 0, follow, show = true, job } = options;
   const shell = desktop;
   if (!shell) return null;
+  // The videos the pages show, downloaded after the session as chosen when it started.
+  const videoChoice = pageVideoChoice();
+  const pageVideos = new Map<string, { game: string; page: string; links: PageVideoLink[] }>();
   const pages: {
     url: string;
     importer: AtlasImporter;
@@ -2705,6 +2734,17 @@ async function runPages(
           } else if (importer.fetch && outcome.kind === 'failed') {
             void noteWikiFailed(importer.id, url, outcome.message);
           }
+          if (outcome.kind === 'done' && outcome.pageVideos && videoChoice) {
+            const kept = pageVideos.get(outcome.packId);
+            if (kept) kept.links.push(...outcome.pageVideos);
+            else {
+              pageVideos.set(outcome.packId, {
+                game: outcome.summary.game,
+                page: url,
+                links: [...outcome.pageVideos],
+              });
+            }
+          }
           if (outcome.kind === 'done') {
             return {
               kind: 'added',
@@ -2859,6 +2899,13 @@ async function runPages(
     ),
   );
   for (const packId of withPhotos) fetchMapPhotos(packId);
+  // The videos the pages show, when the person asked for them: one job of Downloads a game.
+  if (videoChoice && pageVideos.size > 0) {
+    startPageVideos();
+    for (const [packId, { game, page, links }] of pageVideos) {
+      void queuePageVideos(packId, game, page, links, videoChoice);
+    }
+  }
   // The map images of the maps added, where the default settings of adding say so.
   void downloadAddedImages(
     new Set(
@@ -3093,6 +3140,8 @@ export function importContext(
     keepsPagesInOrder: true,
     // And the icons of a map's types, where the site's rules file says where they are.
     keepsTypePictures: true,
+    // An app that downloads names the videos the pages show, for the person to have them downloaded.
+    ...(__ATLAS_DOWNLOADS__ ? { pageVideos: true } : {}),
     // Built again from the pages kept, as the person asked: nothing is fetched.
     ...(rebuilt ? { rebuild: true } : {}),
     ...(listed ? { listed } : {}),
@@ -3184,9 +3233,19 @@ export function packSource(
 /** The pack's files as JSON text, with a manifest that describes it. */
 export function packFiles(pack: PackData): Record<string, string> {
   // The manifest says whether the pack keeps a wiki's look, so an app asks for `look.json` only then.
-  const { look: _kept, ...manifest } = pack.manifest;
+  // It says too whether videos a page shows are kept, so an app asks for `videos.json` then.
+  const { look: _kept, pageVideos: _videos, ...manifest } = pack.manifest;
+  const pageVideos = (pack.videos ?? []).some((video) => video.pageLinks);
   const files: Record<string, string> = {
-    [MANIFEST_FILE]: `${JSON.stringify(pack.look ? { ...manifest, look: true } : manifest, null, 2)}\n`,
+    [MANIFEST_FILE]: `${JSON.stringify(
+      {
+        ...manifest,
+        ...(pack.look ? { look: true } : {}),
+        ...(pageVideos ? { pageVideos: true } : {}),
+      },
+      null,
+      2,
+    )}\n`,
   };
   // Every file, an optional collection the pack leaves out as an empty one.
   for (const name of COLLECTION_NAMES) {
@@ -3465,12 +3524,14 @@ async function convertPage(
         };
       }
     }
+    // The videos its pages show that the app downloaded stay, though the importer wrote the pack again.
+    const pack = withPageVideosKept(outcome.pack, existing);
     // The pages kept with it, without their data: a wiki's can be many, and large.
     const stored = await library
       .importSourceList(outcome.packId, importer.id)
       .catch((): StoredPage[] => []);
     const app = useAtlas.getState().app;
-    const manifest = describePack(outcome.pack, {
+    const manifest = describePack(pack, {
       ...(existing?.manifest.schemaVersion === 2 && existing.manifest.created
         ? { created: existing.manifest.created }
         : {}),
@@ -3499,7 +3560,7 @@ async function convertPage(
         importedAt: page.importedAt,
         ...(outcome.mapId ? { mapId: outcome.mapId } : {}),
         pageData: page.pageData,
-        files: packFiles({ ...outcome.pack, manifest }),
+        files: packFiles({ ...pack, manifest }),
         ...(bundled ? { refreshBundled: true } : {}),
         // Pictures a page showed as the person browsed it, read from the page as it loaded them.
         ...(page.way === 'browse' && outcome.pictureFiles
@@ -3549,6 +3610,13 @@ async function convertPage(
       listsLocationPhotos(outcome.pack) &&
       (await photosWithMapOn());
     if (photos && show) fetchMapPhotos(outcome.packId);
+    // The videos its pages show: downloaded after, when the person asked for them.
+    const pageVideos = !rebuilt && outcome.pageVideos?.length ? outcome.pageVideos : null;
+    const videoChoice = pageVideos && show ? pageVideoChoice() : null;
+    if (pageVideos && videoChoice) {
+      startPageVideos();
+      void queuePageVideos(outcome.packId, outcome.summary.game, page.url, pageVideos, videoChoice);
+    }
     // A game of pages built again: how its pages are filed now.
     const filing = rebuilt && outcome.guideId ? pagesFiling(outcome.pack) : null;
     return {
@@ -3564,6 +3632,7 @@ async function convertPage(
       rebuilt,
       ...(pictures ? { pictures: true } : {}),
       ...(photos ? { photos: true } : {}),
+      ...(pageVideos ? { pageVideos } : {}),
       ...(filing ? { filing } : {}),
     };
   }

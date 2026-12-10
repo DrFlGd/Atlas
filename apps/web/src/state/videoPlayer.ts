@@ -37,6 +37,29 @@ export function shownVideo(game: LoadedGame, id: string): ShownVideo | null {
   );
 }
 
+const pageVideos = new WeakMap<object, Map<string, ShownVideo>>();
+
+/**
+ * The video a page shows by a link to `href` (a video's `pageLinks`), of
+ * the game or of a game read with it, when its file is here and this app
+ * plays it; null otherwise: the page keeps its link then.
+ */
+export function pageVideoOf(game: LoadedGame, href: string): ShownVideo | null {
+  const videos = guidesOf(game).videos;
+  let byLink = pageVideos.get(videos);
+  if (!byLink) {
+    byLink = new Map();
+    for (const shown of videos.values()) {
+      const playable = shown.url !== null && shown.video.file?.toLowerCase().endsWith('.mp4');
+      if (!playable) continue;
+      for (const link of shown.video.pageLinks ?? [])
+        if (!byLink.has(link)) byLink.set(link, shown);
+    }
+    pageVideos.set(videos, byLink);
+  }
+  return byLink.get(href) ?? null;
+}
+
 /** Asks the player of a video to start at a moment. */
 export function seekVideo(videoId: string, at: number): void {
   useVideoSeek.setState({ request: { videoId, at, seq: ++seq } });

@@ -451,6 +451,25 @@ describe('a video guide', () => {
     ).toEqual([]);
   });
 
+  it('names the addresses pages link to a video by, each for one video', () => {
+    const pack = videoPack();
+    const linked = (pageLinks: unknown) => ({
+      ...pack,
+      videos: [{ ...pack.videos[0]!, pageLinks }],
+    });
+    const address = 'https://clips.example.org/watch/crossing';
+    expect(packDataSchema.safeParse(linked([address])).success).toBe(true);
+    expect(packDataSchema.safeParse(linked([])).success).toBe(false);
+    expect(packDataSchema.safeParse(linked(['javascript:alert(1)'])).success).toBe(false);
+    // Read by an app that does not take them: left out, and the video is still read.
+    expect(packDataReadSchema.parse(linked('not a list')).videos?.[0]?.pageLinks).toBeUndefined();
+    const parsed = packDataSchema.parse(linked([address]));
+    const other = { ...parsed.videos![0]!, id: 'pages:video:other', file: 'videos/other.mp4' };
+    expect(checkPackIntegrity({ ...parsed, videos: [...parsed.videos!, other] })).toEqual([
+      expect.objectContaining({ path: 'videos[1].pageLinks[0]' }),
+    ]);
+  });
+
   it('keeps its files in videos/, as MP4', () => {
     const pack = videoPack();
     const bad = { ...pack, videos: [{ ...pack.videos[0]!, file: 'videos/../x.mp4' }] };

@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react';
 import { sitesOffered } from '../features';
 import { loadImporters, readsInAWindow, sitePaceOf } from './importing';
 import { RUN_PAUSE_MS } from './importRun';
-import { loadSites, rulesTypesFor, useSites, type SiteEntry } from './siteRules';
+import { loadSites, rulesShowVideos, rulesTypesFor, useSites, type SiteEntry } from './siteRules';
 import { useAtlas } from './store';
 
 /**
@@ -167,6 +167,12 @@ export interface AddressWhat {
   importer: string;
   /** The pictures of its pages come with them as they are read (`picturesWithPages`). */
   picturesWithPages: boolean;
+  /**
+   * Its pages may show videos from video sites, which can be downloaded
+   * after the session: its site's rules file names them (`article.videos`),
+   * or its importer says its pages may (`pageVideos`).
+   */
+  pageVideos: boolean;
 }
 
 const hostOrNull = (url: string): string | null => {
@@ -218,6 +224,7 @@ export async function whatAddressesAre(urls: readonly string[]): Promise<Address
         holds: holdsOf(reader.importer, url),
         importer: reader.importer.title,
         picturesWithPages: reader.importer.picturesWithPages === true,
+        pageVideos: reader.importer.pageVideos === true || rulesShowVideos(url),
       },
     ];
   });

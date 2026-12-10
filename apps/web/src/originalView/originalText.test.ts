@@ -19,7 +19,7 @@ import {
 const PACK = 'http://atlas-pack.localhost/ember/';
 
 describe('the frame of an original page', () => {
-  it('runs nothing and loads only the pack’s pictures and fonts', () => {
+  it('runs nothing and loads only the pack’s pictures, fonts and videos', () => {
     expect(ORIGINAL_FRAME_POLICY).toContain("default-src 'none'");
     expect(ORIGINAL_FRAME_POLICY).not.toContain('script-src');
     expect(ORIGINAL_FRAME_POLICY).toMatch(
@@ -27,6 +27,9 @@ describe('the frame of an original page', () => {
     );
     expect(ORIGINAL_FRAME_POLICY).toMatch(
       /font-src 'self' data: atlas-pack: http:\/\/atlas-pack\.localhost/u,
+    );
+    expect(ORIGINAL_FRAME_POLICY).toMatch(
+      /media-src 'self' data: atlas-pack: http:\/\/atlas-pack\.localhost/u,
     );
   });
 

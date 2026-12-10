@@ -16,11 +16,14 @@ import { UiIcon } from '../components/icons';
 import { downloadsOffered, sitesOffered } from '../features';
 import {
   PICTURES_DEFAULT_LABELS,
+  VIDEO_QUALITIES,
+  VIDEO_QUALITY_LABELS,
   clearThisTime,
   loadAddingDefaults,
   setThisTime,
   useAdding,
   useUsedAdding,
+  type VideoQuality,
 } from '../state/addingDefaults';
 import { closeAdding, submitAddresses, useImport, type ImportPhase } from '../state/importing';
 import { saveAddressesAsJob, useImportJobs } from '../state/importJobs';
@@ -306,6 +309,7 @@ function OneAddress() {
               urls={typed === 'address' ? addresses : []}
               holds={holds}
               picturesWithPages={what?.some((one) => one.picturesWithPages) ?? false}
+              pageVideos={what?.some((one) => one.pageVideos) ?? false}
             />
           </Step>
           {/* Sessions of earlier addresses: reachable here, never in place of the address typed now. */}
@@ -538,12 +542,15 @@ function AfterChoices({
   urls,
   holds,
   picturesWithPages,
+  pageVideos,
 }: {
   urls: readonly string[];
   /** What the addresses typed add, when that is one thing and known. */
   holds: FoundHolds | null;
   /** The pictures of their pages come with them as they are read. */
   picturesWithPages: boolean;
+  /** Their pages may show videos of video sites (their site's rules file reads them). */
+  pageVideos: boolean;
 }) {
   const used = useUsedAdding();
   const changed = useAdding((s) => Object.keys(s.thisTime).length > 0);
@@ -590,6 +597,50 @@ function AfterChoices({
               </InfoTip>
             </div>
           )}
+          {pageVideos ? (
+            <div className="add-after-row" data-testid="this-time-page-videos">
+              <Switch
+                checked={used.pageVideos}
+                testId="this-time-pageVideos"
+                onChange={(on) => {
+                  setThisTime('pageVideos', on);
+                }}
+              >
+                <strong>The pages’ videos</strong>
+                <small>
+                  {used.pageVideos
+                    ? 'Downloaded in Downloads after the session, for your own use; the pages then play them in place.'
+                    : 'Off: the pages keep a link to each video.'}
+                </small>
+              </Switch>
+              {used.pageVideos ? (
+                <label className="add-after-quality">
+                  <span>Quality</span>
+                  <select
+                    className="select"
+                    data-testid="this-time-pageVideos-quality"
+                    value={used.videoQuality}
+                    onChange={(event) => {
+                      setThisTime('videoQuality', event.target.value as VideoQuality);
+                    }}
+                  >
+                    {VIDEO_QUALITIES.map((quality) => (
+                      <option key={quality} value={quality}>
+                        {VIDEO_QUALITY_LABELS[quality]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <InfoTip label="About the pages’ videos" testId="add-page-videos-info">
+                A page that shows a video of a video site keeps a link to it. On, the videos are
+                downloaded once the pages are read, one at a time, under the video site’s rules
+                file, at the quality chosen here (or the best the site’s file allows) and with the
+                captions set under Settings, Adding. A video that cannot be downloaded stays a link,
+                and the activity log says why.
+              </InfoTip>
+            </div>
+          ) : null}
           <div className="add-after-row">
             <Switch
               checked={used.autoPack}

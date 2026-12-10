@@ -27,6 +27,9 @@ import { followAppLink } from '../state/checklists';
 import { entryLocations, showLocationsOnMap } from '../state/mapEntries';
 import { notedLocations, useOwnNotes } from '../state/ownNotes';
 import { pictureOf } from '../state/guides';
+import { pageVideoOf } from '../state/videoPlayer';
+import { PageVideos } from '../components/PageVideo';
+import { pageVideoRoot, type PageVideoSlot } from '../components/pageVideoRoot';
 import { useOriginals } from '../state/originals';
 import { useAtlas, type LoadedGame } from '../state/store';
 
@@ -165,7 +168,8 @@ function catchLinks(doc: Document, onTick: (id: string, found: boolean) => void)
       event.preventDefault();
       return;
     }
-    const link = linkAt(event.target);
+    // A link of a player the app put in the page is in its shadow root: the press is seen from there.
+    const link = linkAt(event.composedPath()[0] ?? event.target);
     if (!link) return;
     // Nothing in the frame opens by itself: the app opens it, or nothing does.
     event.preventDefault();
@@ -232,6 +236,40 @@ function marksOf(game: LoadedGame): MarksOf {
   };
 }
 
+/** A label before a link on a line of its own: a few words and a colon ("Video:"). */
+const LINE_LABEL = /^[^:]{0,40}:$/u;
+
+/**
+ * The places of a page for the videos it shows from video sites that the
+ * game keeps: each line that holds only a link to one (after a label such
+ * as "Video:", if any) has the app's player in place of the link. A link
+ * in a sentence stays a link.
+ */
+function pageVideoSlots(doc: Document, game: LoadedGame): PageVideoSlot[] {
+  const slots: PageVideoSlot[] = [];
+  for (const link of doc.querySelectorAll('a[href]')) {
+    const shown = pageVideoOf(game, link.getAttribute('href') ?? '');
+    const line = link.parentElement;
+    if (!shown || !line || !['P', 'DIV'].includes(line.tagName)) continue;
+    const others = [...line.childNodes].filter((node) => node !== link);
+    const label = others
+      .map((node) => node.textContent ?? '')
+      .join('')
+      .trim();
+    const onlyText = others.every(
+      (node) =>
+        node.nodeType === Node.TEXT_NODE ||
+        (node.nodeType === Node.ELEMENT_NODE &&
+          !(node as Element).matches('a, img, video, iframe') &&
+          !(node as Element).querySelector('a, img, video, iframe')),
+    );
+    if (!onlyText || (label !== '' && !LINE_LABEL.test(label))) continue;
+    const root = pageVideoRoot(line);
+    if (root) slots.push({ root, shown });
+  }
+  return slots;
+}
+
 /** Adds the app's own sheet to the frame's, for its marks. */
 function addMarksSheet(doc: Document): void {
   const view = doc.defaultView;
@@ -274,6 +312,8 @@ export function OriginalPage({
   const revision = useOriginals((s) => s.revision);
   // The page in the frame, once shown: the app's marks are written into it again as they change.
   const [shownDoc, setShownDoc] = useState<Document | null>(null);
+  // The videos the page shows that the game keeps, played where their links are.
+  const [videoSlots, setVideoSlots] = useState<PageVideoSlot[]>([]);
   const found = useAtlas((s) => s.found);
   const notes = useOwnNotes((s) => s.own);
   useEffect(() => {
@@ -310,6 +350,7 @@ export function OriginalPage({
         }),
         fitHeight(doc, el),
       );
+      setVideoSlots(pageVideoSlots(doc, game));
       setShownDoc(doc);
       setState('shown');
     })();
@@ -319,7 +360,7 @@ export function OriginalPage({
     };
   }, [game, file, revision]);
   if (state === 'failed') return <>{fallback}</>;
-  return (
+  const page = (
     <iframe
       ref={frame}
       className="original-frame"
@@ -330,5 +371,11 @@ export function OriginalPage({
       data-testid="original-page"
       data-state={state}
     />
+  );
+  return (
+    <>
+      {page}
+      {videoSlots.length > 0 ? <PageVideos slots={videoSlots} /> : null}
+    </>
   );
 }

@@ -31,6 +31,7 @@ import {
   pageKey,
   pageMeasureStep,
   pageTilesFit,
+  pageVideosOf,
   sceneBuildsOf,
   sameSite,
   siteNameOf,
@@ -190,6 +191,39 @@ describe('the demo importer', () => {
       expect(kept.ok && 'site' in kept).toBe(false);
     }
     expect(siteNameOf('x'.repeat(200))).toHaveLength(200);
+  });
+
+  it('takes the videos a page of a guide shows, each once, and none of a map', async () => {
+    const video = 'https://clips.example.org/watch/crossing';
+    expect(
+      pageVideosOf([
+        { url: video, words: '  Crossing\nthe Thornwood ' },
+        { url: video, words: 'Again' },
+        { url: 'https://clips.example.org/watch/ford' },
+        { url: 'javascript:alert(1)', words: 'No' },
+        { url: 'clips.example.org/watch/x', words: 'No address' },
+        { url: `https://clips.example.org/${'x'.repeat(2100)}`, words: 'Too long' },
+        'https://clips.example.org/watch/plain',
+        { url: 'https://clips.example.org/watch/long', words: 'w'.repeat(300) },
+      ]),
+    ).toEqual([
+      { url: video, words: 'Crossing the Thornwood' },
+      {
+        url: 'https://clips.example.org/watch/ford',
+        words: 'https://clips.example.org/watch/ford',
+      },
+      { url: 'https://clips.example.org/watch/long', words: 'w'.repeat(200) },
+    ]);
+    expect(pageVideosOf('not a list')).toEqual([]);
+    expect(
+      pageVideosOf(
+        Array.from({ length: 150 }, (_, i) => ({ url: `https://v.example.org/${i}`, words: 'v' })),
+      ),
+    ).toHaveLength(100);
+    // A page that became a map shows no videos the app takes.
+    const outcome = await demo.convert(page('east'), context());
+    const checked = checkOutcome({ ...outcome, pageVideos: [{ url: video, words: 'A video' }] });
+    expect(checked.ok && 'pageVideos' in checked).toBe(false);
   });
 
   it('explains data in the wrong shape and bundled games', async () => {

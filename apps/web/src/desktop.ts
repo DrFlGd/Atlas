@@ -316,7 +316,11 @@ export interface ImportReport {
     /** Reading game pages to update games started. */
     | 'update-started'
     /** A site answered a request with an error code or not at all: `answer` says what came back. */
-    | 'answer';
+    | 'answer'
+    /** The videos a game's pages show: queued, kept, paused, done. */
+    | 'page-videos'
+    /** A video a page shows was not kept (it stays a link), or a site stopped the download. */
+    | 'page-video-not-kept';
   packId?: string;
   mapId?: string;
   message?: string;
@@ -1800,6 +1804,18 @@ export interface VideoDownloaded {
   problem: VideoProblem | null;
 }
 
+/**
+ * Videos a game's pages show from a video site, downloaded after their
+ * session, for the shell to keep: the game's `videos.json` and, when
+ * their pictures change it, `pictures.json`, as JSON text, and the files
+ * of the downloads, each with its place in the pack.
+ */
+export interface KeepVideosRequest {
+  packId: string;
+  files: Record<string, string>;
+  videoFiles: { staged: string; file: string; to: string }[];
+}
+
 /** How far the video in hand is. */
 export interface VideoProgress {
   done: number;
@@ -2198,6 +2214,8 @@ export interface DesktopBridge {
     stop(): Promise<void>;
     /** Throws away downloads no saved guide took. */
     discard(staged: string[]): Promise<void>;
+    /** Keeps videos a game's pages show, downloaded after their session; the packs listed again. */
+    keep(request: KeepVideosRequest): Promise<Listing>;
   };
   /**
    * Keeping pack files of the games read from sites up to date in one
@@ -2548,6 +2566,7 @@ function noVideos(): DesktopBridge['videos'] {
     progress: missing,
     stop: missing,
     discard: missing,
+    keep: missing,
   };
 }
 
@@ -2804,6 +2823,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           progress: () => call('video_progress'),
           stop: () => call('video_stop'),
           discard: (staged) => call('video_discard', { staged }),
+          keep: (request) => call('video_keep', { request }),
         }
       : noVideos(),
     gameGroups: {

@@ -1690,6 +1690,59 @@ pub async fn library_save_import(
     saved
 }
 
+/// Keeps videos a game's pages show from a video site, downloaded after
+/// their session, and lists the packs again (see
+/// [`Library::keep_videos`]). The pictures of the game's pages that are
+/// coming in stop for the write and start again after it.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn video_keep(
+    library: LibraryState<'_>,
+    downloads: DownloadsState<'_>,
+    request: crate::library::KeepVideos,
+) -> Result<Listing, String> {
+    let pack_id = request.pack_id.clone();
+    let Some(photos_again) = downloads.stop_photos_and_wait(&pack_id, STOP_TIMEOUT).await else {
+        return Err(
+            "The pictures of this game are downloading and did not stop in time. Try again in a moment."
+                .to_owned(),
+        );
+    };
+    let library = Arc::clone(&library);
+    let kept = blocking(move || {
+        match library.keep_videos(&request) {
+            Ok(dir) => activity::info(
+                Area::Import,
+                format!(
+                    "Wrote the videos of the pages of {} ({} video files) to {}",
+                    short(&request.pack_id),
+                    request.video_files.len(),
+                    dir.display()
+                ),
+            ),
+            Err(error) => {
+                activity::warn(
+                    Area::Import,
+                    format!(
+                        "Could not keep the videos of the pages of {}: {error}",
+                        short(&request.pack_id)
+                    ),
+                );
+                return Err(error);
+            }
+        }
+        Ok(library.scan())
+    })
+    .await;
+    if photos_again {
+        downloads.start_photos(&pack_id);
+    }
+    if kept.is_ok() {
+        crate::keep::changed(&pack_id);
+    }
+    kept
+}
+
 /// What is kept of the style sheets of a game read from a wiki's pages
 /// (see `styles.rs`): nothing for a game without any.
 #[tauri::command]
@@ -3478,6 +3531,10 @@ pub enum ImportOutcome {
     UpdateStarted,
     /// A site answered with an error code or not at all.
     Answer,
+    /// The videos a game's pages show: a step of their download (`message`).
+    PageVideos,
+    /// The videos a game's pages show: one that was not kept, and why (`message`).
+    PageVideoNotKept,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3707,6 +3764,22 @@ fn answer_report_line(report: &ImportReport) -> (bool, String) {
     (true, line)
 }
 
+/// The line of a step of downloading the videos a game's pages show.
+fn page_videos_line(report: &ImportReport) -> (bool, String) {
+    let pack = report
+        .pack_id
+        .as_deref()
+        .map_or_else(|| "a game".to_owned(), short);
+    let message = report
+        .message
+        .as_deref()
+        .map_or_else(|| "no words given".to_owned(), short);
+    (
+        matches!(report.outcome, ImportOutcome::PageVideoNotKept),
+        format!("Videos of the pages of {pack}: {message}"),
+    )
+}
+
 /// The line an import report becomes.
 fn import_report_line(report: &ImportReport) -> (bool, String) {
     let importer = report
@@ -3728,6 +3801,9 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
         | ImportOutcome::ListingFailed
         | ImportOutcome::UpdateStarted => return listing_report_line(report),
         ImportOutcome::Answer => return answer_report_line(report),
+        ImportOutcome::PageVideos | ImportOutcome::PageVideoNotKept => {
+            return page_videos_line(report);
+        }
     };
     let mut line = format!("Import with importer {importer} {what}");
     if let Some(pack) = &report.pack_id {
@@ -3881,6 +3957,26 @@ mod tests {
         assert!(warn);
         assert!(line.ends_with("timed out | The page did not provide the map data"));
         assert!(serde_json::from_str::<ImportReport>(r#"{"outcome":"pwned"}"#).is_err());
+        let report: ImportReport = serde_json::from_str(
+            r#"{"importerId":null,"outcome":"page-videos","packId":"thornwood",
+                "message":"Kept “The bridge” from clips.example.org, 21 MB, for 2 pages"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            import_report_line(&report),
+            (
+                false,
+                "Videos of the pages of thornwood: Kept “The bridge” from clips.example.org, 21 MB, for 2 pages".to_owned()
+            )
+        );
+        let report: ImportReport = serde_json::from_str(
+            r#"{"importerId":null,"outcome":"page-video-not-kept","packId":"thornwood",
+                "message":"Not kept “The ford”: the site asked for a sign-in.\nIt stays a link."}"#,
+        )
+        .unwrap();
+        let (warn, line) = import_report_line(&report);
+        assert!(warn);
+        assert!(line.ends_with("the site asked for a sign-in. It stays a link."));
     }
 
     #[test]

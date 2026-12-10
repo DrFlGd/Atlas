@@ -27,8 +27,12 @@ import { FRAME_POLICY, keptAttribute } from '../layoutFrame/frameText';
 /** Where the pack's files are served: the app's own address, and the shell's `atlas-pack` protocol. */
 const PACK_SOURCES = "'self' data: atlas-pack: http://atlas-pack.localhost";
 
-/** The policy inside the frame of an original page: the layout frame's, with the pack's pictures and fonts. */
-export const ORIGINAL_FRAME_POLICY = `${FRAME_POLICY}; img-src ${PACK_SOURCES}; font-src ${PACK_SOURCES}`;
+/**
+ * The policy inside the frame of an original page: the layout frame's,
+ * with the pack's pictures and fonts, and its videos and their captions
+ * for a video the page shows that the game keeps.
+ */
+export const ORIGINAL_FRAME_POLICY = `${FRAME_POLICY}; img-src ${PACK_SOURCES}; font-src ${PACK_SOURCES}; media-src ${PACK_SOURCES}`;
 
 /** The frame's own document, given as text: empty, with its policy first. */
 export const ORIGINAL_FRAME_SHELL = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${ORIGINAL_FRAME_POLICY}"></head><body></body></html>`;

@@ -121,6 +121,12 @@ export function App() {
     if (configured) {
       void loadPadSettings();
       void loadSceneSettings();
+      // The videos of pages left downloading when the app closed go on.
+      if (__ATLAS_DOWNLOADS__) {
+        void import('./state/importing').then((importing) => {
+          importing.startPageVideos();
+        });
+      }
     }
   }, [configured]);
 
