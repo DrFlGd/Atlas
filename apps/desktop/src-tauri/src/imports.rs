@@ -2140,6 +2140,7 @@ impl JobsGoing {
         self.0.store(count, std::sync::atomic::Ordering::Relaxed);
     }
 
+    #[cfg(desktop)]
     pub fn get(&self) -> u32 {
         self.0.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -2147,6 +2148,7 @@ impl JobsGoing {
 
 /// The event the app's window gets, with how many jobs have not finished,
 /// when the person closes it while jobs of Downloads run.
+#[cfg(desktop)]
 pub const CLOSE_ASKED: &str = "close-asked";
 
 /// The person closes the app's window while jobs of Downloads have not
@@ -2184,9 +2186,11 @@ pub fn ask_before_close<R: Runtime>(
 /// The browser arguments of page windows on Windows: wry's own
 /// (`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`), and
 /// no slowing of the timers of a page whose window is hidden or covered.
+#[cfg(desktop)]
 const PAGE_WINDOW_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IntensiveWakeUpThrottling --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 
 /// The data folder page windows share on Windows (see `PAGE_WINDOW_BROWSER_ARGS`).
+#[cfg(desktop)]
 fn page_window_data<R: Runtime>(app: &AppHandle<R>) -> Option<std::path::PathBuf> {
     app.path()
         .app_local_data_dir()
