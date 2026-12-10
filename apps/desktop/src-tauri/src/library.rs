@@ -245,6 +245,45 @@ impl PackLock {
     }
 }
 
+impl PackLock {
+    /// [`PackLock::acquire`], waiting up to `wait` while another part of
+    /// the app holds the folder (a picture download, a pack being written):
+    /// for work that would otherwise be lost, such as an offline copy's
+    /// answers, which the page window holds no more.
+    pub fn acquire_waiting(pack_dir: &Path, wait: std::time::Duration) -> Result<Self, String> {
+        let until = std::time::Instant::now() + wait;
+        loop {
+            if std::time::Instant::now() >= until {
+                return Self::acquire(pack_dir);
+            }
+            if let Some(lock) = Self::try_quietly(pack_dir)? {
+                return Ok(lock);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
+
+    /// The lock when it is free now; `None` while another holds it.
+    fn try_quietly(pack_dir: &Path) -> Result<Option<Self>, String> {
+        let dir = pack_dir.join(META_DIR);
+        fs::create_dir_all(&dir)
+            .map_err(|error| format!("Cannot write to the pack folder: {error}"))?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(LOCK_FILE))
+            .map_err(|error| format!("Cannot write to the pack folder: {error}"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Self { _file: file })),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(error)) => {
+                Err(format!("Cannot lock the pack folder: {error}"))
+            }
+        }
+    }
+}
+
 /// A pack that comes with the app, in its resources.
 #[derive(Clone, Debug)]
 pub struct BundledPack {
@@ -3496,6 +3535,25 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.join("maps.json"), "[]").unwrap();
+    }
+
+    #[test]
+    fn a_waiting_lock_is_taken_once_the_folder_is_let_go() {
+        let dir = TempDir::new("pack-lock-waiting");
+        let held = PackLock::acquire(&dir.0).unwrap();
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            drop(held);
+        });
+        let started = std::time::Instant::now();
+        let lock = PackLock::acquire_waiting(&dir.0, std::time::Duration::from_secs(10));
+        free.join().unwrap();
+        assert!(lock.is_ok());
+        assert!(started.elapsed() >= std::time::Duration::from_millis(300));
+        drop(lock);
+        let other = PackLock::acquire(&dir.0).unwrap();
+        assert!(PackLock::acquire_waiting(&dir.0, std::time::Duration::from_millis(300)).is_err());
+        drop(other);
     }
 
     struct Setup {
