@@ -6,6 +6,7 @@ import {
   isMenuWayTo,
   menuWayOf,
   siteOf,
+  sourceLabels,
   stepsOfWay,
   withoutLedSteps,
   type ContentsEntry,
@@ -13,10 +14,12 @@ import {
   type GuideContents,
   type LandingGroup,
   type LoadedPack,
+  type SourceLabel,
 } from '@atlas/core';
 import { parseId, readOwnPagesFile, type GuideEntry } from '@atlas/schema';
 import { create } from 'zustand';
 import { saveSetting } from './actions';
+import { loadGameGroups, titleOf, useGameGroups } from './gameGroups';
 import { useGuideLinks } from './guideLinks';
 import { guidesOf, otherGuidesOf, type GameGuides } from './guides';
 import { ownPagesBackend, ownPagesOf, useOwnPages } from './ownPages';
@@ -44,9 +47,17 @@ import { useAtlas, type LoadedGame } from './store';
  * in the order of its contents, and it offers to continue at the page read
  * last.
  *
+ * A source is named by where it came from: its site's name, with the host
+ * of its site as a second line (see `sourceLabels` in core), never by the
+ * game's own name where anything else is known. Its type is "Wiki",
+ * "Guide" or "Video guide" (see {@link sourceType}).
+ *
  * Kept on this device, as settings, where other choices of a game are:
- * the source Guides showed last for each game (`guidesSource:<game id>`),
- * and the page read last in each guide (`guideReadLast:<source's game id>`).
+ * the source Guides showed last for each game, kept once for all the
+ * sources of a title, so it is the same whichever of them is shown
+ * (`guidesSource:<title id>`, or `guidesSource:<game id>` for a game under
+ * no title), and the page read last in each source
+ * (`guideReadLast:<source's game id>`).
  */
 
 /** A source of pages, as Guides shows it. */
@@ -58,8 +69,10 @@ export interface GuideSource {
   /** The pack's title. */
   title: string;
   pack: LoadedPack;
-  /** The site its pages were read from, where its pack records one. */
+  /** The host of the site its pages were read from, where its pack records one. */
   site: string | null;
+  /** Its name, and the host of its site as a second line (see `sourceLabels` in core). */
+  label: SourceLabel;
   /** The section of the contents that holds its pages; null for the game shown's own. */
   sectionId: string | null;
   /** Its home page, which its landing page shows; null for none. */
@@ -85,10 +98,46 @@ const known = new WeakMap<GameGuides, Sources>();
 /** The id of the section of the contents that holds another game's pages (see `guidesTogether`). */
 export const otherGameSection = (gameId: string) => `${gameId}:section:${OTHER_GAME_SECTION}`;
 
+/** What a pack's manifest says of where it came from. */
+interface FromFacts {
+  source?: {
+    pages?: readonly { url?: unknown }[];
+    site?: unknown;
+    importer?: { id?: unknown; title?: unknown };
+  };
+  madeInApp?: unknown;
+}
+
 /** The site a pack's pages were read from, where its manifest records one. */
 function siteOfPack(pack: LoadedPack): string | null {
-  const manifest = pack.manifest as { source?: { pages?: readonly { url?: unknown }[] } };
+  const manifest = pack.manifest as FromFacts;
   return siteOf(manifest.source?.pages);
+}
+
+/** What a pack says of itself to name it as a source (see `sourceLabels` in core). */
+function namingFacts(gameId: string, pack: LoadedPack) {
+  const manifest = pack.manifest as FromFacts;
+  const siteName = manifest.source?.site;
+  const importer = manifest.source?.importer?.title;
+  return {
+    gameId,
+    title: pack.manifest.title,
+    siteName: typeof siteName === 'string' ? siteName : null,
+    importerTitle: typeof importer === 'string' ? importer : null,
+    madeInApp: manifest.madeInApp === true,
+    site: siteOfPack(pack),
+  };
+}
+
+/** The importer a video guide's pack is saved under (see `videoImport.ts`). */
+const VIDEO_IMPORTER_ID = 'atlas-videos';
+
+/** Whether a pack is a video guide: made by the reader of videos, or every page of it is a video. */
+export function isVideoGuide(pack: LoadedPack): boolean {
+  const manifest = pack.manifest as FromFacts;
+  if (manifest.source?.importer?.id === VIDEO_IMPORTER_ID) return true;
+  const { guides, videos } = pack.data;
+  return (videos?.length ?? 0) > 0 && guides.length > 0 && guides.every((guide) => guide.video);
 }
 
 function sourcesFor(game: LoadedGame): Sources {
@@ -101,7 +150,7 @@ function sourcesFor(game: LoadedGame): Sources {
     otherGuidesOf(game).map((other) => [otherGameSection(other.gameId), other]),
   );
   const top = contents.browsable ? contents.top() : [];
-  const list: GuideSource[] = [];
+  const list: (Omit<GuideSource, 'label'> & { label?: SourceLabel })[] = [];
   const ownTop = top.filter((entry) => !others.has(entryIdOf(entry)));
   const ownHome = contents.homePage();
   const otherGames = new Set([...others.values()].map((other) => other.gameId));
@@ -144,6 +193,12 @@ function sourcesFor(game: LoadedGame): Sources {
       menu: otherTop.length > 0,
     });
   }
+  const labels = sourceLabels(list.map((source) => namingFacts(source.gameId, source.pack)));
+  for (const source of list) source.label = labels.get(source.gameId)!;
+  return keep(guides, list as GuideSource[]);
+}
+
+function keep(guides: GameGuides, list: GuideSource[]): Sources {
   const sources: Sources = {
     list,
     bySection: new Map(list.flatMap((s) => (s.sectionId ? [[s.sectionId, s] as const] : []))),
@@ -375,7 +430,7 @@ export interface GuideSourcesState {
   chosen: string | null;
   /** Whether what is kept of that game was read (`chosen` is then as kept, or chosen since). */
   ready: boolean;
-  /** The page read last in each guide, by the game id of its pages. */
+  /** The page read last in each source, by the game id of its pages. */
   readLast: Readonly<Record<string, string>>;
   /** Other games' own say on reading their pages in order, as their own pages file keeps it. */
   othersSay: Readonly<Record<string, boolean>>;
@@ -404,11 +459,28 @@ async function setting(key: string): Promise<unknown> {
 /** The page read last of these sources, read once in a session. */
 const readLastAsked = new Set<string>();
 
+/**
+ * Where the source chosen for a game is kept: under its title's id where it
+ * is shown under one title with other games, so the choice is the same
+ * whichever source of the title is shown; else under its own id.
+ */
+function chosenKey(gameId: string): string {
+  return SETTINGS.guidesSource(titleOf(gameId)?.id ?? gameId);
+}
+
 /** Reads what is kept of a game's Guides: the source shown last. Once per game. */
 export async function loadGuideSourcePrefs(gameId: string): Promise<void> {
   if (get().gameId === gameId) return;
   set({ gameId, chosen: null, ready: false, othersSay: {} });
-  const value = await setting(SETTINGS.guidesSource(gameId));
+  // The title the game is under says where its choice is kept.
+  if (useGameGroups.getState().status === 'idle') await loadGameGroups().catch(() => undefined);
+  if (get().gameId !== gameId) return;
+  const key = chosenKey(gameId);
+  let value = await setting(key);
+  // Kept by game before it was kept by title: read there once more.
+  if (typeof value !== 'string' && key !== SETTINGS.guidesSource(gameId)) {
+    value = await setting(SETTINGS.guidesSource(gameId));
+  }
   if (get().gameId !== gameId) return;
   // One chosen while it was read is newer.
   if (get().chosen === null && typeof value === 'string') set({ chosen: value });
@@ -443,10 +515,49 @@ export function chooseGuideSource(gameId: string, sourceId: string): void {
       ? { chosen: sourceId }
       : { gameId, chosen: sourceId, ready: true, othersSay: {} },
   );
-  saveSetting(SETTINGS.guidesSource(gameId), sourceId);
+  saveSetting(chosenKey(gameId), sourceId);
 }
 
-/** Keeps the page read last in a guide, to continue at. */
+/**
+ * The source of a game's Guides to read when the place shown says none:
+ * the one chosen last (remembered for the game's title), else the one the
+ * page read last is of (`lastPageId`), else one a page of was read, else
+ * the first.
+ */
+export function sourceToRead(
+  game: LoadedGame,
+  state: GuideSourcesState = get(),
+  lastPageId?: string | null,
+): GuideSource | undefined {
+  const { list, byGame } = sourcesFor(game);
+  const gameId = game.pack.manifest.gameId;
+  const chosen = state.gameId === gameId && state.chosen ? byGame.get(state.chosen) : undefined;
+  if (chosen) return chosen;
+  const lately =
+    lastPageId && guidesOf(game).contents.guide(lastPageId)
+      ? sourceOfEntry(game, lastPageId)
+      : undefined;
+  if (lately) return lately;
+  return list.find((source) => state.readLast[source.gameId] !== undefined) ?? list[0];
+}
+
+/** The types a source of pages has, as the app says them. */
+export type SourceType = 'Wiki' | 'Guide' | 'Video guide';
+
+/**
+ * A source's type: "Video guide" for a pack of videos, "Guide" for pages
+ * read in order (see {@link isReadInOrder}), else "Wiki".
+ */
+export function sourceType(
+  source: GuideSource,
+  state: GuideSourcesState = get(),
+  own = useOwnPages.getState(),
+): SourceType {
+  if (isVideoGuide(source.pack)) return 'Video guide';
+  return isReadInOrder(source, state, own) ? 'Guide' : 'Wiki';
+}
+
+/** Keeps the page read last in a source: a guide continues at it, and a list of sources says it. */
 export function noteReadInGuide(sourceId: string, guideId: string): void {
   if (get().readLast[sourceId] === guideId) return;
   readLastAsked.add(sourceId);
