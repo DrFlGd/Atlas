@@ -24,7 +24,10 @@ import { entryLocations, mapEntryOptions, putEntryOnMap, useMapEntries } from '.
 import { followMapLink, useMapLinks } from '../state/mapLinks';
 import { notify } from '../state/actions';
 import { desktop, offlineSiteHolds, openOfflineSite, packFolderOf } from '../desktop';
-import { TOOL_LINK_ATTRIBUTE } from '../markdown';
+import { PAGE_VIDEO_ATTRIBUTE, TOOL_LINK_ATTRIBUTE } from '../markdown';
+import { shownVideo } from '../state/videoPlayer';
+import { PageVideos } from './PageVideo';
+import { pageVideoRoot, sameSlots, type PageVideoSlot } from './pageVideoRoot';
 import { sourceOfEntry } from '../state/guideSources';
 import { EntryMenu, type EntryMenuAt } from './EntryMenu';
 import { useOwnPages } from '../state/ownPages';
@@ -102,6 +105,8 @@ export function MarkdownBody({
   const revision = useAtlas((s) => s.tileRevision);
   const [missingAt, setMissingAt] = useState<number | null>(null);
   const sorts = useRef<{ source: string; tables: PageSorts }>({ source, tables: new Map() });
+  // The videos the page shows from video sites that the game keeps: played where their links were.
+  const [videoSlots, setVideoSlots] = useState<PageVideoSlot[]>([]);
   // After every render: coloured words show their colours, and the page
   // shown anew has its tables sorted as chosen (another page, or the
   // page's text changed, starts in its own order).
@@ -218,6 +223,21 @@ export function MarkdownBody({
       entries,
     ],
   );
+  // The lines of the page that hold a video kept: found once the page is in place, before it is painted.
+  useLayoutEffect(() => {
+    const root = ref.current;
+    const found: PageVideoSlot[] = [];
+    if (root && game) {
+      for (const host of root.querySelectorAll(`[${PAGE_VIDEO_ATTRIBUTE}]`)) {
+        const shown = shownVideo(game, host.getAttribute(PAGE_VIDEO_ATTRIBUTE) ?? '');
+        const shadow = shown ? pageVideoRoot(host) : null;
+        if (shown && shadow) found.push({ root: shadow, shown });
+      }
+    }
+    // The page's HTML is set outside React's tree: the players follow it here, before it shows.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setVideoSlots((before) => (sameSlots(before, found) ? before : found));
+  }, [html, game, missingAt, revision]);
   const body = (
     <div
       ref={ref}
@@ -315,17 +335,18 @@ export function MarkdownBody({
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
-  return entryMenu ? (
+  return (
     <>
       {body}
-      <EntryMenu
-        at={entryMenu}
-        onClose={() => {
-          setEntryMenu(null);
-        }}
-      />
+      {videoSlots.length > 0 ? <PageVideos slots={videoSlots} /> : null}
+      {entryMenu ? (
+        <EntryMenu
+          at={entryMenu}
+          onClose={() => {
+            setEntryMenu(null);
+          }}
+        />
+      ) : null}
     </>
-  ) : (
-    body
   );
 }

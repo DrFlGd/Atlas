@@ -169,7 +169,72 @@ export interface MarkdownOptions {
    * after it (see `markdownEntries.ts`). Without it, no entry is marked.
    */
   mapEntries?: MapEntryOptions;
+  /**
+   * For a web link that stands on a line of its own (after a label such as
+   * "Video:", if any): the id of the pack's video whose file is here that
+   * a page shows by that address (a video's `pageLinks`), else null. The
+   * line becomes a place for the player ({@link PAGE_VIDEO_ATTRIBUTE}),
+   * with the link inside it for as long as no player is shown there.
+   */
+  pageVideo?: (href: string) => string | null;
 }
+
+/** The attribute of the line of a page where a video it shows is played (see {@link MarkdownOptions.pageVideo}). */
+export const PAGE_VIDEO_ATTRIBUTE = 'data-atlas-page-video';
+
+/** A label before a link on a line of its own: a few words and a colon ("Video:"). */
+const LINE_LABEL = /^\s*[^\s:][^:]{0,40}:\s*$/u;
+
+/**
+ * Whether a paragraph's inline tokens are one web link and nothing else,
+ * but for a label before it ({@link LINE_LABEL}, plain or emphasized) and
+ * spaces; the link's address when so.
+ */
+function lineLinkOf(children: readonly Token[]): string | null {
+  let at = 0;
+  const blank = (token: Token | undefined) => token?.type === 'text' && token.content.trim() === '';
+  const label = (token: Token | undefined) =>
+    token?.type === 'text' && LINE_LABEL.test(token.content);
+  while (blank(children[at])) at++;
+  // "Video: " as text, or "*Video:*" (with a space after it) emphasized.
+  if (label(children[at])) at += 1;
+  else if (
+    (children[at]?.type === 'em_open' || children[at]?.type === 'strong_open') &&
+    label(children[at + 1]) &&
+    (children[at + 2]?.type === 'em_close' || children[at + 2]?.type === 'strong_close')
+  ) {
+    at += 3;
+  }
+  while (blank(children[at])) at++;
+  if (children[at]?.type !== 'link_open') return null;
+  const href = String(children[at]!.attrGet('href') ?? '');
+  const close = children.findIndex((token, index) => index > at && token.type === 'link_close');
+  if (close < 0) return null;
+  for (let index = close + 1; index < children.length; index++) {
+    if (!blank(children[index]) && children[index]!.type !== 'softbreak') return null;
+  }
+  return /^https?:\/\//iu.test(href) ? href : null;
+}
+
+// A line that is only a link to a video the pack keeps for it: a place for its player.
+markdown.core.ruler.push('atlas_page_videos', (state) => {
+  const pageVideo = (state.env as MarkdownOptions | undefined)?.pageVideo;
+  if (!pageVideo) return;
+  const tokens = state.tokens;
+  for (let index = 0; index + 2 < tokens.length; index++) {
+    const open = tokens[index]!;
+    const inline = tokens[index + 1]!;
+    if (open.type !== 'paragraph_open' || open.hidden || inline.type !== 'inline') continue;
+    if (tokens[index + 2]!.type !== 'paragraph_close' || !inline.children) continue;
+    const href = lineLinkOf(inline.children);
+    const id = href ? pageVideo(href) : null;
+    if (!id) continue;
+    open.tag = 'div';
+    open.attrJoin('class', 'guide-page-video');
+    open.attrSet(PAGE_VIDEO_ATTRIBUTE, id);
+    tokens[index + 2]!.tag = 'div';
+  }
+});
 
 /** The attribute a web link to a tool of the game's site carries (see {@link MarkdownOptions.toolLink}). */
 export const TOOL_LINK_ATTRIBUTE = 'data-atlas-tool-link';

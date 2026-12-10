@@ -426,6 +426,20 @@ export function rulesTypesFor(url: string): ('map' | 'wiki' | 'guide')[] {
   return types;
 }
 
+/**
+ * Whether the site rules file in force that names the site of `url` says
+ * its pages show videos from other sites: a part read by rules whose
+ * `article` names them (`article.videos`).
+ */
+export function rulesShowVideos(url: string): boolean {
+  const first = siteFilesFor(url)[0];
+  return (
+    first?.rules.parts.some(
+      (part) => 'article' in part && typeof part.article.videos === 'string',
+    ) ?? false
+  );
+}
+
 /** The pace a site rules file in force sets for a site (see {@link rulesPaceFor}). */
 export interface RulesPace {
   /** The file's name. */

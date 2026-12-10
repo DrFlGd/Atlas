@@ -81,6 +81,8 @@ export const MAX_VIDEO_SECONDS = 360_000;
 export const MAX_CHAPTERS = 500;
 /** The most subtitle files one video may have. */
 export const MAX_SUBTITLES = 20;
+/** The most addresses pages may link to one video by (a video's `pageLinks`). */
+export const MAX_PAGE_LINKS_OF_VIDEO = 20;
 /**
  * Why a video's file is not in the pack, when it is not (see the video's
  * `notKept`):
@@ -352,6 +354,16 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
    */
   const lookKeptSchema = z.literal(true);
 
+  /**
+   * The pack's `videos.json` holds videos its pages show in place of a
+   * link (a video's `pageLinks`): only `true`, set by the app when it
+   * writes such videos, so an app asks for the file for such a pack too,
+   * whose pages name no video by id. Optional; an app that does not know
+   * it shows the links. Read leniently: a value that cannot be read is
+   * left out.
+   */
+  const pageVideosKeptSchema = z.literal(true);
+
   const manifestBase = {
     gameId: gameIdSchema,
     /** Display name of the pack. */
@@ -370,6 +382,7 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
     toolLinks: toolLinksSchema,
     pagesInOrder: reading ? descriptive(pagesInOrderSchema) : pagesInOrderSchema.optional(),
     look: reading ? descriptive(lookKeptSchema) : lookKeptSchema.optional(),
+    pageVideos: reading ? descriptive(pageVideosKeptSchema) : pageVideosKeptSchema.optional(),
   };
 
   /** The program that wrote a pack: an app or a command-line tool, and its version. */
@@ -1072,6 +1085,15 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
     notKept: optionalEnum(z.enum(VIDEO_NOT_KEPT)),
     /** What the site or the app said, in a sentence, when its file is not here. */
     notKeptReason: z.string().trim().max(500).optional(),
+    /**
+     * For a video a page of the pack showed from a video site, downloaded
+     * after the page was read: the addresses the pages' text links to it
+     * by, as written there. A page shows the video in place of such a
+     * link, where the link stands on a line of its own, while its file is
+     * here; else the link stays. Added without a schema version change;
+     * apps before it leave it out and show the link.
+     */
+    pageLinks: lenient(z.array(webUrl).min(1).max(MAX_PAGE_LINKS_OF_VIDEO)),
   });
 
   /**

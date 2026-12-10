@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { HOME_PAGE_KIND, MAP_KIND } from '@atlas/importer-api';
+import { HOME_PAGE_KIND, MAP_KIND, SECTION_PAGE_KIND } from '@atlas/importer-api';
 import { numberFormat } from '../state/derived';
 import {
   choicePageKeys,
@@ -402,7 +402,13 @@ function pageNote(page: ChoicePage): { text: string; tone: 'new' | 'added' | 'of
 
 /** What a kind of page is called in the list. */
 const kindLabel = (kind: string) =>
-  kind === MAP_KIND ? 'Map' : kind === HOME_PAGE_KIND ? 'Home page' : kind;
+  kind === MAP_KIND
+    ? 'Map'
+    : kind === HOME_PAGE_KIND
+      ? 'Home page'
+      : kind === SECTION_PAGE_KIND
+        ? 'Section'
+        : kind;
 
 /** What the importer says about reading a listed game's site, above its pages. */
 function ChoiceNotice({ importerId, url }: { importerId: string; url: string | null }) {

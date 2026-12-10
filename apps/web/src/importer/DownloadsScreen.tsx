@@ -48,6 +48,8 @@ import { downloadLabel, gameTitle, runDone, runningRun, videosNowText } from '..
 import { WAY_WORDS, atOnceWords, hostOf, pauseWords, useSiteFacts } from '../state/siteFacts';
 import { useAtlas } from '../state/store';
 import { stopVideos, useVideoImport, videosGoing } from '../state/videoImport';
+import { usePageVideos, type PageVideoJob } from '../state/pageVideos';
+import { PageVideoDone, PageVideoRow } from './PageVideoRow';
 import { useTick, type ShownState } from './shown';
 import { Chip, Code, Heading, InfoTip, ProgressBar, Ring, Seg, StateChip } from './ui';
 
@@ -94,6 +96,8 @@ interface Band {
   session: RunState | null;
   queued: { job: ImportJob; entry: QueueEntry }[];
   downloads: JobEntry[];
+  /** The downloads of the videos games' pages show, by the site of the game's pages. */
+  pageVideos: PageVideoJob[];
 }
 
 const OTHER = 'This computer';
@@ -107,6 +111,7 @@ export function DownloadsScreen() {
   const phase = useImport((s) => s.phase);
   const packs = useAtlas((s) => s.library?.packs);
   const videos = useVideoImport((v) => (videosGoing(v) ? v : null));
+  const pageVideoJobs = usePageVideos((s) => s.jobs);
   const status = useImportStatus();
   const atOnce = useAdding((s) => usedAdding(s).jobsAtOnce);
   const [view, setView] = useState<'sites' | 'list'>('sites');
@@ -164,6 +169,13 @@ export function DownloadsScreen() {
   const today = downloads.filter(
     (entry) => (entry.job.state === 'done' || entry.job.state === 'cancelled') && endedToday(entry),
   );
+  const pageVideosLive = pageVideoJobs.filter((job) => job.state !== 'done');
+  const pageVideosToday = pageVideoJobs.filter(
+    (job) =>
+      job.state === 'done' &&
+      job.finishedAt !== undefined &&
+      new Date(job.finishedAt).toDateString() === new Date().toDateString(),
+  );
 
   const bands = useMemo(() => {
     const byHost = new Map<string, Band>();
@@ -171,7 +183,7 @@ export function DownloadsScreen() {
       const host = name ?? (address ? hostOf(address) : OTHER);
       let found = byHost.get(host);
       if (!found) {
-        found = { host, address, session: null, queued: [], downloads: [] };
+        found = { host, address, session: null, queued: [], downloads: [], pageVideos: [] };
         byHost.set(host, found);
       }
       return found;
@@ -185,6 +197,7 @@ export function DownloadsScreen() {
       band(address, address ? undefined : one.entry.site).queued.push(one);
     }
     for (const entry of live) band(siteOfPack.get(entry.packId) ?? null).downloads.push(entry);
+    for (const job of pageVideosLive) band(job.page).pageVideos.push(job);
     return view === 'sites'
       ? [...byHost.values()]
       : byHost.size > 0
@@ -195,12 +208,13 @@ export function DownloadsScreen() {
               session,
               queued: started,
               downloads: live,
+              pageVideos: pageVideosLive,
             } satisfies Band,
           ]
         : [];
     // The lists are made anew with every change of what they are made from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, queue, jobs, downloads, siteOfPack, view]);
+  }, [session, queue, jobs, downloads, siteOfPack, view, pageVideoJobs]);
 
   const moving =
     session !== null ||
@@ -210,16 +224,21 @@ export function DownloadsScreen() {
         entry.job.state === 'running' ||
         entry.job.state === 'queued' ||
         entry.job.state === 'waiting',
-    );
+    ) ||
+    pageVideosLive.some((job) => job.state === 'running' || job.state === 'queued');
   const nothing =
     bands.length === 0 &&
     saved.length === 0 &&
     over.length === 0 &&
     today.length === 0 &&
+    pageVideosToday.length === 0 &&
     !videos &&
     !browsing &&
     !sessionStopped;
-  const doneToday = today.length + over.filter(({ entry }) => entry.status === 'done').length;
+  const doneToday =
+    today.length +
+    pageVideosToday.length +
+    over.filter(({ entry }) => entry.status === 'done').length;
 
   return (
     <section className="downloads-screen" aria-label="Downloads" data-testid="downloads-panel">
@@ -414,7 +433,7 @@ export function DownloadsScreen() {
                   Activity log
                 </button>
               </div>
-              {over.length + today.length === 0 ? (
+              {over.length + today.length + pageVideosToday.length === 0 ? (
                 <p className="muted">Nothing yet today.</p>
               ) : (
                 <ul className="downloads-done">
@@ -447,6 +466,9 @@ export function DownloadsScreen() {
                       </span>
                     </li>
                   ))}
+                  {pageVideosToday.map((job) => (
+                    <PageVideoDone key={job.id} job={job} />
+                  ))}
                 </ul>
               )}
             </section>
@@ -474,14 +496,17 @@ function SiteBand({
   const needs =
     (band.session !== null && waitingForPerson(band.session)) ||
     band.queued.some(({ entry }) => entry.status === 'needs-you') ||
-    band.downloads.some((entry) => entry.job.state === 'stopped');
+    band.downloads.some((entry) => entry.job.state === 'stopped') ||
+    band.pageVideos.some((job) => job.state === 'stopped');
   const reads =
     band.session !== null ||
     band.queued.some(({ entry }) => isActive(entry.status)) ||
-    band.downloads.some((entry) => entry.job.state === 'running');
+    band.downloads.some((entry) => entry.job.state === 'running') ||
+    band.pageVideos.some((job) => job.state === 'running');
   const state: ShownState = needs ? 'needs-you' : reads ? 'reading' : 'waiting';
   const waitingJobs = band.queued.filter(({ entry }) => !isActive(entry.status));
   const waitingDownloads = band.downloads.filter((entry) => entry.job.state !== 'running');
+  const waitingVideos = band.pageVideos.filter((job) => job.state !== 'running');
   let order = 0;
   return (
     <section
@@ -549,8 +574,13 @@ function SiteBand({
           .map((entry) => (
             <DownloadItem key={entry.key} entry={entry} order={null} queued={[]} />
           ))}
+        {band.pageVideos
+          .filter((job) => job.state === 'running')
+          .map((job) => (
+            <PageVideoRow key={job.id} job={job} order={null} />
+          ))}
       </ul>
-      {waitingJobs.length + waitingDownloads.length > 0 ? (
+      {waitingJobs.length + waitingDownloads.length + waitingVideos.length > 0 ? (
         <ol className="downloads-rows downloads-rows-waiting" data-testid="downloads-next">
           {waitingJobs.map(({ job, entry }) => (
             <JobItem
@@ -577,6 +607,9 @@ function SiteBand({
               order={++order}
               queued={waitingDownloads.filter((one) => one.job.state === 'queued')}
             />
+          ))}
+          {waitingVideos.map((job) => (
+            <PageVideoRow key={job.id} job={job} order={++order} />
           ))}
         </ol>
       ) : null}

@@ -390,7 +390,8 @@ function checkContents(
  * The videos: each page's video is a video of the pack, shown by one page
  * at most; a poster is a picture of the pack; chapters are in order; no
  * two files of the videos share a name (also not by case); a video whose
- * file is not kept says why.
+ * file is not kept says why; an address pages link to a video by
+ * (`pageLinks`) leads to one video.
  */
 function checkVideos(pack: PackData, report: (path: string, message: string) => void): void {
   const videos = pack.videos ?? [];
@@ -406,8 +407,15 @@ function checkVideos(pack: PackData, report: (path: string, message: string) => 
     } else shownBy.set(guide.video, guide.id);
   });
   const files = new Map<string, string>();
+  const linkedBy = new Map<string, string>();
   videos.forEach((video, i) => {
     const at = `videos[${i}]`;
+    (video.pageLinks ?? []).forEach((address, k) => {
+      const first = linkedBy.get(address);
+      if (first !== undefined && first !== video.id) {
+        report(`${at}.pageLinks[${k}]`, `pages link to ${first} by ${address} already`);
+      } else linkedBy.set(address, video.id);
+    });
     if (video.poster && !pictures.has(video.poster)) {
       report(`${at}.poster`, `unknown picture ${video.poster}`);
     }

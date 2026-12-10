@@ -148,6 +148,7 @@ interface ShellEvent {
    * `save`: the app saved a pack, made from the page at that address.
    * `delete`: the app deleted a pack (its id).
    * `styles`: the app asked for the style sheets kept for a game.
+   * `keep-videos`: the app kept videos a game's pages show (its id).
    */
   what:
     | 'open'
@@ -160,7 +161,8 @@ interface ShellEvent {
     | 'source'
     | 'save'
     | 'delete'
-    | 'styles';
+    | 'styles'
+    | 'keep-videos';
   url: string | null;
   at: number;
   purpose?: string;
@@ -474,6 +476,10 @@ function installFakeShell({
   const write = (
     window as unknown as { __writePack: (id: string, files: unknown) => Promise<void> }
   ).__writePack;
+  // Files written into a pack the shell has, the others kept (as `video_keep` writes them).
+  const writeSome = (
+    window as unknown as { __writePackFiles: (id: string, files: unknown) => Promise<void> }
+  ).__writePackFiles;
   let current: {
     url: string;
     polls: number;
@@ -1126,6 +1132,18 @@ function installFakeShell({
       }
       case 'video_progress':
         return { done: 500, total: 1000, speed: 250_000, eta: 2, part: 0, stage: 'Downloading' };
+      case 'video_keep': {
+        // The videos a game's pages show, kept with it: its videos.json, and its manifest marked.
+        const request = args.request as {
+          packId: string;
+          files: Record<string, string>;
+          videoFiles: { staged: string; file: string; to: string }[];
+        };
+        shell.videos.kept.push(...request.videoFiles);
+        shell.events.push({ what: 'keep-videos', url: request.packId, at: Date.now() });
+        await writeSome(request.packId, request.files);
+        return listing();
+      }
       case 'video_stop':
       case 'video_discard':
         return null;
@@ -1485,6 +1503,17 @@ export async function setUp(
   const packs: Record<string, Record<string, string>> = {};
   await page.exposeFunction('__writePack', (id: string, files: Record<string, string>) => {
     packs[id] = files;
+  });
+  await page.exposeFunction('__writePackFiles', (id: string, files: Record<string, string>) => {
+    const before = packs[id] ?? {};
+    const manifest = JSON.parse(before['manifest.json'] ?? '{}') as Record<string, unknown>;
+    const videos = JSON.parse(files['videos.json'] ?? '[]') as { pageLinks?: string[] }[];
+    if (videos.some((video) => video.pageLinks)) manifest.pageVideos = true;
+    packs[id] = {
+      ...before,
+      ...files,
+      'manifest.json': `${JSON.stringify(manifest, null, 2)}\n`,
+    };
   });
   const importer = await readFile(IMPORTER, 'utf8');
   const wikiImporter = wiki?.inWindow
