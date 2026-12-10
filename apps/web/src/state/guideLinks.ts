@@ -37,9 +37,12 @@ import { useAtlas, type LoadedGame } from './store';
  * It also loads the guides of the other games the person chose to read
  * with this one (`guidesFrom`): their packs are read as they are, never
  * changed. A game shown under one title with others (see `gameGroups.ts`)
- * shows the wikis of the whole title too: those any game of the title
- * reads, and the games of the title that are wikis themselves. They are
- * worked out when shown and never written into any game's links.
+ * shows the pages of the whole title too: those any game of the title
+ * reads, and those of every other game of the title that has pages to
+ * read, a wiki or guide with no map and a source with a map alike. So the
+ * wikis and guides listed for a title are the same whichever of its
+ * sources is shown. They are worked out when shown and never written into
+ * any game's links.
  */
 
 /** Another game's pack whose guides are read with the game shown. */
@@ -279,6 +282,8 @@ async function loadOthers(gameId: string): Promise<void> {
         if (!ofTitle) missing.push(id);
         continue;
       }
+      // A source with a map has pages to read only where it has a contents (as when it is shown).
+      if (ofTitle && pack.data.maps.length > 0 && (pack.data.sections?.length ?? 0) === 0) continue;
       others.push({
         gameId: id,
         title: pack.manifest.title,
@@ -294,10 +299,11 @@ async function loadOthers(gameId: string): Promise<void> {
 }
 
 /**
- * The wikis of the title a game is shown under, other than the game: the
- * games of pages with no map among its games, and the games every other
- * game of the title reads its pages with ("Add guides from another game").
- * Worked out each time; nothing is written.
+ * The wikis and guides of the title a game is shown under, other than the
+ * game: every other game of the title that has pages, with a map or
+ * without, and the games every other game of the title reads its pages
+ * with ("Add guides from another game"). Worked out each time; nothing is
+ * written.
  */
 async function titleWikis(gameId: string): Promise<string[]> {
   const group = titleOf(gameId);
@@ -307,7 +313,7 @@ async function titleWikis(gameId: string): Promise<string[]> {
   for (const { gameId: member } of group.members) {
     const entry = catalog.find((p) => p.id === member);
     if (member === gameId || !entry) continue;
-    if (await guideGameAt(entry)) ids.push(member);
+    if (await pagesGameAt(entry)) ids.push(member);
     const text = await backend()
       .read(member)
       .catch(() => null);
@@ -482,13 +488,21 @@ export interface GuideGame {
   video?: boolean;
 }
 
-const kinds = new Map<string, Promise<GuideGame | null>>();
+const kinds = new Map<string, Promise<(GuideGame & { maps: boolean }) | null>>();
 
 /** The importer a video guide's pack is saved under (see `videoImport.ts`). */
 const VIDEO_IMPORTER_ID = 'atlas-videos';
 
-/** Whether a game of the catalogue has guides and no map, from its manifest (or its files). */
-function guideGameAt(entry: PackEntry): Promise<GuideGame | null> {
+/** A game of the catalogue with guides and no map, from its manifest (or its files); else null. */
+async function guideGameAt(entry: PackEntry): Promise<GuideGame | null> {
+  const game = await pagesGameAt(entry);
+  if (!game || game.maps) return null;
+  const { maps: _maps, ...rest } = game;
+  return rest;
+}
+
+/** A game of the catalogue with guides, and whether it has a map too, from its manifest (or its files); else null. */
+function pagesGameAt(entry: PackEntry): Promise<(GuideGame & { maps: boolean }) | null> {
   let known = kinds.get(entry.url);
   if (!known) {
     known = (async () => {
@@ -506,16 +520,25 @@ function guideGameAt(entry: PackEntry): Promise<GuideGame | null> {
         const counts = manifest?.contents?.counts;
         const video = manifest?.source?.importer?.id === VIDEO_IMPORTER_ID;
         if (typeof counts?.maps === 'number' && typeof counts.guides === 'number') {
-          return counts.maps === 0 && counts.guides > 0
-            ? { id: entry.id, title, guides: counts.guides, ...(video ? { video } : {}) }
+          return counts.guides > 0
+            ? {
+                id: entry.id,
+                title,
+                guides: counts.guides,
+                maps: counts.maps > 0,
+                ...(video ? { video } : {}),
+              }
             : null;
         }
         // An older manifest: its files say.
         const maps = await json('maps.json').catch(() => null);
-        if (Array.isArray(maps) && maps.length > 0) return null;
+        // With a map, its pages are not counted here: its pack says once it is read.
+        if (Array.isArray(maps) && maps.length > 0) {
+          return { id: entry.id, title, guides: null, maps: true };
+        }
         const guides = await json('guides.json').catch(() => null);
         return Array.isArray(guides) && guides.length > 0
-          ? { id: entry.id, title, guides: guides.length }
+          ? { id: entry.id, title, guides: guides.length, maps: false }
           : null;
       } catch {
         return null;

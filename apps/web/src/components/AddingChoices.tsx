@@ -7,7 +7,6 @@ import {
 } from '../state/followLinks';
 import {
   JOBS_AT_ONCE_LABELS,
-  LICENCE_DEFAULT_LABELS,
   LOOK_DEFAULT_LABELS,
   PICTURES_DEFAULT_LABELS,
   TAKE_DEFAULT_LABELS,
@@ -289,22 +288,6 @@ export function AddingForm({
             />
           </div>
           {say('pictures')}
-        </div>
-      ) : null}
-      {shows('licence') ? (
-        <div className="adding-setting">
-          <div className="settings-grid">
-            <Choice
-              label="A site that states no licence"
-              value={values.licence}
-              labels={LICENCE_DEFAULT_LABELS}
-              testId={`${testPrefix}-licence`}
-              onChange={(value) => {
-                change('licence', value);
-              }}
-            />
-          </div>
-          {say('licence')}
         </div>
       ) : null}
       {__ATLAS_DOWNLOADS__ && shows('downloadImages') ? (

@@ -192,6 +192,15 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.42.0
+
+          - **One list, "Wikis and guides for <game>",** opens as a sheet from the Guides chip, the game home and the game switcher. Each is named by its site, with its address, its type (Wiki, Guide, Video guide), its page count and the page you last read.
+          - **The game home** counts what a game has (Maps 3, Wikis 2, Guides 1). **Read: <site>** opens the one you read last; wikis and guides come above the maps, and maps show two rows until **All N maps**.
+          - Reading a game's wiki keeps the game and its map. Your choice is remembered for each game.
+          - The game switcher shows a game with several sources as one game, and the Library has one **Carry on** card for each game.
+          - **From wikis and guides** on a location's card names the wiki of each page.
+          - The layouts are now called **Menu beside the page** and **Menu across the top**.
+
           ## New in 0.41.2
 
           - Tabs and opening rows work in the Original page.

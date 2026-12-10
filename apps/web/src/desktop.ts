@@ -320,7 +320,9 @@ export interface ImportReport {
     /** The videos a game's pages show: queued, kept, paused, done. */
     | 'page-videos'
     /** A video a page shows was not kept (it stays a link), or a site stopped the download. */
-    | 'page-video-not-kept';
+    | 'page-video-not-kept'
+    /** A session reached a limit its site's rules file sets: `message` says which. */
+    | 'limit';
   packId?: string;
   mapId?: string;
   message?: string;
@@ -1936,6 +1938,15 @@ export interface DesktopBridge {
     /** "Download location photos": the pictures a pack lists to be fetched later. */
     photosPlan(packId: string): Promise<PhotoPlan>;
     photosStart(packId: string): Promise<DownloadSnapshot>;
+    /**
+     * The pace of each site's pictures, by host (a host counts for the
+     * hosts under it), as the site rules files in force set it: photo jobs
+     * that start afterwards go at it. Optional: a shell without it keeps
+     * the download settings for every site.
+     */
+    photosSetPaces?(
+      paces: Readonly<Record<string, { pauseMs?: number; concurrency?: number }>>,
+    ): Promise<void>;
     /** "Download again at full size": the photos kept smaller, asked for once more each. */
     photosStartAgain(packId: string): Promise<DownloadSnapshot>;
     /** "Get this map's icons": downloads the pictures of the pack's types only. */
@@ -2072,6 +2083,17 @@ export interface DesktopBridge {
      * null when it held nothing. Only in a build with downloads.
      */
     keepOffline(packId: string, slot?: number): Promise<OfflineKept | null>;
+    /**
+     * Brings the page window of `slot` to the front, because the person
+     * asked to see it ("Show its window"): false when it is not open.
+     */
+    show(slot?: number): Promise<boolean>;
+    /**
+     * How many jobs of Downloads are in its queue now: while there are any,
+     * closing the window does not end Atlas at once, and `events.closeAsked`
+     * comes for the app to ask the person.
+     */
+    jobsGoing(count: number): Promise<void>;
     close(slot?: number): Promise<void>;
     /** Records how an import ended in the activity log. */
     report(report: ImportReport): Promise<void>;
@@ -2388,6 +2410,12 @@ export interface DesktopBridge {
     install(): Promise<void>;
   };
   /** Files of one list (`.atlaslist`), through the system's dialogs. */
+  /**
+   * A wait of the shell: answers after `ms` milliseconds (at most ten
+   * minutes a call). Unlike a timer of the page, it is not slowed down
+   * while the app's window is hidden or minimised.
+   */
+  wait(ms: number): Promise<void>;
   listFiles: {
     /** Asks where to save, then saves. Null when the dialog was closed. */
     save(suggestedName: string, contents: string): Promise<{ name: string } | null>;
@@ -2409,6 +2437,8 @@ export interface DesktopBridge {
     backgroundChanged(handler: (state: BackgroundState) => void): Promise<() => void>;
     /** Another program asked to show a game; take it with `background.takeShow`. */
     showRequested(handler: () => void): Promise<() => void>;
+    /** The person closed the window while `jobs` jobs of Downloads have not finished: ask before closing. */
+    closeAsked(handler: (jobs: number) => void): Promise<() => void>;
   };
   /** Pack files (`.atlaspack`): one game in one file, for another device. */
   packFiles: {
@@ -2642,6 +2672,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
             call<unknown>('import_files_download', { token, url, path }).then(bytesOf),
           photosPlan: (packId) => call('photos_plan', { packId }),
           photosStart: (packId) => call('photos_start', { packId }),
+          photosSetPaces: (paces) => call('photos_set_paces', { paces }),
           photosStartAgain: (packId) => call('photos_start_again', { packId }),
           photosStartTypes: (packId) => call('photos_start_types', { packId }),
           photosRetry: (packId, addresses) =>
@@ -2725,6 +2756,8 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
         ? (packId, slot) =>
             call('import_keep_offline', { packId, ...(slot !== undefined ? { slot } : {}) })
         : () => Promise.resolve(null),
+      show: (slot) => (slot === undefined ? call('import_show') : call('import_show', { slot })),
+      jobsGoing: (count) => call('import_jobs_going', { count }),
       close: (slot) => (slot === undefined ? call('import_close') : call('import_close', { slot })),
       report: (report) => call('import_report', { report }),
     },
@@ -2886,6 +2919,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       progress: () => call('update_progress'),
       install: () => call('update_install'),
     },
+    wait: (ms) => call('app_wait', { ms: Math.max(0, Math.round(ms)) }),
     listFiles: {
       save: (suggestedName, contents) => call('list_file_save', { suggestedName, contents }),
       open: () => call('list_file_open'),
@@ -2912,6 +2946,10 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       showRequested: (handler) =>
         listen('show-requested', () => {
           handler();
+        }),
+      closeAsked: (handler) =>
+        listen('close-asked', (payload) => {
+          handler(typeof payload === 'number' ? payload : 1);
         }),
     },
     packFiles: {

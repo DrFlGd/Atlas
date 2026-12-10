@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AtlasImporter } from '@atlas/importer-api';
-import { sitePaceOf, sitePauseMs } from './importing';
+import { sessionLimitsOf, sitePaceOf, sitePauseMs, siteWaitsOf } from './importing';
 import { RUN_PAUSE_MS } from './importRun';
-import { applySitesTo, rulesPaceFor } from './siteRules';
+import { applySitesTo, rulesPaceFor, rulesWaitsFor } from './siteRules';
 
 /**
  * The pace of a site (issue 174: the pause and the pages at once are the
@@ -20,7 +20,13 @@ const MAP_SITE_FILE = {
       type: 'wiki',
       reader: 'lantern-pages',
       start: '/',
-      reading: { ways: ['fetch'], pauseMs: 250, concurrency: 3 },
+      reading: {
+        ways: ['fetch'],
+        pauseMs: 250,
+        concurrency: 3,
+        waitSeconds: 120,
+        stopAfterNoData: 4,
+      },
     },
   ],
 };
@@ -85,5 +91,60 @@ describe('the pace of a site', () => {
     });
     // An importer with rules files of its own that sets no pace: the app's own pace.
     expect(sitePauseMs(rulesImporter, 'https://maps.reed.example/a')).toBe(RUN_PAUSE_MS);
+  });
+});
+
+describe('the waits and the stop of a site', () => {
+  it('are the rules file’s for a map site’s importer, and what an importer with files says', async () => {
+    const url = 'https://maps.reed.example/valley/maps/east';
+    await applySitesTo(rulesImporter);
+    expect(rulesWaitsFor(url)).toEqual({
+      file: 'reed-maps.atlas-site.json',
+      waitSeconds: 120,
+      stopAfterNoData: 4,
+    });
+    expect(siteWaitsOf(mapImporter, url)).toEqual({
+      waitSeconds: 120,
+      stopAfterNoData: 4,
+      windowPauseMs: null,
+    });
+    expect(rulesWaitsFor('https://other.example/a')).toBeNull();
+    const own = {
+      ...mapImporter,
+      siteInfo: () => ({ key: 'maps.reed.example', ways: ['fetch'], windowPauseMs: 400 }),
+    } as unknown as AtlasImporter;
+    // Its own word first; what it leaves out from a file in force.
+    expect(siteWaitsOf(own, url)).toEqual({
+      waitSeconds: 120,
+      stopAfterNoData: 4,
+      windowPauseMs: 400,
+    });
+    expect(siteWaitsOf(rulesImporter, url)).toEqual({
+      waitSeconds: null,
+      stopAfterNoData: null,
+      windowPauseMs: null,
+    });
+  });
+});
+
+describe('the limits of a session', () => {
+  it('are what the importer says of the site, and nothing where it says none', () => {
+    const url = 'https://maps.reed.example/a';
+    expect(sessionLimitsOf(mapImporter, url)).toEqual({});
+    const own = {
+      ...mapImporter,
+      siteInfo: () => ({
+        key: 'maps.reed.example',
+        ways: ['fetch'],
+        linksAway: 1,
+        pagesPerSession: 200,
+        linksPerPage: 50,
+      }),
+    } as unknown as AtlasImporter;
+    expect(sessionLimitsOf(own, url)).toEqual({
+      linksAway: 1,
+      pagesPerSession: 200,
+      linksPerPage: 50,
+    });
   });
 });

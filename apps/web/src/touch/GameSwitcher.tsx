@@ -6,23 +6,25 @@ import { showMap, switchGame } from '../state/actions';
 import { openChecklist } from '../state/checklists';
 import { numberFormat, useSummary } from '../state/derived';
 import { cardWords, loadGameCards, useGameCards } from '../state/gameCards';
-import { useGameName } from '../state/gameGroups';
-import { nameFold } from '../state/gameTags';
 import {
-  chooseGuideSource,
-  guideSourcesOf,
-  isReadInOrder,
-  sourcePages,
-  useGuideSources,
-} from '../state/guideSources';
-import { useGuideLinks } from '../state/guideLinks';
+  presentMembers,
+  showSource,
+  sourceToOpenNow,
+  useGameName,
+  useSourceFacts,
+  useSourceLabels,
+  useTitleOf,
+  useTitleRows,
+} from '../state/gameGroups';
+import { nameFold } from '../state/gameTags';
 import { libraryOffered } from '../state/libraryView';
 import { useOwnLists } from '../state/ownLists';
-import { useOwnPages } from '../state/ownPages';
 import { useRecentGames } from '../state/recentGames';
 import { useAtlas, type LoadedGame } from '../state/store';
-import { goToGame } from './gameSwitching';
-import { openPlace } from './reader';
+import { goToGame, readSource } from './gameSwitching';
+import { SourceRows, SourceTypeTag } from './GuideSwitcher';
+import { useShownSourceRows } from './guideSwitcherState';
+import type { SourceType } from '../state/guideSources';
 import { setGamePanelOpen, showSection, useKeyHints, useTouch } from './state';
 import '../styles/switcher.css';
 
@@ -40,6 +42,11 @@ import '../styles/switcher.css';
  *   of them, and any other game or map of the Library, by its name. A
  *   wide window opens it under the chip; a phone as a sheet from the foot.
  *   Ctrl K (Cmd K) opens it from anywhere.
+ * - A game shown under one title with others (see `state/gameGroups.ts`)
+ *   is one game here: the maps of each of its map sources are listed
+ *   under that source's name, its wikis and guides are the one list of
+ *   them (see `GuideSwitcher.tsx`), and its sources are never listed as
+ *   "other games". Every other title counts as one game.
  * - Choosing another game keeps the section where that game has one: from
  *   a map to its map, from Guides to the page read last there.
  *
@@ -91,9 +98,16 @@ const NO_GAME = { pack: { manifest: { gameId: '', title: '' } } };
 // The switcher
 
 type Found =
-  | { kind: 'game'; key: string; entry: PackEntry; words: string }
+  | { kind: 'game'; key: string; entry: PackEntry; title: string; words: string }
   | { kind: 'map'; key: string; gameId: string; mapId: string; name: string; of: string }
-  | { kind: 'source'; key: string; sourceId: string; name: string; type: string }
+  | {
+      kind: 'source';
+      key: string;
+      sourceId: string;
+      name: string;
+      host: string | null;
+      type: SourceType;
+    }
   | { kind: 'list'; key: string; listId: string; name: string };
 
 /** What the field finds at most. */
@@ -137,10 +151,13 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
   const name = useGameName(game);
   const cards = useGameCards((s) => s.byId);
   const recent = useRecentGames((s) => s.games);
-  // The pages of other games, and the person's own, change the sources.
-  useGuideLinks((s) => s.others);
-  const ownPages = useOwnPages();
-  const sourcesState = useGuideSources();
+  // The game's wikis and guides, as the list of them shows each (see `GuideSwitcher.tsx`).
+  const sources = useShownSourceRows(game);
+  // The title the game is shown under: its other sources are this game too.
+  const group = useTitleOf(game.entry.id);
+  const facts = useSourceFacts(group);
+  const labels = useSourceLabels(group);
+  const titles = useTitleRows();
   const ownLists = useOwnLists((s) => s.lists);
   const hints = useKeyHints();
   const [query, setQuery] = useState('');
@@ -160,22 +177,59 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
     setGamePanelOpen(false);
   };
   const maps = game.pack.data.maps;
-  const sources = guideSourcesOf(game);
-  const sourceName = (source: (typeof sources)[number]) => (source.own ? name : source.title);
+  // The other sources of the game's title that have maps: their maps are listed under their names.
+  const mapSources = useMemo(
+    () =>
+      group
+        ? presentMembers(group, catalog).flatMap((entry) => {
+            const known = entry.id === gameId ? undefined : facts[entry.id];
+            return known && known.maps.length > 0
+              ? [
+                  {
+                    id: entry.id,
+                    name: labels.get(entry.id)?.name ?? entry.title,
+                    maps: known.maps,
+                  },
+                ]
+              : [];
+          })
+        : [],
+    // The labels are worked out from the facts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [group, catalog, facts, gameId],
+  );
+  // Every other game of the Library, a title as one game: the source it opens stands for it.
+  const games = useMemo(
+    () =>
+      titles.flatMap((row) => {
+        if (row.kind === 'game') {
+          return row.entry.id === gameId
+            ? []
+            : [{ entry: row.entry, title: row.entry.title, ids: [row.entry.id] }];
+        }
+        const ids = row.entries.map((entry) => entry.id);
+        if (ids.includes(gameId)) return [];
+        const opened = sourceToOpenNow(row.group);
+        const entry = row.entries.find((e) => e.id === opened) ?? row.entries[0]!;
+        return [{ entry, title: row.group.title, ids }];
+      }),
+    [titles, gameId],
+  );
   const lists = [
     ...game.checklists.checklists.map((entry) => entry.checklist),
     ...ownLists.map((list) => list.checklist),
   ];
   const others = useMemo(() => {
-    const here = new Map(catalog.map((entry) => [entry.id, entry]));
-    const lately = recent.flatMap((seen) => {
-      const entry = seen.id === gameId ? undefined : here.get(seen.id);
-      return entry ? [entry] : [];
-    });
+    // The games shown lately, each title once, by whichever of its sources was shown.
+    const lately: typeof games = [];
+    for (const seen of recent) {
+      const other = games.find((candidate) => candidate.ids.includes(seen.id));
+      if (other && !lately.includes(other)) lately.push(other);
+    }
     // Before any other game was shown: the first of the Library.
-    const rest = catalog.filter((entry) => entry.id !== gameId && !lately.includes(entry));
+    const rest = games.filter((other) => !lately.includes(other));
     return { entries: [...lately, ...rest].slice(0, OTHER_GAMES), lately: lately.length > 0 };
-  }, [catalog, recent, gameId]);
+  }, [games, recent]);
 
   const typed = nameFold(query.trim());
   const found = useMemo<Found[]>(() => {
@@ -194,15 +248,29 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
         });
       }
     }
+    for (const source of mapSources) {
+      for (const map of source.maps) {
+        if (fits(map.name)) {
+          results.push({
+            kind: 'map',
+            key: `map ${source.id} ${map.id}`,
+            gameId: source.id,
+            mapId: map.id,
+            name: map.name,
+            of: `${name}, ${source.name}`,
+          });
+        }
+      }
+    }
     for (const source of sources) {
-      const words = source.own ? name : source.title;
-      if (fits(words)) {
+      if (fits(source.name) || (source.host !== null && fits(source.host))) {
         results.push({
           kind: 'source',
-          key: `source ${source.gameId}`,
-          sourceId: source.gameId,
-          name: words,
-          type: isReadInOrder(source, sourcesState, ownPages) ? 'Guide' : 'Wiki',
+          key: `source ${source.id}`,
+          sourceId: source.id,
+          name: source.name,
+          host: source.host,
+          type: source.type,
         });
       }
     }
@@ -211,35 +279,37 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
         results.push({ kind: 'list', key: `list ${list.id}`, listId: list.id, name: list.name });
       }
     }
-    for (const entry of catalog) {
-      if (entry.id !== gameId && fits(entry.title)) {
+    for (const other of games) {
+      if (fits(other.title)) {
         results.push({
           kind: 'game',
-          key: `game ${entry.id}`,
-          entry,
-          words: cardWords(cards[entry.id]),
+          key: `game ${other.entry.id}`,
+          entry: other.entry,
+          title: other.title,
+          words: gameWords(other.ids, cards),
         });
       }
     }
-    for (const entry of catalog) {
-      if (entry.id === gameId) continue;
-      for (const map of cards[entry.id]?.maps ?? []) {
-        if (fits(map.name)) {
-          results.push({
-            kind: 'map',
-            key: `map ${entry.id} ${map.id}`,
-            gameId: entry.id,
-            mapId: map.id,
-            name: map.name,
-            of: entry.title,
-          });
+    for (const other of games) {
+      for (const id of other.ids) {
+        for (const map of cards[id]?.maps ?? []) {
+          if (fits(map.name)) {
+            results.push({
+              kind: 'map',
+              key: `map ${id} ${map.id}`,
+              gameId: id,
+              mapId: map.id,
+              name: map.name,
+              of: other.title,
+            });
+          }
         }
       }
     }
     return results.slice(0, MOST_FOUND);
     // The lists are worked out from the game and the person's own lists.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typed, game, catalog, cards, name, ownLists, sourcesState, ownPages]);
+  }, [typed, game, games, mapSources, sources, cards, name, ownLists]);
 
   const choose = (result: Found) => {
     switch (result.kind) {
@@ -257,9 +327,7 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
         return;
       case 'source':
         close();
-        chooseGuideSource(game.pack.manifest.gameId, result.sourceId);
-        showSection('guides');
-        openPlace({ kind: 'home', source: result.sourceId });
+        readSource(result.sourceId);
         return;
       case 'list':
         close();
@@ -284,11 +352,10 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
       rows[event.key === 'ArrowDown' ? Math.min(index + 1, rows.length - 1) : index - 1]?.focus();
   };
 
-  const facts = [
-    maps.length > 0 ? `${maps.length} ${maps.length === 1 ? 'map' : 'maps'}` : null,
-    ...countWords(
-      sources.map((source) => (isReadInOrder(source, sourcesState, ownPages) ? 'guide' : 'wiki')),
-    ),
+  const mapCount = maps.length + mapSources.reduce((sum, source) => sum + source.maps.length, 0);
+  const holds = [
+    mapCount > 0 ? `${mapCount} ${mapCount === 1 ? 'map' : 'maps'}` : null,
+    ...countWords(sources.map((source) => source.type.toLowerCase())),
   ].filter((part) => part !== null);
   // A wide window opens it under the chip, kept inside the window.
   const style =
@@ -334,7 +401,7 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
             <span className="game-switcher-game-words">
               <span className="game-switcher-game-name">{name}</span>
               <span className="game-switcher-facts">
-                {facts.length > 0 ? `${facts.join(', ')}. ` : ''}Home page
+                {holds.length > 0 ? `${holds.join(', ')}. ` : ''}Home page
               </span>
             </span>
             <UiIcon name="chevron" size={16} />
@@ -394,7 +461,16 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
               <div className="game-switcher-columns">
                 {maps.length > 0 ? (
                   <div>
-                    <h3 className="touch-group-title">Maps of {name}</h3>
+                    <h3 className="touch-group-title">Maps for {name}</h3>
+                    {mapSources.length > 0 ? (
+                      <h4
+                        className="game-switcher-source-name wrap-anywhere"
+                        data-testid="game-switcher-map-source"
+                        data-pack={gameId}
+                      >
+                        {labels.get(gameId)?.name ?? name} · shown
+                      </h4>
+                    ) : null}
                     <ul className="touch-plain-list">
                       {maps.map((map) => {
                         const tally = summary?.map(map.id);
@@ -430,46 +506,61 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
                         );
                       })}
                     </ul>
+                    {mapSources.map((source) => (
+                      <div key={source.id}>
+                        <h4
+                          className="game-switcher-source-name wrap-anywhere"
+                          data-testid="game-switcher-map-source"
+                          data-pack={source.id}
+                        >
+                          {source.name}
+                        </h4>
+                        <ul className="touch-plain-list">
+                          {source.maps.map((map) => (
+                            <li key={map.id}>
+                              <button
+                                type="button"
+                                className="game-switcher-row"
+                                data-switcher-row
+                                data-testid="game-switcher-map"
+                                data-pack={source.id}
+                                onClick={() => {
+                                  close();
+                                  void showSource(source.id, map.id).then(() => {
+                                    if (useAtlas.getState().game?.entry.id === source.id) {
+                                      showSection('map');
+                                    }
+                                  });
+                                }}
+                              >
+                                <span className="game-switcher-check" />
+                                <span className="game-switcher-row-name">{map.name}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
                   </div>
                 ) : null}
                 {sources.length > 0 || lists.length > 0 ? (
                   <div>
                     <h3 className="touch-group-title">
-                      {sources.length > 0 ? `Wikis and guides of ${name}` : `Lists of ${name}`}
+                      {sources.length > 0 ? `Wikis and guides for ${name}` : `Lists for ${name}`}
                     </h3>
+                    {sources.length > 0 ? (
+                      <div className="source-rows-inset">
+                        <SourceRows
+                          rows={sources}
+                          testId="game-switcher-source"
+                          onChoose={(source) => {
+                            close();
+                            readSource(source.id, source.lastRead?.id);
+                          }}
+                        />
+                      </div>
+                    ) : null}
                     <ul className="touch-plain-list">
-                      {sources.map((source) => {
-                        const pages = sourcePages(game, source).length;
-                        return (
-                          <li key={source.gameId}>
-                            <button
-                              type="button"
-                              className="game-switcher-row"
-                              data-switcher-row
-                              data-testid="game-switcher-source"
-                              data-source={source.gameId}
-                              onClick={() => {
-                                choose({
-                                  kind: 'source',
-                                  key: '',
-                                  sourceId: source.gameId,
-                                  name: '',
-                                  type: '',
-                                });
-                              }}
-                            >
-                              <UiIcon name="book" size={18} />
-                              <span className="game-switcher-row-name">{sourceName(source)}</span>
-                              <span className="game-switcher-tag">
-                                {isReadInOrder(source, sourcesState, ownPages) ? 'Guide' : 'Wiki'}
-                              </span>
-                              <span className="touch-figure">
-                                {numberFormat.format(pages)} {pages === 1 ? 'page' : 'pages'}
-                              </span>
-                            </button>
-                          </li>
-                        );
-                      })}
                       {lists.length > 0 ? (
                         <li>
                           <button
@@ -513,12 +604,12 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
                     >
                       <UiIcon name="library" size={16} />
                       {wide
-                        ? `All ${numberFormat.format(catalog.length)} games in the Library`
-                        : `All ${numberFormat.format(catalog.length)}`}
+                        ? `All ${numberFormat.format(titles.length)} games in the Library`
+                        : `All ${numberFormat.format(titles.length)}`}
                     </button>
                   </div>
                   <ul className="touch-plain-list game-switcher-others">
-                    {others.entries.map((entry) => (
+                    {others.entries.map(({ entry, title, ids }) => (
                       <li key={entry.id}>
                         <button
                           type="button"
@@ -532,14 +623,12 @@ function Panel({ game, wide }: { game: LoadedGame; wide: boolean }) {
                         >
                           <GameCover
                             id={entry.id}
-                            title={entry.title}
+                            title={title}
                             className="game-switcher-other-cover"
                           />
                           <span className="game-switcher-other-words">
-                            <span className="game-switcher-other-name">{entry.title}</span>
-                            <span className="game-switcher-facts">
-                              {cardWords(cards[entry.id])}
-                            </span>
+                            <span className="game-switcher-other-name">{title}</span>
+                            <span className="game-switcher-facts">{gameWords(ids, cards)}</span>
                           </span>
                         </button>
                       </li>
@@ -573,6 +662,28 @@ function stayWords(section: string): string {
   return 'Another game opens on its home page.';
 }
 
+/**
+ * What another game holds, in a few words, from its sources' cards: "Wiki,
+ * 2 maps" for a game alone; for a title, what its sources hold together.
+ */
+function gameWords(
+  ids: readonly string[],
+  cards: Readonly<Record<string, Parameters<typeof cardWords>[0]>>,
+): string {
+  if (ids.length === 1) return cardWords(cards[ids[0]!]);
+  const known = ids.flatMap((id) => cards[id] ?? []);
+  const maps = known.reduce((sum, card) => sum + card.maps.length, 0);
+  const pages = known.filter(
+    (card) => card.maps.length === 0 && (card.pages === null || card.pages > 0),
+  ).length;
+  return [
+    maps > 0 ? `${maps} ${maps === 1 ? 'map' : 'maps'}` : null,
+    pages > 0 ? (pages === 1 ? '1 wiki or guide' : `${pages} wikis and guides`) : null,
+  ]
+    .filter((part) => part !== null)
+    .join(', ');
+}
+
 /** "2 wikis", "1 guide": how many of each word, in the order they first come. */
 function countWords(words: readonly string[]): string[] {
   const counts = new Map<string, number>();
@@ -587,10 +698,10 @@ function FoundRow({ result }: { result: Found }) {
         <>
           <GameCover
             id={result.entry.id}
-            title={result.entry.title}
+            title={result.title}
             className="game-switcher-row-cover"
           />
-          <span className="game-switcher-row-name">{result.entry.title}</span>
+          <span className="game-switcher-row-name">{result.title}</span>
           <span className="game-switcher-facts">{result.words || 'Game'}</span>
         </>
       );
@@ -599,15 +710,16 @@ function FoundRow({ result }: { result: Found }) {
         <>
           <UiIcon name="layers" size={18} />
           <span className="game-switcher-row-name">{result.name}</span>
-          <span className="game-switcher-facts">Map of {result.of}</span>
+          <span className="game-switcher-facts">Map for {result.of}</span>
         </>
       );
     case 'source':
       return (
         <>
-          <UiIcon name="book" size={18} />
+          <UiIcon name={result.type === 'Video guide' ? 'video' : 'book'} size={18} />
           <span className="game-switcher-row-name">{result.name}</span>
-          <span className="game-switcher-tag">{result.type}</span>
+          {result.host ? <span className="game-switcher-facts">{result.host}</span> : null}
+          <SourceTypeTag type={result.type} />
         </>
       );
     case 'list':

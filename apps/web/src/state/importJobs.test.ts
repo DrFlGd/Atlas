@@ -3,18 +3,22 @@ import type { JobEntry } from '../desktop';
 import { endRun, newRun, updatePage } from './importRun';
 import {
   PICTURES_POLL_MS,
+  afterRestart,
   changeJob,
   downloadsQuiet,
+  gamesProgress,
   jobName,
   jobText,
   keptJobs,
   loadJobs,
+  pagesProgress,
   removeJob,
   renameJob,
   runDiagnostics,
   saveJob,
   siteOfJob,
   useImportJobs,
+  type ImportJob,
   type JobWhat,
 } from './importJobs';
 import { openProgressStore, progressStore, SETTINGS } from './services';
@@ -105,6 +109,46 @@ describe('jobs', () => {
     ]);
   });
 
+  it('keeps where a job was in the queue, how far it got, and what failed', () => {
+    const job = {
+      id: 'job-3',
+      name: 'C',
+      createdAt: '2026-11-21T00:00:00.000Z',
+      updatedAt: '2026-11-21T00:00:00.000Z',
+      what: pages,
+      going: 2,
+      progress: { done: 5, found: 12 },
+      failed: [{ item: `${SITE}/a/east`, message: 'The site answered 500.' }],
+    };
+    expect(keptJobs([job])).toEqual([job]);
+    expect(
+      keptJobs([
+        { ...job, going: -1, interrupted: 1.5, progress: { done: 'x' }, failed: [{ item: 3 }] },
+      ]),
+    ).toEqual([
+      { id: 'job-3', name: 'C', createdAt: job.createdAt, updatedAt: job.updatedAt, what: pages },
+    ]);
+  });
+
+  it('marks the jobs that were in the queue when Atlas closed as interrupted, at their place', () => {
+    const base: ImportJob = {
+      id: 'job-a',
+      name: 'A',
+      createdAt: '2026-11-21T00:00:00.000Z',
+      updatedAt: '2026-11-21T00:00:00.000Z',
+      what: pages,
+    };
+    const idle = { ...base };
+    const going = { ...base, id: 'job-b', going: 1, left: [`${SITE}/a/west`] };
+    const once = { ...base, id: 'job-c', once: true, going: 0 };
+    const after = afterRestart([idle, going, once]);
+    // Unchanged: the same job.
+    expect(after[0]).toBe(idle);
+    expect(after[1]).toEqual({ ...base, id: 'job-b', interrupted: 1, left: [`${SITE}/a/west`] });
+    // One read now from Add is a job as any other after a restart.
+    expect(after[2]).toEqual({ ...base, id: 'job-c', interrupted: 0 });
+  });
+
   it('knows a job’s site: the host of its first page or of its list, without www.', () => {
     expect(siteOfJob(pages)).toBe('maps.example.com');
     expect(siteOfJob({ ...games, catalogue: 'https://www.games.example.org/list' })).toBe(
@@ -138,8 +182,80 @@ describe('what a running job shows', () => {
       pagesFound: 3,
       needsYou: true,
       openPages: [{ url: `${SITE}/c`, since: 0, waiting: true, why: null }],
+      step: null,
     });
     expect(runDiagnostics(endRun(run, null)).needsYou).toBe(false);
+  });
+
+  it('keeps the pages left (those open too while it reads) and those failed, after older ones', () => {
+    let run = newRun([`${SITE}/a`, `${SITE}/b`, `${SITE}/c`, `${SITE}/d`]);
+    run = updatePage(run, 0, {
+      kind: 'added',
+      game: 'G',
+      map: 'A',
+      packId: 'g',
+      refreshed: false,
+    });
+    run = updatePage(run, 1, { kind: 'failed', message: 'No.', cause: 'other' });
+    run = updatePage(run, 2, {
+      kind: 'open',
+      startedAt: 0,
+      now: 0,
+      waitSeconds: 30,
+      loading: false,
+      attention: false,
+    });
+    const before = [
+      { item: `${SITE}/old`, message: 'Gone.' },
+      // Read again in this session: what it says now counts.
+      { item: `${SITE}/a`, message: 'Was busy.' },
+    ];
+    expect(pagesProgress(run, before, false)).toEqual({
+      left: [`${SITE}/c`, `${SITE}/d`],
+      progress: { done: 2, found: 4 },
+      failed: [
+        { item: `${SITE}/old`, message: 'Gone.' },
+        { item: `${SITE}/b`, message: 'No.' },
+      ],
+    });
+    // Over: a page cancelled is not one that failed, and only those never started are left.
+    run = updatePage(run, 2, { kind: 'failed', message: 'Stopped.', cause: 'cancelled' });
+    expect(pagesProgress(endRun(run, 'stop'), [], true)).toMatchObject({
+      left: [`${SITE}/d`],
+      failed: [{ item: `${SITE}/b`, message: 'No.' }],
+    });
+  });
+
+  it('keeps the games left and those that failed, by their ids', () => {
+    const what = games;
+    expect(
+      gamesProgress(
+        {
+          games: what.games,
+          results: { emberfall: { kind: 'failed', message: 'Its game page did not open.' } },
+        },
+        [{ item: 'ashgrove', message: 'No maps.' }],
+      ),
+    ).toEqual({
+      left: ['frostvale'],
+      progress: { done: 1, found: 2 },
+      failed: [
+        { item: 'ashgrove', message: 'No maps.' },
+        { item: 'emberfall', message: 'Its game page did not open.' },
+      ],
+    });
+  });
+
+  it('says how far a wiki’s kept pages are written again for a new version of its reader', () => {
+    let run = newRun([`${SITE}/a`]);
+    run = updatePage(run, 0, {
+      kind: 'converting',
+      of: 'pages',
+      rewriting: { done: 120, total: 2400 },
+    });
+    expect(runDiagnostics(run).step).toBe(
+      'Writing the wiki’s kept pages again for this version of its reader: 120 of 2,400.',
+    );
   });
 });
 

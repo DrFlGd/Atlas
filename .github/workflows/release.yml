@@ -185,6 +185,51 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.42.0
+
+          ### Importer jobs and sessions
+
+          - **No licence question during a session.** The licence comes from the site's rules file. A site without one is marked "licence to check" before you export it, and you can set it any time.
+          - **Add is free again at once.** Reading pages from Add runs as a job in **Downloads**. Lists, several addresses and jobs run side by side, and a site is read by one session at a time.
+          - **Show its window** brings a page window that wants attention to the front.
+          - **Jobs carry on after a restart:** they wait under **Interrupted**, with **Resume** and **Resume them all**. Closing Atlas while jobs run asks first. **Downloads** keeps every page that failed, with why, and offers **Read the failed pages again**.
+          - **Large wikis are faster:** the pack is kept in memory, only the game that changed is refreshed, and the layout is set up once a session. A game that reaches its size limit stops plainly, and the limits are higher. Add lists 200 rows around the current page, with **List every page**.
+          - **Fewer requests:** a wiki's site information is asked for once a session, connections are reused and answers come compressed. Window checks are faster, and jobs keep their pace while Atlas is minimised (on Windows, page windows have their own data folder).
+          - A game's home of sections lists its section pages, ticked at first.
+          - **The videos a guide's pages show** can be downloaded after a session and played in the page: turn on **The pages' videos** in step 3.
+
+          ### Rules files
+
+          - A pause between pictures and a number of pictures at once for each site; pictures of different sites download side by side. One picture at many sizes is fetched once ("pictures.sameAs").
+          - The window wait, the pause of the kept window and the stop after pages without data, for each site.
+          - Limits on how far links are followed, the pages of a session and the links of a page, written in the activity log when a session reaches one.
+          - Pages left out by what they show or for too few words.
+          - Pages to include and exclude for wikis that the Importer's own readers read.
+          - Sitemap indexes, several sitemaps, and sitemaps packed as .xml.gz.
+          - Video stills and frames come from the video site's rules file, and a file of yours for a video site counts for every importer.
+          - The shipped files for map sites read one page at a time with a 1 second pause.
+          - **Settings…** shows the new values.
+          - **Rules file tutorial** on the Site rules screen explains how to add a site, and how to fix one by editing its rules file.
+
+          ### Reading a game's wikis and guides
+
+          - **One list, "Wikis and guides for <game>",** from the Guides chip, the game home, the game switcher and the Library. Each is named by its site, with its address under it, its type (Wiki, Guide, Video guide), its page count and the page you last read. On a phone it opens as a sheet.
+          - **The game home** counts what a game has (Maps 3, Wikis 2, Guides 1). **Read: <site>** opens the one you read last, with an arrow to choose another. Wikis and guides come above the maps, and maps show two rows until **All N maps**.
+          - **Reading a game's wiki keeps the game:** the map stays, and **Open this wiki on its own (to edit its pages)** opens the wiki alone. Your choice is remembered for each game.
+          - The game switcher shows a game with several sources as one game.
+          - **From wikis and guides** on a location's card names the wiki of each page.
+          - The Library has one **Carry on** card for each game, and says what a game holds, such as "2 map sources, 3 wikis and guides".
+          - A single video guide is called Video guide.
+          - The layouts are now called **Menu beside the page** and **Menu across the top**.
+
+          ### Fixes
+
+          - Saving a page waits for a busy game (up to 2 minutes) instead of failing, and map image downloads step aside for the save.
+          - Step 2 says why an address is refused.
+          - The offline copy waits for the pack folder instead of losing a page's answers.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.41.2
 
           - **Original page:** tabs switch when you press them, and rows that open (such as a guide's Essentials) keep their title and arrow on one line and open when pressed.

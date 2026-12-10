@@ -10,7 +10,8 @@ import { UiIcon } from '../components/icons';
 import { GameCover } from '../components/GameCover';
 import { cardWords, useGameCards } from '../state/gameCards';
 import { CarryOn, FoundLine } from '../library/LibraryCovers';
-import { openHome, useLibraryCovers } from './gameSwitching';
+import { openHome, showInTitle, useLibraryCovers } from './gameSwitching';
+import { TitleGuidesButton } from './GuideSwitcher';
 import { PackSummary } from '../components/PackSummary';
 import { PackDetailsView } from '../components/PackFacts';
 import { desktop, type PackDetails } from '../desktop';
@@ -25,7 +26,7 @@ import { nowSentence, type Controls } from './controls';
 import { openActivityLog } from '../state/activityLog';
 import type { TagGroup, TaggedRow } from '../state/gameTags';
 import { loadMissingDetails } from '../state/gameFacts';
-import { openTitle, showSource, useSourceNames, useTitleRows } from '../state/gameGroups';
+import { openTitle, useSourceNames, useTitleHolds, useTitleRows } from '../state/gameGroups';
 import { reveal } from '../state/library';
 import { canOpenForEditing, editingText, madePacksOffered } from '../state/madePacks';
 import { ownGamesOffered } from '../state/ownGames';
@@ -460,7 +461,8 @@ function TitleActions({ group, shownId }: { group: GameGroup; shownId: string | 
           <TitleSourcesPanel
             group={group}
             shownId={shownId}
-            onOpen={(gameId) => void showSource(gameId)}
+            // A wiki or guide is read with the title's map source: the game does not become the wiki.
+            onOpen={(gameId) => void showInTitle(gameId)}
           />
         </div>
       ) : null}
@@ -602,10 +604,12 @@ const CoverRow = memo(function CoverRow({
           {title}
           {current ? <span className="visually-hidden">, shown</span> : null}
         </span>
-        <span className="games-cover-line">
-          {row.kind === 'title'
-            ? `${ids.length} sources`
-            : cardWords(card) || (current ? 'Shown' : ' ')}
+        <span className="games-cover-line" data-testid="game-cover-line">
+          {row.kind === 'title' ? (
+            <TitleHolds group={row.group} />
+          ) : (
+            cardWords(card) || (current ? 'Shown' : ' ')
+          )}
         </span>
         <FoundLine ids={ids} />
       </button>
@@ -623,6 +627,7 @@ const CoverRow = memo(function CoverRow({
             Shown
           </span>
         ) : null}
+        {row.kind === 'title' ? <TitleGuidesButton group={row.group} /> : null}
         <button
           type="button"
           className="touch-compact-more"
@@ -652,6 +657,11 @@ const CoverRow = memo(function CoverRow({
     </li>
   );
 });
+
+/** What a title holds, on its cover: "2 map sources, 3 wikis and guides". */
+function TitleHolds({ group }: { group: GameGroup }) {
+  return <>{useTitleHolds(group).words}</>;
+}
 
 /** Under a cover's More: where the game comes from and how large it is, as a card says it. */
 function CoverOrigin({ id }: { id: string }) {

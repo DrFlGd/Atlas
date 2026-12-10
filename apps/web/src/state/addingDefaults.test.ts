@@ -37,7 +37,6 @@ describe('the default settings as kept', () => {
       ...DEFAULT_ADDING,
       way: 'window',
       askFirst: true,
-      licence: 'none',
       oneTitle: false,
       look: 'every',
       take: 'all',
@@ -104,7 +103,7 @@ describe('how a site is read', () => {
 describe('the line that names the settings used', () => {
   it('says the shipped settings in one sentence', () => {
     expect(usedDefaultsLine({ ...DEFAULT_ADDING }, {}, { downloads: true })).toBe(
-      'Default settings: each site is read as its file says first, the pages that ticked pages link to are read too, a site that states no licence asks you, and you tick what is added.',
+      'Default settings: each site is read as its file says first, the pages that ticked pages link to are read too, and you tick what is added.',
     );
   });
 

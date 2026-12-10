@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useKept } from '../state/keptState';
 import { UiIcon } from '../components/icons';
 import { sitesOffered } from '../features';
 import { useAdding, usedAdding } from '../state/addingDefaults';
@@ -318,15 +319,19 @@ function HowItRuns({ groups }: { groups: readonly SiteGroup[] }) {
   );
 }
 
+/** No address ticked: the first value of the ticks kept. */
+const NONE_TICKED = new Set<string>();
+
 /** Several addresses: pasted or loaded from a text file, then checked, sorted by site. */
 export function BulkAddresses() {
   const id = useId();
-  const [text, setText] = useState('');
-  const [candidates, setCandidates] = useState<BulkCandidate[] | null>(null);
-  const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [follow, setFollow] = useState<FollowLinks>('ticked');
+  // Kept in a store: another way of adding, or a job starting, never loses them.
+  const [text, setText] = useKept('several.text', '');
+  const [candidates, setCandidates] = useKept<BulkCandidate[] | null>('several.candidates', null);
+  const [ticked, setTicked] = useKept<Set<string>>('several.ticked', NONE_TICKED);
+  const [follow, setFollow] = useKept<FollowLinks>('several.follow', 'ticked');
   const defaultPack = useAdding((s) => usedAdding(s).autoPack);
-  const [autoPack, setAutoPack] = useState<boolean | null>(null);
+  const [autoPack, setAutoPack] = useKept<boolean | null>('several.autoPack', null);
   const lines = text.split('\n').filter((line) => line.trim()).length;
   const groups = useMemo(() => bySite(candidates ?? []), [candidates]);
   const usable = candidates?.filter((one) => one.kind !== null) ?? [];
@@ -509,14 +514,15 @@ export function SiteList({
   onReading?: (on: boolean) => void;
 }) {
   const [sites, setSites] = useState<Site[]>([]);
-  const [site, setSite] = useState('');
-  const [candidates, setCandidates] = useState<BulkCandidate[] | null>(null);
-  const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [query, setQuery] = useState('');
-  const [only, setOnly] = useState(false);
-  const [follow, setFollow] = useState<FollowLinks>('ticked');
+  // Kept in a store: another way of adding, or a job starting, never loses them.
+  const [site, setSite] = useKept('list.site', '');
+  const [candidates, setCandidates] = useKept<BulkCandidate[] | null>('list.candidates', null);
+  const [ticked, setTicked] = useKept<Set<string>>('list.ticked', NONE_TICKED);
+  const [query, setQuery] = useKept('list.query', '');
+  const [only, setOnly] = useKept('list.only', false);
+  const [follow, setFollow] = useKept<FollowLinks>('list.follow', 'ticked');
   const defaultPack = useAdding((s) => usedAdding(s).autoPack);
-  const [autoPack, setAutoPack] = useState<boolean | null>(null);
+  const [autoPack, setAutoPack] = useKept<boolean | null>('list.autoPack', null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const library = useAtlas((s) => s.library?.packs);
@@ -533,7 +539,7 @@ export function SiteList({
     return () => {
       live = false;
     };
-  }, []);
+  }, [setSite]);
   const chosenSite = sites.find((one) => one.id === site);
   const facts = useSiteFacts(candidates?.[0]?.url ?? null);
   const fromList = async (again: boolean) => {

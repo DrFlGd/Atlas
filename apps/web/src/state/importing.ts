@@ -14,6 +14,7 @@ import {
   checkOutcome,
   checkPictureTiles,
   fetchAddresses,
+  moreFetchAddresses,
   fetchVerdict,
   findImporter,
   findReader,
@@ -42,7 +43,6 @@ import {
   rulesFromAnswer,
   sameSite,
   siteInfoOf,
-  siteLicenceOf,
   type AtlasImporter,
   type FetchedPage,
   type PageFetch,
@@ -106,6 +106,7 @@ import {
   type StoredPage,
 } from '../desktop';
 import { downloadsOffered, sitesOffered } from '../features';
+import { SharedAnswers } from './sharedAnswers';
 import { AnchoredPages } from './anchoredPages';
 import { askFollowingRules } from './answerLoop';
 import { loadAnswerRules, settingsLayers, useAnswerRules } from './answerRules';
@@ -119,12 +120,16 @@ import {
   parseAddresses,
   runCounts,
   stopReasonText,
+  throttledRun,
   tooManyMessage,
   type CheckedAddress,
   type PageOutcome,
   type RunState,
 } from './importRun';
 import { pagesToFollow, type FollowLinks } from './followLinks';
+import { gameFull, saveWhenFree } from './gameBusy';
+import { waitFor } from './shellWait';
+import { keepSavedPack, takeSavedPack } from './savedPacks';
 import { notePackSaved, packSaves, packTurn } from './packTurns';
 import { packWritten } from './shownGameRefresh';
 import {
@@ -204,7 +209,7 @@ import {
   type SiteReading,
 } from './readingWays';
 import { SETTINGS, progressStore } from './services';
-import { applySitesTo, rulesPaceFor, videoSiteOf, videoSitesOn } from './siteRules';
+import { applySitesTo, rulesPaceFor, rulesWaitsFor, videoSiteOf, videoSitesOn } from './siteRules';
 import { closeVideos, limitsFor, loadVideoTools, startVideos } from './videoImport';
 import {
   loadPageVideoJobs,
@@ -212,6 +217,7 @@ import {
   queuePageVideos,
   setPageVideoServices,
   withPageVideosKept,
+  type PageVideoChoice,
 } from './pageVideos';
 import { useAtlas } from './store';
 import {
@@ -314,15 +320,13 @@ export type ImportPhase =
   /**
    * `refused`: the site refused or asked to confirm the reader is a person;
    * a run stops. `how`: the address of a site that can be read another way,
-   * for the person to choose it. `declined`: the person did not confirm the
-   * site's licence; a run stops.
+   * for the person to choose it.
    */
   | {
       kind: 'failed';
       message: string;
       refused?: boolean;
       how?: string;
-      declined?: boolean;
       /**
        * The address added, when no site rules file covers its site and the
        * person may set one up ("Set up this site", see `siteSetup.ts`).
@@ -368,7 +372,19 @@ export type ImportPhase =
       importers: string[];
     }
   /** Several pages, one after another; `shownPackId` is the game shown when it ended. */
-  | { kind: 'run'; run: RunState; shownPackId: string | null; update: boolean }
+  | {
+      kind: 'run';
+      run: RunState;
+      shownPackId: string | null;
+      update: boolean;
+      /**
+       * The job of Downloads whose session this is: pages read now from Add
+       * are a job (see {@link readNow}), shown here while Add is left on it.
+       * Add stays free: leaving it, or another way of adding, lets the job
+       * go on in Downloads.
+       */
+      job?: string;
+    }
   /**
    * Pages that list others (game pages, a list of games, a site's list or
    * search for a game's name) being read, one at a time; `site` names the
@@ -423,35 +439,37 @@ export const useImport = create<{
   measureFromPage: boolean | null;
   /** Changes whenever pages kept for later change, for the list of them to read again. */
   queueVersion: number;
-  /** A page read waits for the person to confirm its site's licence (see {@link LicenceAsk}). */
-  licenceAsk: LicenceAsk | null;
 }>()(() => ({
   phase: { kind: 'idle' },
   draft: '',
   measureFromPage: null,
   queueVersion: 0,
-  licenceAsk: null,
 }));
-
-/**
- * A page of a site whose pages state no licence, read and waiting: its
- * importer asked the person to confirm the site's licence
- * (`askLicence` of the outcome). Nothing of it is kept until they do.
- */
-export interface LicenceAsk {
-  importerId: string;
-  importer: string;
-  /** The site's key, as its importer gives it: the licence is kept for the site. */
-  siteKey: string;
-  /** The page read. */
-  url: string;
-  /** What the importer said, in its words. */
-  message: string;
-}
 
 const setPhase = (phase: ImportPhase) => {
   useImport.setState({ phase });
 };
+
+/** The session (of a job started from Add) whose run Add shows now, if any. */
+let shownJobRun: number | null = null;
+/** The job whose session Add is to show once it starts (see {@link showJobInAdd}). */
+let pendingShownJob: string | null = null;
+/** The phase the job shown last gave Add: any other phase ends the showing. */
+let mirroredPhase: ImportPhase | null = null;
+useImport.subscribe((state) => {
+  if (shownJobRun !== null && state.phase !== mirroredPhase) {
+    shownJobRun = null;
+    mirroredPhase = null;
+  }
+});
+
+/** Add shows the session of job `jobId` once it starts (pages read now from Add); null: none. */
+export function showJobInAdd(jobId: string | null): void {
+  pendingShownJob = jobId;
+}
+
+/** Whether a phase is the run of a job, shown in Add: Add is free beside it. */
+export const isJobRun = (phase: ImportPhase): boolean => phase.kind === 'run' && !!phase.job;
 
 export {
   POLL_MS,
@@ -602,8 +620,27 @@ function windowFor(shell: NonNullable<typeof desktop>, slot: number): ImportWind
     navigate: (url, reader, importer) => bridge.navigate(url, reader, importer, slot),
     poll: () => bridge.poll(slot),
     runOnce: (script, argument) => bridge.runOnce(script, argument, slot),
+    show: () => bridge.show(slot),
     close: () => bridge.close(slot),
   };
+}
+
+/** By session: brings its page window to the front, the one of a page that wants attention first. */
+const sessionWindows = new Map<number, () => Promise<boolean>>();
+
+/**
+ * "Show its window": brings the page window of a session to the front (a
+ * job's, by its run; else the session shown in Add), the window of a page
+ * that wants attention first. False when no window of it is open.
+ */
+export async function showSessionWindow(run?: ImportRun | null): Promise<boolean> {
+  let id: number | null = null;
+  if (run) {
+    for (const [one, going] of jobRuns) if (going === run) id = one;
+  }
+  if (id === null && (!run || run === currentRun)) id = session;
+  const show = id === null ? undefined : sessionWindows.get(id);
+  return show ? show().catch(() => false) : false;
 }
 
 /**
@@ -670,6 +707,9 @@ export function cancelJobSession(run: ImportRun): void {
   run.cancel();
 }
 
+/** The answers kept for the other pages of a session (S1, see `sharedAnswers.ts`). */
+const sharedAnswers = new SharedAnswers(live);
+
 /**
  * The reader and wait for a page: a map page (with the importer's reader
  * of its own for that address, when it gives one), a game page or the list
@@ -692,7 +732,12 @@ function readerFor(importer: AtlasImporter, reading: Reading, url: string) {
         : null;
   return {
     pageReader: own ?? part?.pageReader ?? importer.pageReader ?? '() => null',
-    waitSeconds: part?.waitSeconds ?? importer.waitSeconds ?? DEFAULT_WAIT_SECONDS,
+    // The site's rules file's wait (`reading.waitSeconds`) first.
+    waitSeconds:
+      siteWaitsOf(importer, url).waitSeconds ??
+      part?.waitSeconds ??
+      importer.waitSeconds ??
+      DEFAULT_WAIT_SECONDS,
   };
 }
 
@@ -1534,9 +1579,18 @@ async function fetchPage(
     return { state: 'refused', message };
   };
   try {
-    for (const address of named.addresses) {
+    // The addresses named first, then once those more the importer names from what they gave.
+    const addresses = [...named.addresses];
+    let askedMore = false;
+    for (let at = 0; at < addresses.length || !askedMore; at++) {
+      if (at === addresses.length) {
+        askedMore = true;
+        addresses.push(...moreFetchAddresses(fetcher, url, fetched));
+        if (at === addresses.length) break;
+      }
+      const address = addresses[at]!;
       // The page of another anchor read before in this go or session: not asked for again.
-      const before = anchoredPages.get(id, url, address);
+      const before = anchoredPages.get(id, url, address) ?? sharedAnswers.get(id, address);
       if (before) {
         fetched.push(before);
         continue;
@@ -1560,6 +1614,9 @@ async function fetchPage(
       const { retryAfter: _, ...page } = answer;
       fetched.push(page);
       if (live(id)) anchoredPages.keep(id, url, address, page);
+      // An address besides the page's own (a wiki's site information) is the same for its other
+      // pages; the more addresses named from what a page gave are its own.
+      if (at > 0 && at < named.addresses.length) sharedAnswers.keep(id, address, page);
     }
   } catch (error) {
     if (!live(id)) return { state: 'cancelled' };
@@ -2138,8 +2195,9 @@ export async function cancelImport(): Promise<void> {
     report({ importerId: currentImporter, outcome: 'cancelled' });
   }
   currentRun?.cancel();
+  if (shownListing) cancelJobSession(shownListing.run);
+  shownListing = null;
   session++;
-  answerLicence(null);
   setPhase({ kind: 'idle' });
   if (__ATLAS_DOWNLOADS__ && desktop && downloadsOffered(useAtlas.getState())) {
     // A page of a run may be measuring its map's picture.
@@ -2158,7 +2216,9 @@ export const sessionGoing = (phase: ImportPhase): boolean =>
   phase.kind === 'waiting' ||
   phase.kind === 'converting' ||
   (phase.kind === 'browse' && !phase.ended) ||
-  ((phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running');
+  ((phase.kind === 'run' || phase.kind === 'listing') &&
+    phase.run.status === 'running' &&
+    !isJobRun(phase));
 
 /**
  * After a wiki was deleted to start it again from the beginning: the
@@ -2180,7 +2240,9 @@ export function resetImport(): void {
     (phase.kind === 'games' && phase.step === 'going') ||
     phase.kind === 'waiting' ||
     (phase.kind === 'browse' && !phase.ended) ||
-    ((phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running')
+    ((phase.kind === 'run' || phase.kind === 'listing') &&
+      phase.run.status === 'running' &&
+      !isJobRun(phase))
   ) {
     return;
   }
@@ -2200,7 +2262,7 @@ const REBUILD_PROGRESS_MS = 200;
  * Games asked to be built again while a go was under way, built when it
  * ends: quietly, unless the person asked for one of the builds.
  */
-const rebuildAfterGo = new Map<string, boolean>();
+const rebuildAfterGo = new Map<string, { quiet: boolean; why: RebuildWhy }>();
 
 /** Keeps what the person typed, so it is still there after going back. */
 export function setDraft(draft: string): void {
@@ -2284,7 +2346,7 @@ export async function submitAddresses(text: string): Promise<void> {
     });
     return;
   }
-  await startRun(checked, 0);
+  await readNow(checked, 0);
 }
 
 /** Whether a game read from this site with this importer is in the Library. */
@@ -2317,7 +2379,6 @@ async function addAddress(url: string, importers: readonly AtlasImporter[]): Pro
   if (
     reader &&
     after.kind === 'failed' &&
-    !after.declined &&
     !after.setUp &&
     session - started <= 1 &&
     readsAsGeneral(reader.importer, url) &&
@@ -2487,7 +2548,7 @@ export async function confirmChecked(): Promise<void> {
     return;
   }
   const importers = await loadImporters();
-  await startRun(
+  await readNow(
     checkAddresses(
       usable.map((address) => address.url),
       importers,
@@ -2500,9 +2561,34 @@ export async function confirmChecked(): Promise<void> {
 export const MIXED_MESSAGE =
   'A game’s page, a wiki’s or guide’s contents, or a list of games has to be added on its own: paste it alone, and this app lists its pages for you to choose from. To add several pages at once, paste the addresses of single pages only.';
 
+/**
+ * The sites (hosts, without `www.`) the session shown in Add reads now:
+ * busy for the jobs in Downloads, so a site is never read by two sessions
+ * at once. None when no session of it goes on.
+ */
+export function shownSessionSites(): string[] {
+  const run = currentRun;
+  if (run?.state.status !== 'running') return [];
+  const sites = new Set<string>();
+  for (const page of run.state.pages) {
+    try {
+      sites.add(new URL(page.url).hostname.replace(/^www\./u, ''));
+    } catch {
+      // Not an address: no site.
+    }
+  }
+  return [...sites];
+}
+
+/** How often the progress of a game's kept pages written again is shown, at most. */
+const REWRITE_PROGRESS_MS = 250;
+
 /** Stops the run, or the reading of game pages, after the page that is open now. */
 export function stopRun(): void {
   currentRun?.stop();
+  shownListing?.run.stop();
+  // The job of pages read now from Add, while Add shows it.
+  if (shownJobRun !== null) jobRuns.get(shownJobRun)?.stop();
 }
 
 const outcomeOf = (
@@ -2530,6 +2616,73 @@ const outcomeOf = (
  * of the pages read are followed (see `followLinks.ts`): the pages found
  * are added to the go, after the others: a go has no page limit.
  */
+/** Pages read now from Add, as a job of Downloads (see `importJobs.ts`, which sets it). */
+export interface ReadNow {
+  pages: JobPage[];
+  follow?: FollowLinks;
+  update?: boolean;
+  leftOut?: number;
+  /**
+   * The videos the pages show, as chosen in Add when the pages were read
+   * (null: not downloaded): a job that waits for its site keeps it.
+   */
+  pageVideos?: PageVideoChoice | null;
+  /** Called with how the session ended, once it has: pages not read are kept for later. */
+  onEnd?: (final: RunState | null) => Promise<void>;
+}
+
+let readNowAsJob: ((read: ReadNow) => Promise<boolean>) | null = null;
+
+/** Set by `importJobs.ts`: makes pages read now from Add a job, started at once; false when it cannot. */
+export function setReadNowAsJob(read: ((read: ReadNow) => Promise<boolean>) | null): void {
+  readNowAsJob = read;
+}
+
+/**
+ * Reads pages now, from Add: as a job of Downloads started at once, which
+ * Add shows while it is left on it and which goes on when the person
+ * leaves it, so Add is free for the next address (L1); in the session of
+ * Add itself only when no job can be made (no jobs in this app, or the
+ * most jobs kept). `onEnd` hears how the session ended.
+ */
+async function readNow(
+  checked: readonly CheckedAddress<AtlasImporter>[],
+  leftOut: number,
+  options: { update?: boolean; follow?: ReadonlyMap<string, FollowLinks> } = {},
+  onEnd?: (final: RunState | null) => Promise<void>,
+): Promise<void> {
+  const pages: JobPage[] = checked.flatMap(({ url, importer, listed }) =>
+    importer
+      ? [
+          {
+            url,
+            title: listed?.title ?? url,
+            importerId: importer.id,
+            ...(listed?.group ? { group: listed.group } : {}),
+          },
+        ]
+      : [],
+  );
+  if (readNowAsJob && desktop && pages.length > 0) {
+    const follow = options.follow?.get(pages[0]!.importerId);
+    const made = await readNowAsJob({
+      pages,
+      ...(follow ? { follow } : {}),
+      ...(options.update ? { update: true } : {}),
+      ...(leftOut > 0 ? { leftOut } : {}),
+      // As chosen now, for this time too, though the job waits and Add is closed meanwhile.
+      pageVideos: pageVideoChoice(),
+      ...(onEnd ? { onEnd } : {}),
+    });
+    if (made) return;
+  }
+  const final = await startRun(checked, leftOut, {
+    ...(options.update ? { update: true } : {}),
+    ...(options.follow ? { follow: options.follow } : {}),
+  });
+  await onEnd?.(final);
+}
+
 function startRun(...args: Parameters<typeof runPages>): ReturnType<typeof runPages> {
   return counted(() => runPages(...args));
 }
@@ -2545,13 +2698,17 @@ async function runPages(
     show?: boolean;
     /** A job's session, beside the session shown (see {@link JobSessionHooks}). */
     job?: JobSessionHooks;
+    /** The job's id, when Add is to show its session (see {@link showJobInAdd}). */
+    shownJob?: string;
+    /** The videos the pages show, as chosen when they were read from Add (else as chosen now). */
+    pageVideos?: PageVideoChoice | null;
   } = {},
 ): Promise<RunState | null> {
-  const { update = false, firstPauseMs = 0, follow, show = true, job } = options;
+  const { update = false, firstPauseMs = 0, follow, show = true, job, shownJob } = options;
   const shell = desktop;
   if (!shell) return null;
   // The videos the pages show, downloaded after the session as chosen when it started.
-  const videoChoice = pageVideoChoice();
+  const videoChoice = options.pageVideos !== undefined ? options.pageVideos : pageVideoChoice();
   const pageVideos = new Map<string, { game: string; page: string; links: PageVideoLink[] }>();
   const pages: {
     url: string;
@@ -2569,6 +2726,10 @@ async function runPages(
   // A job's session goes on beside the session shown; any other takes over from it.
   const id = job ? -++lastJobSession : ++session;
   if (job) jobSessions.set(id, job);
+  if (job && shownJob !== undefined && pendingShownJob === shownJob) {
+    pendingShownJob = null;
+    shownJobRun = id;
+  }
   const concurrency = (index: number) => {
     const page = pages[index]!;
     const site = sites[index];
@@ -2585,6 +2746,18 @@ async function runPages(
     { pages: PageWindows; bridge: ImportWindowBridge; slot: number }
   >();
   const workerPaces = new Map<number, FetchPace>();
+  /**
+   * The page layouts of the session, one for each game (S4 of the review):
+   * the kept style sheets are read, and the frame opened, once a session,
+   * not for every page. A game without sheets yet looks for them again at
+   * each page (a wiki's first session keeps them as it goes).
+   */
+  const sessionLayouts = new Map<string, PageLayouts | null>();
+  const layoutsOfGame = (game: string | null): PageLayouts | null => {
+    const key = game ?? '';
+    if (!sessionLayouts.has(key)) sessionLayouts.set(key, layoutsFor(game));
+    return sessionLayouts.get(key) ?? null;
+  };
   /** The worker that read each page, for the pause after it. */
   const readBy = new Map<number, number>();
   const closeWorkerWindows = async () => {
@@ -2604,13 +2777,25 @@ async function runPages(
     leftOut,
     {
       sleep,
-      onChange: (state) => {
+      // Shown about four times a second at most, and at once when it ends.
+      onChange: throttledRun((state) => {
         if (id === session) setPhase({ kind: 'run', run: state, shownPackId: null, update });
+        else if (shownJobRun === id) {
+          mirroredPhase = { kind: 'run', run: state, shownPackId: null, update, job: shownJob! };
+          setPhase(mirroredPhase);
+        }
         job?.onChange?.(state);
-      },
+      }),
       async groupEnded() {
         await closeWorkerWindows();
         workerPaces.clear();
+      },
+      // The site's rules file's stop (`reading.stopAfterNoData`).
+      stopAfterNoData: (index) => {
+        const page = pages[index];
+        return page
+          ? siteWaitsOf(page.importer, page.url, sites[index]?.info).stopAfterNoData
+          : null;
       },
       async importPage(index, url, update, worker) {
         const { importer, listed } = pages[index]!;
@@ -2674,10 +2859,13 @@ async function runPages(
           // A page of a wiki is written into a game of pages: no map is built.
           const of = importer.fetch ? ({ of: 'pages' } as const) : {};
           update({ kind: 'converting', ...of });
-          // The pages it asks to lay out, with the sheets kept for its site's game, if known yet.
-          const layouts = layoutsFor(
+          let rewroteAt = 0;
+          // The pages it asks to lay out, with the sheets kept for its site's game, if known yet:
+          // one setup for the session and the game.
+          const layouts = layoutsOfGame(
             gameOfSite(importer, url, useAtlas.getState().library?.packs ?? []),
           );
+          const unlaidBefore = layouts?.tally().noSheets ?? 0;
           const outcome = await convertAndSave(
             importer,
             {
@@ -2697,14 +2885,23 @@ async function runPages(
               onWaiting: () => {
                 update({ kind: 'converting', waiting: true, ...of });
               },
+              // A wiki read by an earlier version of its reader has its kept pages written again
+              // with this page: how far, shown at most about four times a second.
+              onProgress: (step) => {
+                const now = Date.now();
+                if (step.done < step.total && now - rewroteAt < REWRITE_PROGRESS_MS) return;
+                rewroteAt = now;
+                update({ kind: 'converting', ...of, rewriting: step });
+              },
               layouts,
             },
             id,
           );
-          layouts?.close();
-          if (outcome.kind === 'done') noteUnlaid(id, outcome.packId, layouts?.tally() ?? null);
-          // The person did not confirm the site's licence: nothing more is read.
-          if (outcome.kind === 'failed' && outcome.declined) run.stop();
+          if (outcome.kind === 'done' && layouts) {
+            // Pages of this one left without being laid out, for want of sheets kept yet.
+            const tally = layouts.tally();
+            noteUnlaid(id, outcome.packId, { ...tally, noSheets: tally.noSheets - unlaidBefore });
+          }
           reportPhase(importer.id, outcome);
           if (outcome.kind === 'done') {
             keepStylesOf(
@@ -2766,6 +2963,10 @@ async function runPages(
           if (outcome.kind === 'failed' && outcome.refused) {
             return { kind: 'refused', message: withWindowHint(outcome.message, site) };
           }
+          // At a size limit of the game: no page after it could be added either.
+          if (outcome.kind === 'failed' && gameFull(outcome.message)) {
+            return { kind: 'full', message: outcome.message };
+          }
           return {
             kind: 'failed',
             message: outcome.kind === 'failed' ? outcome.message : 'Nothing was added.',
@@ -2788,7 +2989,8 @@ async function runPages(
       return next &&
         keptInWindow(next.importer, next.url, sites[index + 1]?.way) &&
         (windows ?? pageWindows).continues(id, next.importer.id, next.url)
-        ? WINDOW_PAGE_PAUSE_MS
+        ? (siteWaitsOf(page.importer, page.url, sites[index]?.info).windowPauseMs ??
+            WINDOW_PAGE_PAUSE_MS)
         : RUN_PAUSE_MS;
     },
     Math.max(firstPauseMs, pages[0] ? pauseLeft(sitePauseMs(pages[0].importer, pages[0].url)) : 0),
@@ -2799,19 +3001,33 @@ async function runPages(
    * read from as kept on this computer: the Library's listing names at
    * most its first 1,000 (`MAX_SOURCE_PAGES` of the shell), and a wiki
    * read from thousands of pages has more. Read once a go for each game,
-   * then each page this go reads joins them.
+   * with the keys of every page of the maps folder ({@link recordedKeys},
+   * also built once a go), then each page this go reads joins them.
    */
   const readInGame = new Map<string, Promise<Set<string>>>();
+  let recordedInGo: Set<string> | null = null;
   const keysReadInGame = (packId: string, importerId: string): Promise<Set<string>> => {
     let keys = readInGame.get(packId);
     if (!keys) {
       keys = shell.library
         .importSourceList(packId, importerId)
         .catch(() => [])
-        .then((pages) => new Set(pages.flatMap((page) => keysOf(page.url))));
+        .then((pages) => {
+          recordedInGo ??= recordedKeys();
+          const all = new Set(recordedInGo);
+          for (const page of pages) for (const key of keysOf(page.url)) all.add(key);
+          return all;
+        });
       readInGame.set(packId, keys);
     }
     return keys;
+  };
+  /** The limits of the site's rules file this session reached, each logged once. */
+  const limitsNoted = new Set<string>();
+  const noteLimit = (importerId: string, message: string, once: string = message) => {
+    if (limitsNoted.has(once)) return;
+    limitsNoted.add(once);
+    report({ importerId, outcome: 'limit', message });
   };
   /** Adds the pages a page read links to, as `follow` says, within the go's limit. */
   async function followFrom(
@@ -2825,16 +3041,47 @@ async function runPages(
     const depth = depths[index] ?? 0;
     const inGame = await keysReadInGame(packId, importer.id);
     for (const key of keysOf(url)) inGame.add(key);
-    const { add } = pagesToFollow({
+    // The limits of the site's rules file: how far links are followed, how many pages a session
+    // holds, and how many links of one page the importer hands over (each logged when reached).
+    const limits = sessionLimitsOf(importer, url);
+    if (limits.linksPerPage !== undefined && links.length >= limits.linksPerPage) {
+      noteLimit(
+        importer.id,
+        `the page ${url} has ${limits.linksPerPage} links or more; the site’s rules file lets a session take ${limits.linksPerPage} of one page (pages.limits.linksPerPage)`,
+      );
+    }
+    if (limits.linksAway !== undefined && depth >= limits.linksAway) {
+      if (links.length > 0) {
+        noteLimit(
+          importer.id,
+          `the links of ${url} are not followed: the site’s rules file follows links ${limits.linksAway === 1 ? '1 step' : `${limits.linksAway} steps`} away from the pages ticked at most (contents.follow, pages.limits.linksAway)`,
+          `away:${importer.id}`,
+        );
+      }
+      return;
+    }
+    const found = pagesToFollow({
       follow: follow?.get(importer.id) ?? 'ticked',
       depth,
       links,
       importer,
       inGo,
-      read: new Set([...recordedKeys(), ...inGame]),
+      read: inGame,
       leftOut: new Set(notes?.leftOut ?? []),
       ...(notes ? { otherNames: notes.otherNames } : {}),
     });
+    let add = found.add;
+    if (limits.pagesPerSession !== undefined) {
+      const room = Math.max(0, limits.pagesPerSession - pages.length);
+      if (add.length > room) {
+        noteLimit(
+          importer.id,
+          `the session holds ${limits.pagesPerSession} pages, the most the site’s rules file allows (pages.limits.pagesPerSession): the pages found past them are listed to tick, not read`,
+          `pages:${importer.id}`,
+        );
+        add = add.slice(0, room);
+      }
+    }
     if (add.length === 0 || !live(id) || run.state.stopRequested) return;
     // A page the wiki's contents list is filed under its heading there.
     const listedPages = new Map(
@@ -2861,6 +3108,15 @@ async function runPages(
     jobRuns.set(id, run);
     job.onRun?.(run);
   } else currentRun = run;
+  sessionWindows.set(id, () => {
+    const waiting = run.state.pages.findIndex(
+      (page) => page.state.kind === 'open' && page.state.attention === true,
+    );
+    const worker = waiting < 0 ? undefined : readBy.get(waiting);
+    const own = worker === undefined ? undefined : workerWindows.get(worker);
+    const bridge = own?.bridge ?? [...workerWindows.values()][0]?.bridge ?? shell.importWindow;
+    return bridge.show();
+  });
   // The pages of an importer that names addresses to fetch become guides.
   if (pages.length > 0 && pages.every((page) => page.importer.fetch)) {
     run.state = { ...run.state, guidePages: true };
@@ -2881,8 +3137,17 @@ async function runPages(
   // The window kept for the go's pages closes with it, however it ended.
   await pageWindows.release(shell.importWindow, id);
   await closeWorkerWindows();
+  for (const layouts of sessionLayouts.values()) layouts?.close();
+  sessionLayouts.clear();
   // The style sheets its pages named, once its pages are all read.
   afterSessionStyles(shell, id, final.stopReason !== null);
+  // A job's session ends once what follows its pages is done: nothing of it is kept.
+  if (job) {
+    queueStyles(() => {
+      jobSessions.delete(id);
+      return Promise.resolve();
+    });
+  }
   // The links of the pages read, written every few seconds during the go, are all written now.
   void flushWikiNotes();
   // The pictures of the pages added, once the pages are all read: one download a game.
@@ -2921,9 +3186,9 @@ async function runPages(
   );
   if (shownId && addedToShown) packWritten(shownId);
   // A game asked to be built again during the go is built now.
-  for (const [packId, quiet] of rebuildAfterGo) {
+  for (const [packId, { quiet, why }] of rebuildAfterGo) {
     rebuildAfterGo.delete(packId);
-    void rebuildPack(packId, { quiet });
+    void rebuildPack(packId, { quiet, why });
   }
   const counts = runCounts(final);
   if (final.stopReason) {
@@ -2942,30 +3207,37 @@ async function runPages(
     ...(update ? { update } : {}),
   });
   rateStopped.delete(id);
-  if (id !== session) return final;
+  sharedAnswers.forget(id);
+  sessionWindows.delete(id);
+  // A job's session shown in Add (pages read now from Add) ends there as the session shown does.
+  const mirrored = shownJobRun === id;
+  if (id !== session && !mirrored) return final;
 
   // Show the game of the last map added, as after a single import.
   const last = final.pages.findLast(
     (page) => page.state.kind === 'added' && page.state.mapId !== undefined,
   )?.state;
   let shownPackId: string | null = null;
-  if (show && last?.kind === 'added' && last.mapId) {
+  if ((show || mirrored) && last?.kind === 'added' && last.mapId) {
     const entry = useAtlas.getState().catalog.find((p) => p.id === last.packId);
     if (entry && (await showMap(entry, last.mapId))) shownPackId = last.packId;
   }
   if (id === session) setPhase({ kind: 'run', run: final, shownPackId, update });
+  // Still shown: another step (Done, the next source found) may have taken Add meanwhile.
+  else if (mirrored && shownJobRun === id) {
+    mirroredPhase = { kind: 'run', run: final, shownPackId, update, job: shownJob! };
+    setPhase(mirroredPhase);
+    shownJobRun = null;
+  }
   return final;
 }
 
-const sleep = async (ms: number): Promise<void> => {
-  // Browsers cannot schedule a timer longer than a signed 32-bit integer.
-  // Split longer file values into timers rather than shortening the pause.
-  while (ms > 0) {
-    const part = Math.min(ms, 2_147_483_647);
-    await new Promise<void>((resolve) => setTimeout(resolve, part));
-    ms -= part;
-  }
-};
+/**
+ * The pauses of a session, and its looks at a page window: with the shell's
+ * timer, which a hidden or minimised window does not slow down (see
+ * `shellWait.ts`). Long pauses of a rules file are split, never shortened.
+ */
+const sleep = (ms: number): Promise<void> => waitFor(ms);
 
 /**
  * "Download a map's images as soon as it is added" (a default setting of
@@ -3109,12 +3381,14 @@ export function importContext(
         ? { key: source.key, url: source.url, importedAt: source.importedAt, data }
         : null;
     },
-    existingPack(packId) {
+    async existingPack(packId) {
       // A pack in the maps folder, else one that comes with the app (to refresh it).
       const url =
         listing?.packs.find((p) => p.id === packId)?.url ??
         state.bundledCatalog.find((p) => p.id === packId)?.url;
-      return openListedPack(url, async (at) => (await loadPack(at)).data);
+      // The pack the page before saved, kept in memory: not opened from disk again.
+      const kept = url ? await takeSavedPack(packId, url) : null;
+      return kept ?? openListedPack(url, async (at) => (await loadPack(at)).data);
     },
     isBundled: (packId) => bundled.has(packId),
     // The sections other names of pages lead to are kept with the pack.
@@ -3423,46 +3697,24 @@ async function convertPage(
       };
     }
   };
-  let outcome = await convert();
-  // A site whose pages state no licence: the person confirms one, once, and the page is read with it.
-  // Unless the person chose, in the default settings of adding, to record none for such a site:
-  // then the page is read with no licence recorded, kept for their own use, and nothing is asked.
-  // This answer is not kept for the site, so the question comes back if they change the setting.
-  if (
-    !outcome.ok &&
-    outcome.askLicence &&
-    site &&
-    !context.confirmedLicence &&
-    usedAdding().licence === 'none'
-  ) {
-    context = noting(
-      contextWith({
-        basis: 'none',
-        name: NO_LICENCE_RECORDED,
-        confirmedAt: new Date().toISOString(),
-      }),
-    );
-    outcome = await convert();
-  }
-  if (!outcome.ok && outcome.askLicence && site && !context.confirmedLicence) {
-    const licence = await askLicence({
-      importerId: importer.id,
-      importer: importer.title,
-      siteKey: site.info.key,
-      url: page.url,
-      message: outcome.message,
-    });
-    if (!licence) {
-      return {
-        kind: 'failed',
-        message: LICENCE_NOT_CONFIRMED,
-        declined: true,
-      };
-    }
-    await setSiteLicence(importer.id, site.info.key, licence).catch(() => undefined);
-    context = noting(contextWith(licence));
-    outcome = await convert();
-  }
+  // The licence of a page that states none: the person's answer for the site, else its rules
+  // file's; with neither, the page is read anyway, its licence recorded as not stated, for the
+  // person to check before they export the game (see `licenceCheck.ts`). Nothing waits on them.
+  const unstatedKey = site ? `${importer.id}\n${site.info.key}` : null;
+  const read = await convertWithLicence(
+    site?.licence,
+    async (licence) => {
+      context = noting(contextWith(licence));
+      return convert();
+    },
+    {
+      // A site whose pages asked before, and whose file still answers nothing: read so at once.
+      unstatedFirst:
+        unstatedKey !== null && !site?.info.rulesLicence && unstatedSites.has(unstatedKey),
+    },
+  );
+  if (read.unstated && unstatedKey) unstatedSites.add(unstatedKey);
+  let outcome = read.outcome;
   if (!outcome.ok) {
     return { kind: 'failed', message: outcome.message, ...(outcome.stop ? { refused: true } : {}) };
   }
@@ -3552,31 +3804,36 @@ async function convertPage(
     });
     let listing: Listing;
     try {
-      listing = await library.saveImport({
-        packId: outcome.packId,
-        importer: { id: importer.id, title: importer.title },
-        sourceKey: outcome.sourceKey,
-        pageUrl: page.url,
-        importedAt: page.importedAt,
-        ...(outcome.mapId ? { mapId: outcome.mapId } : {}),
-        pageData: page.pageData,
-        files: packFiles({ ...pack, manifest }),
-        ...(bundled ? { refreshBundled: true } : {}),
-        // Pictures a page showed as the person browsed it, read from the page as it loaded them.
-        ...(page.way === 'browse' && outcome.pictureFiles
-          ? { pictures: Object.fromEntries(outcome.pictureFiles.map((p) => [p.file, p.data])) }
-          : {}),
-        // Whole pictures of maps cut for it, moved into the game's folder.
-        ...(outcome.cutPictures ? { cutPictures: outcome.cutPictures } : {}),
-        // 3D models of maps built for it, moved into the game's folder.
-        ...(outcome.sceneBuilds ? { sceneBuilds: outcome.sceneBuilds } : {}),
-      });
+      // A game busy with other work (a pack file being made): saved again after a pause.
+      listing = await saveWhenFree(() =>
+        library.saveImport({
+          packId: outcome.packId,
+          importer: { id: importer.id, title: importer.title },
+          sourceKey: outcome.sourceKey,
+          pageUrl: page.url,
+          importedAt: page.importedAt,
+          ...(outcome.mapId ? { mapId: outcome.mapId } : {}),
+          pageData: page.pageData,
+          files: packFiles({ ...pack, manifest }),
+          ...(bundled ? { refreshBundled: true } : {}),
+          // Pictures a page showed as the person browsed it, read from the page as it loaded them.
+          ...(page.way === 'browse' && outcome.pictureFiles
+            ? { pictures: Object.fromEntries(outcome.pictureFiles.map((p) => [p.file, p.data])) }
+            : {}),
+          // Whole pictures of maps cut for it, moved into the game's folder.
+          ...(outcome.cutPictures ? { cutPictures: outcome.cutPictures } : {}),
+          // 3D models of maps built for it, moved into the game's folder.
+          ...(outcome.sceneBuilds ? { sceneBuilds: outcome.sceneBuilds } : {}),
+        }),
+      );
       for (const cut of outcome.cutPictures ?? []) cutting.saved.add(cut.picture);
       for (const built of outcome.sceneBuilds ?? []) cutting.saved.add(built.build);
     } catch (error) {
       return { kind: 'failed', message: errorText(error) };
     }
     notePackSaved(outcome.packId);
+    // For the next page of the game: the pack as saved, not opened from disk again.
+    keepSavedPack(outcome.packId, { ...pack, manifest });
     applyListing(listing);
     // The pictures and fonts of the wiki's own look; never for pages read as the person browsed.
     if (desktop && outcome.pack.look && (page.way ?? site?.way) !== 'browse') {
@@ -3844,7 +4101,7 @@ async function keepBrowsedPage(
   }
   if (outcome.kind === 'failed') {
     void noteWikiFailed(importer.id, url, outcome.message);
-    return { note: outcome.message, ...(outcome.declined ? { stop: true } : {}) };
+    return { note: outcome.message };
   }
   return {};
 }
@@ -3871,44 +4128,42 @@ export async function browseWiki(source: WikiSource, url: string): Promise<void>
   await startBrowse(url, importer, await readingOf(importer, url));
 }
 
-/** A page whose site's licence the person did not confirm. */
-export const LICENCE_NOT_CONFIRMED =
-  'The wiki’s licence was not confirmed, so nothing was added from this page and no more pages were read.';
-
-/** The answer to the licence question now asked, when it is answered. */
-let licenceAnswer: ((licence: SiteLicence | null) => void) | null = null;
-
 /**
- * Asks the person what the licence of a page's site is, and waits for the
- * answer: a licence of `CONFIRMABLE_LICENCES`, words they filled in, no
- * licence, or null when they do not answer now. One question at a time; a
- * run waits on its page meanwhile.
+ * The sites (`<importer id>\n<site key>`) a page of which asked for a
+ * licence this time the app runs, and was read with none stated: their
+ * next pages are read so at once, while their rules file still answers
+ * nothing for them, instead of being read twice.
  */
-function askLicence(ask: LicenceAsk): Promise<SiteLicence | null> {
-  answerLicence(null);
-  useImport.setState({ licenceAsk: ask });
-  notify(`${ask.importer}: choose the wiki’s licence in the Library to read this page.`, 'info');
-  return new Promise((resolve) => {
-    licenceAnswer = resolve;
-  });
+const unstatedSites = new Set<string>();
+
+/** The licence a page that states none is read under while nothing answers for its site. */
+export function unstatedLicence(at = new Date().toISOString()): SiteLicence {
+  return { basis: 'none', name: NO_LICENCE_RECORDED, confirmedAt: at };
 }
 
-/** Each type of answer without its time. */
-type WithoutTime<T> = T extends unknown ? Omit<T, 'confirmedAt'> : never;
-
-/** An answer to the licence question, before the app adds when it was given. */
-export type LicenceAnswer = WithoutTime<SiteLicence>;
-
 /**
- * The person's answer to the licence question: a licence they confirmed,
- * words they filled in or no licence, checked (see `siteLicenceOf`), or
- * null (not now).
+ * Reads a page under the licence order: the importer takes the licence the
+ * page states (unless the site's rules file answers over it), else
+ * `given`, the person's answer for the site, else the answer of the site's
+ * rules file. When nothing answers and the importer asks for a licence
+ * (`askLicence`), the page is read again at once with none stated
+ * ({@link unstatedLicence}), never waiting on the person: they check it
+ * before they export the game. A site whose file reads only pages that
+ * state their licence (`{ "ask": false }`) fails without asking, and that
+ * failure stands. `unstatedFirst`: read with none stated at once, for a
+ * site known to ask. Exported for tests.
  */
-export function answerLicence(licence: LicenceAnswer | null): void {
-  const answer = licenceAnswer;
-  licenceAnswer = null;
-  if (useImport.getState().licenceAsk) useImport.setState({ licenceAsk: null });
-  answer?.(licence ? siteLicenceOf({ ...licence, confirmedAt: new Date().toISOString() }) : null);
+export async function convertWithLicence<T extends { ok: boolean; askLicence?: boolean }>(
+  given: SiteLicence | undefined,
+  convert: (licence: SiteLicence | undefined) => Promise<T>,
+  { unstatedFirst = false }: { unstatedFirst?: boolean } = {},
+): Promise<{ outcome: T; unstated: boolean }> {
+  if (!given && unstatedFirst) {
+    return { outcome: await convert(unstatedLicence()), unstated: true };
+  }
+  const outcome = await convert(given);
+  if (outcome.ok || !outcome.askLicence || given) return { outcome, unstated: false };
+  return { outcome: await convert(unstatedLicence()), unstated: true };
 }
 
 /** Loads a game and shows one of its maps. */
@@ -3930,31 +4185,36 @@ async function showMap(entry: PackEntry, mapId: string): Promise<boolean> {
  */
 export async function rebuildPack(
   packId: string,
-  { quiet = false }: { quiet?: boolean } = {},
-): Promise<void> {
+  { quiet = false, why = 'sheets' }: { quiet?: boolean; why?: RebuildWhy } = {},
+): Promise<RebuildResult> {
   const shell = desktop;
   const state = useAtlas.getState();
   const listed = state.library?.packs.find((p) => p.id === packId);
   const entry = state.config?.importers.find((i) => i.id === listed?.imported?.importerId);
-  if (!shell || !listed?.imported) return;
+  if (!shell || !listed?.imported) return 'not built';
   if (!entry) {
     notify(
       `${listed.title} was added with “${listed.imported.importerTitle}”, which this app does not have.`,
       'error',
     );
-    return;
+    return 'not built';
   }
   // During a go, the game is built again when the go ends.
   if (currentRun) {
-    rebuildAfterGo.set(packId, quiet && (rebuildAfterGo.get(packId) ?? true));
-    if (!quiet) {
+    const before = rebuildAfterGo.get(packId);
+    rebuildAfterGo.set(packId, {
+      quiet: quiet && (before?.quiet ?? true),
+      why: before?.why === 'licence' ? 'licence' : why,
+    });
+    if (!quiet || why === 'licence') {
       notify(
         `${listed.title} is built again from its saved pages when the pages being read now are done.`,
         'info',
       );
     }
-    return;
+    return 'later';
   }
+  let built: RebuildResult = 'not built';
   const id = quiet ? session : ++session;
   // Shown only by a build the person asked for, while no other step took the screen.
   const shows = () => !quiet && id === session;
@@ -3981,11 +4241,13 @@ export async function rebuildPack(
       : null;
     if (!last) {
       notify(`No page data is kept with ${listed.title}, so it cannot be rebuilt.`, 'error');
-      return;
+      return 'not built';
     }
     if (quiet) {
       notify(
-        `${listed.title} is built again from its saved pages, so that the pages read before its style sheets were kept are laid out as a browser shows them. Nothing is downloaded.`,
+        why === 'licence'
+          ? `${listed.title} is built again from its saved pages, so that the pages already read take the licence you set. Nothing is downloaded.`
+          : `${listed.title} is built again from its saved pages, so that the pages read before its style sheets were kept are laid out as a browser shows them. Nothing is downloaded.`,
         'info',
       );
     }
@@ -4056,11 +4318,14 @@ export async function rebuildPack(
         .then(flushWikiNotes)
         .catch(() => undefined);
     }
+    if (outcome.kind === 'done') built = 'built';
     if (quiet) {
       if (outcome.kind === 'done') packWritten(packId);
       notify(
         outcome.kind === 'done'
-          ? `${listed.title} was built again: ${layoutText(layout) ?? 'its pages were written again.'}`
+          ? why === 'licence'
+            ? `${listed.title} was built again: its pages take the licence you set.`
+            : `${listed.title} was built again: ${layoutText(layout) ?? 'its pages were written again.'}`
           : `${listed.title} could not be built again: ${outcome.kind === 'failed' ? outcome.message : 'nothing was changed.'}`,
         outcome.kind === 'done' ? 'info' : 'error',
       );
@@ -4073,6 +4338,42 @@ export async function rebuildPack(
     layouts?.close();
     turn.done();
   }
+  return built;
+}
+
+/** Why a game is built again quietly: for its style sheets, or for a licence the person set. */
+export type RebuildWhy = 'sheets' | 'licence';
+
+/** What asking for a game to be built again came to: built now, after the go under way, or not. */
+export type RebuildResult = 'built' | 'later' | 'not built';
+
+/**
+ * Keeps the person's answer for the licence of a site (`siteKey` of an
+ * importer), or forgets it (null), and builds again from their saved pages
+ * the games in the Library read from that site, so the pages already read
+ * take it as the pages read from now on do (a page that states its own
+ * licence keeps it). Nothing is fetched. Answers what each build came to,
+ * by game; nothing is built for a forgotten answer.
+ */
+export async function answerSiteLicence(
+  importerId: string,
+  siteKey: string,
+  licence: SiteLicence | null,
+): Promise<Record<string, RebuildResult>> {
+  await setSiteLicence(importerId, siteKey, licence);
+  if (!licence) return {};
+  const packs = useAtlas.getState().library?.packs ?? [];
+  const importer = (await loadImporters()).find((i) => i.id === importerId);
+  if (!importer) return {};
+  const games = packs.filter(
+    (pack) => pack.imported?.importerId === importerId && siteInLibrary(importer, siteKey, [pack]),
+  );
+  // One after another, as the person would build them.
+  const results: Record<string, RebuildResult> = {};
+  for (const pack of games) {
+    results[pack.id] = await rebuildPack(pack.id, { quiet: true, why: 'licence' });
+  }
+  return results;
 }
 
 /**
@@ -4278,10 +4579,25 @@ async function readListings(
   purpose: ListingPurpose,
   /** The site whose list or search is read, for the person. */
   siteName?: string,
+  /** A job's session (a games job's game pages), beside the steps of Add: shows nothing there. */
+  job?: JobSessionHooks,
 ): Promise<{ run: RunState; results: ListingResult[] } | null> {
   const shell = desktop;
   if (!shell) return null;
-  const id = ++session;
+  // A list is read in a session of its own: it never ends another session, and no other ends
+  // it. One read for Add is shown there, and a new one for Add, or Done, ends only it.
+  const id = -++lastJobSession;
+  jobSessions.set(id, job ?? {});
+  if (!job && shownListing) cancelJobSession(shownListing.run);
+  // Its own window, when a page of it is read in one, so it never takes another session's.
+  let own: { pages: PageWindows; bridge: ImportWindowBridge; slot: number } | undefined;
+  const windowOf = () => {
+    if (!own) {
+      const slot = takeSlot();
+      own = { pages: newPageWindows(), bridge: windowFor(shell, slot), slot };
+    }
+    return own;
+  };
   const results: ListingResult[] = [];
   // A finder's list grows by its next pages as they are read.
   const items = [...given];
@@ -4291,7 +4607,7 @@ async function readListings(
     {
       sleep,
       onChange: (state) => {
-        if (id === session) {
+        if (!job && shownListing?.id === id) {
           setPhase({
             kind: 'listing',
             run: state,
@@ -4299,6 +4615,7 @@ async function readListings(
             ...(siteName ? { site: siteName } : {}),
           });
         }
+        job?.onChange?.(state);
       },
       async importPage(index, url, update) {
         const item = items[index]!;
@@ -4314,6 +4631,7 @@ async function readListings(
               : site?.way === 'window' && part?.pageReader
                 ? 'window'
                 : undefined;
+        const inWindow = way !== 'browse' && !fetcherFor(item.importer, item.reading, url, way);
         const read = await readPage(
           shell,
           url,
@@ -4326,6 +4644,8 @@ async function readListings(
           null,
           null,
           way,
+          undefined,
+          inWindow ? windowOf() : undefined,
         );
         if (read.state !== 'ready') {
           if (read.state === 'cancelled') {
@@ -4382,12 +4702,36 @@ async function readListings(
     (index) => sitePauseMs(items[index]!.importer, items[index]!.url),
     items[0] ? pauseLeft(sitePauseMs(items[0].importer, items[0].url)) : 0,
   );
-  currentRun = run;
-  const final = await run.run();
-  if (currentRun === run) currentRun = null;
-  if (id !== session) return null;
+  jobRuns.set(id, run);
+  if (job) job.onRun?.(run);
+  else shownListing = { id, run };
+  sessionWindows.set(id, () => (own ? own.bridge.show() : Promise.resolve(false)));
+  const final = await run.run().finally(async () => {
+    jobRuns.delete(id);
+    sessionWindows.delete(id);
+    const window = own;
+    own = undefined;
+    if (window) {
+      await window.pages.close(window.bridge);
+      pageWindows.releasedAt = Math.max(pageWindows.releasedAt, window.pages.releasedAt);
+      slotsInUse.delete(window.slot);
+    }
+  });
+  // Ended by a new list for Add, by Done or by removing its job: what it read is not used.
+  const ended = !jobSessions.has(id);
+  jobSessions.delete(id);
+  sharedAnswers.forget(id);
+  rateStopped.delete(id);
+  if (!job) {
+    if (shownListing?.id !== id) return null;
+    shownListing = null;
+  }
+  if (ended) return null;
   return { run: final, results };
 }
+
+/** The list read for Add now (its session), if any: Stop and Done end it, and only it. */
+let shownListing: { id: number; run: ImportRun } | null = null;
 
 const canAdd = (importer: AtlasImporter, url: string) => {
   try {
@@ -4870,6 +5214,71 @@ export function sitePaceOf(importer: AtlasImporter, url: string, info?: SiteInfo
 }
 
 /**
+ * The limits of a session the rules file of the site of `url` sets, as
+ * its importer says them (`SiteInfo`): how many steps of links are
+ * followed from the pages ticked, how many pages one session holds, and
+ * how many links of one page the importer hands over. Each left out where
+ * no file sets it.
+ */
+export function sessionLimitsOf(
+  importer: AtlasImporter,
+  url: string,
+): { linksAway?: number; pagesPerSession?: number; linksPerPage?: number } {
+  let info: SiteInfo | null;
+  try {
+    info = siteInfoOf(importer, url);
+  } catch {
+    info = null;
+  }
+  return {
+    ...(info?.linksAway !== undefined ? { linksAway: info.linksAway } : {}),
+    ...(info?.pagesPerSession !== undefined ? { pagesPerSession: info.pagesPerSession } : {}),
+    ...(info?.linksPerPage !== undefined ? { linksPerPage: info.linksPerPage } : {}),
+  };
+}
+
+/** The waits and the stop of a site as its rules file sets them (see {@link siteWaitsOf}). */
+export interface SiteWaits {
+  /** How long a window waits for a page's data, in seconds; null when no rules file sets it. */
+  waitSeconds: number | null;
+  /** Pages in a row without data before a session stops; null when no rules file sets it. */
+  stopAfterNoData: number | null;
+  /** The pause before the kept window moves to the next page, in milliseconds; null when no file sets it. */
+  windowPauseMs: number | null;
+}
+
+/**
+ * The waits and the stop that the rules file of the site of `url` sets
+ * (`reading.waitSeconds`, `stopAfterNoData`, `windowPauseMs`), found as
+ * {@link sitePaceOf} finds its pace: what the importer says of the site
+ * (`SiteInfo`), else, for an importer without rules files of its own, a
+ * rules file in force that names the site's host. Null for what neither
+ * sets: the app's own values then.
+ */
+export function siteWaitsOf(importer: AtlasImporter, url: string, info?: SiteInfo): SiteWaits {
+  let given: SiteInfo | null = info ?? null;
+  if (!given) {
+    try {
+      given = siteInfoOf(importer, url);
+    } catch {
+      given = null;
+    }
+  }
+  const waits: SiteWaits = {
+    waitSeconds: given?.waitSeconds ?? null,
+    stopAfterNoData: given?.stopAfterNoData ?? null,
+    windowPauseMs: given?.windowPauseMs ?? null,
+  };
+  if (importer.sites) return waits;
+  const file = rulesWaitsFor(url);
+  return {
+    waitSeconds: waits.waitSeconds ?? file?.waitSeconds ?? null,
+    stopAfterNoData: waits.stopAfterNoData ?? file?.stopAfterNoData ?? null,
+    windowPauseMs: waits.windowPauseMs ?? file?.windowPauseMs ?? null,
+  };
+}
+
+/**
  * The pause a site's rules file sets between two pages, in milliseconds,
  * as written: no floor (see {@link sitePaceOf}). The app's own pause
  * ({@link RUN_PAUSE_MS}) only when no rules file sets one.
@@ -4909,8 +5318,15 @@ export async function siteWayOf(
 export async function readGamePage(
   importer: AtlasImporter,
   url: string,
+  /** A games job's session, beside the steps of Add (see {@link JobSessionHooks}). */
+  job?: JobSessionHooks,
 ): Promise<{ run: RunState; pages: ListedPage[] | null; message: string | null } | null> {
-  const read = await readListings([{ url, importer, reading: 'game' }], 'catalogue-games');
+  const read = await readListings(
+    [{ url, importer, reading: 'game' }],
+    'catalogue-games',
+    undefined,
+    job,
+  );
   if (!read) return null;
   const result = read.results[0];
   if (result?.ok && 'pages' in result) return { run: read.run, pages: result.pages, message: null };
@@ -4924,17 +5340,16 @@ export async function readGamePage(
 export function addGamePages(
   importer: AtlasImporter,
   pages: readonly { url: string; title: string; group?: string }[],
+  /** A games job's session, beside the steps of Add (see {@link JobSessionHooks}). */
+  job?: JobSessionHooks,
 ): Promise<RunState | null> {
-  return startRun(
-    pages.map((page) => ({
-      url: page.url,
-      importer,
-      problem: null,
-      listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
-    })),
-    0,
-    { show: false },
-  );
+  const checked = pages.map((page) => ({
+    url: page.url,
+    importer,
+    problem: null,
+    listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
+  }));
+  return job ? runPages(checked, 0, { show: false, job }) : startRun(checked, 0, { show: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -4945,6 +5360,8 @@ export interface JobPage {
   url: string;
   title: string;
   importerId: string;
+  /** The heading it is filed under on its site's contents, when it has one. */
+  group?: string;
 }
 
 /**
@@ -5027,7 +5444,19 @@ export async function readsInAWindow(
  */
 export async function runJobPages(
   pages: readonly JobPage[],
-  options: { job?: JobSessionHooks; follow?: FollowLinks; firstPauseMs?: number } = {},
+  options: {
+    job?: JobSessionHooks;
+    follow?: FollowLinks;
+    firstPauseMs?: number;
+    /** Pages already in the maps folder are refreshed (Update), as the run says. */
+    update?: boolean;
+    /** Addresses left out before the run, for its counts. */
+    leftOut?: number;
+    /** The job's id, when Add shows its session (pages read now from Add). */
+    shownJob?: string;
+    /** The videos the pages show, as chosen in Add when the pages were read now. */
+    pageVideos?: PageVideoChoice | null;
+  } = {},
 ): Promise<RunState | null> {
   const importers = await loadImporters();
   const checked = pages.map((page) => {
@@ -5036,7 +5465,7 @@ export async function runJobPages(
       url: page.url,
       importer,
       problem: importer ? null : 'The importer that read this page is not in this app now.',
-      listed: { title: page.title },
+      listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
     };
   });
   const follow =
@@ -5047,11 +5476,18 @@ export async function runJobPages(
     show: false,
     ...(follow ? { follow } : {}),
     ...(options.firstPauseMs ? { firstPauseMs: options.firstPauseMs } : {}),
+    ...(options.update ? { update: true } : {}),
   };
+  const leftOut = options.leftOut ?? 0;
   // A job's session runs beside others: it is not counted among what the steps of adding wait for.
   return options.job
-    ? runPages(checked, 0, { ...settings, job: options.job })
-    : startRun(checked, 0, settings);
+    ? runPages(checked, leftOut, {
+        ...settings,
+        job: options.job,
+        ...(options.shownJob ? { shownJob: options.shownJob } : {}),
+        ...(options.pageVideos !== undefined ? { pageVideos: options.pageVideos } : {}),
+      })
+    : startRun(checked, leftOut, settings);
 }
 
 // ---------------------------------------------------------------------------
@@ -5472,7 +5908,7 @@ export async function confirmChoice(): Promise<void> {
       follow.set(page.importerId, await followOf(page.importerId));
     }
   }
-  const final = await startRun(
+  await readNow(
     now.map((page) => ({
       url: page.url,
       importer: importers.find((i) => i.id === page.importerId) ?? null,
@@ -5481,8 +5917,8 @@ export async function confirmChoice(): Promise<void> {
     })),
     0,
     { update: phase.choice.mode === 'update', follow },
+    (final) => requeueUnread(now, final),
   );
-  await requeueUnread(now, final);
 }
 
 // ---------------------------------------------------------------------------
@@ -5625,7 +6061,7 @@ async function readChosen(
     ...(page.group ? { group: page.group } : {}),
     queues: true,
   }));
-  const final = await startRun(
+  await readNow(
     chosen.map((page) => ({
       url: page.url,
       importer,
@@ -5634,8 +6070,8 @@ async function readChosen(
     })),
     0,
     { follow: new Map([[importer.id, follow]]) },
+    (final) => requeueUnread(chosen, final),
   );
-  await requeueUnread(chosen, final);
 }
 
 /**

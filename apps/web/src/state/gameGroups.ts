@@ -6,12 +6,15 @@ import {
   renameGroup,
   sameTitleGames,
   siteOf,
+  sourceLabels,
   sourceNames,
   sourceToOpen,
   takeOut,
+  titleHolds,
   titleRows,
   ungroup,
   type PackEntry,
+  type SourceLabel,
   type TitleRow,
 } from '@atlas/core';
 import {
@@ -59,6 +62,8 @@ import { useAtlas } from './store';
 export interface SourceFacts {
   gameId: string;
   title: string;
+  /** The name of the site it was made from, where its manifest records one (`source.site`). */
+  siteName: string | null;
   /** The importer that made it (its manifest's `source.importer.title`). */
   importerTitle: string | null;
   madeInApp: boolean;
@@ -66,7 +71,22 @@ export interface SourceFacts {
   site: string | null;
   /** Its maps, in order; empty for a game of pages with no map. */
   maps: { id: string; name: string }[];
+  /** How many pages it has, where its manifest says; null when it does not say. */
+  pages: number | null;
+  /**
+   * Whether it has pages to read as a wiki or guide, as far as its manifest
+   * says: a game with no map that has pages, or a game with a map that
+   * names a home page.
+   */
+  hasPages: boolean;
+  /** Its pack says its pages are a guide, read in order. */
+  inOrder: boolean;
+  /** It is a video guide: its pages are videos. */
+  video: boolean;
 }
+
+/** The importer a video guide's pack is saved under (see `videoImport.ts`). */
+const VIDEO_IMPORTER_ID = 'atlas-videos';
 
 /** The Importer's offer to show a game just added with games of the same title. */
 export interface SameTitleOffer {
@@ -318,17 +338,30 @@ function factsAt(entry: PackEntry): Promise<SourceFacts> {
       const manifest = (await json('manifest.json')) as {
         title?: unknown;
         madeInApp?: unknown;
-        source?: { importer?: { title?: unknown }; pages?: unknown };
-        contents?: { counts?: { maps?: unknown } };
+        pagesInOrder?: unknown;
+        homePage?: unknown;
+        source?: { importer?: { id?: unknown; title?: unknown }; pages?: unknown; site?: unknown };
+        contents?: { counts?: { maps?: unknown; guides?: unknown } };
       } | null;
       const counted = manifest?.contents?.counts?.maps;
       // A game of pages has no maps file: its manifest says so where it can.
       const maps = counted === 0 ? [] : await json('maps.json');
       const importer = manifest?.source?.importer?.title;
       const pages = manifest?.source?.pages;
+      const siteName = manifest?.source?.site;
+      const guides = manifest?.contents?.counts?.guides;
+      const mapList = Array.isArray(maps) ? maps : [];
       return {
         gameId: entry.id,
         title: typeof manifest?.title === 'string' ? manifest.title : entry.title,
+        siteName: typeof siteName === 'string' && siteName.trim() !== '' ? siteName.trim() : null,
+        pages: typeof guides === 'number' ? guides : null,
+        hasPages:
+          mapList.length === 0
+            ? typeof guides !== 'number' || guides > 0
+            : typeof manifest?.homePage === 'string',
+        inOrder: manifest?.pagesInOrder === true,
+        video: manifest?.source?.importer?.id === VIDEO_IMPORTER_ID,
         importerTitle: typeof importer === 'string' && importer.trim() !== '' ? importer : null,
         madeInApp: manifest?.madeInApp === true,
         site: Array.isArray(pages) ? siteOf(pages.filter(isRecord)) : null,
@@ -381,6 +414,7 @@ function sourcesHere(
     return {
       gameId: entry.id,
       title: known?.title ?? entry.title,
+      siteName: known?.siteName ?? null,
       importerTitle: known?.importerTitle ?? listed?.imported?.importerTitle ?? null,
       madeInApp: known?.madeInApp ?? listed?.madeInApp === true,
       site: known?.site ?? siteOf(listed?.pages),
@@ -399,6 +433,28 @@ export function namesOfSources(
   facts: Readonly<Record<string, SourceFacts>> = get().facts,
 ): Map<string, string> {
   return sourceNames(sourcesHere(group, catalog, facts));
+}
+
+/**
+ * Each source of a title on this device as a list names it, by game id (see
+ * `sourceLabels` in core): its name, and the host of its site as a second
+ * line. Kept up to date, and read when first asked for.
+ */
+export function useSourceLabels(group: GameGroup | undefined): Map<string, SourceLabel> {
+  const catalog = useAtlas((s) => s.catalog);
+  const facts = useGameGroups((s) => s.facts);
+  useAtlas((s) => s.library);
+  useSourceFacts(group);
+  return group ? sourceLabels(sourcesHere(group, catalog, facts)) : new Map<string, SourceLabel>();
+}
+
+/** Each source of a title on this device as a list names it, from what is known now (see {@link useSourceLabels}). */
+export function labelsOfSources(
+  group: GameGroup,
+  catalog: readonly PackEntry[] = useAtlas.getState().catalog,
+  facts: Readonly<Record<string, SourceFacts>> = get().facts,
+): Map<string, SourceLabel> {
+  return sourceLabels(sourcesHere(group, catalog, facts));
 }
 
 /** The names of a title's sources, kept up to date, and read when first asked for. */
@@ -424,6 +480,42 @@ export function useSourceSites(group: GameGroup | undefined): Map<string, string
     if (source.site) sites.set(source.gameId, source.site);
   }
   return sites;
+}
+
+/**
+ * The type of a source for a game, as the app says it everywhere: "Map"
+ * for one with maps, else "Video guide", "Guide" (pages read in order) or
+ * "Wiki". Null until its files are read.
+ */
+export function sourceTypeOf(
+  facts: SourceFacts | undefined,
+): 'Map' | 'Wiki' | 'Guide' | 'Video guide' | null {
+  if (!facts) return null;
+  if (facts.maps.length > 0) return 'Map';
+  return facts.video ? 'Video guide' : facts.inOrder ? 'Guide' : 'Wiki';
+}
+
+/**
+ * What a title holds on this device: how many of its sources have maps,
+ * how many are wikis and guides (pages with no map), and that in words
+ * ("2 map sources, 3 wikis and guides", see `titleHolds` in core); "N
+ * sources" until its files are read. Kept up to date.
+ */
+export function useTitleHolds(group: GameGroup | undefined): {
+  maps: number;
+  pages: number;
+  words: string;
+} {
+  const catalog = useAtlas((s) => s.catalog);
+  const facts = useSourceFacts(group);
+  if (!group) return { maps: 0, pages: 0, words: '' };
+  const present = presentMembers(group, catalog);
+  const known = present.flatMap((entry) => facts[entry.id] ?? []);
+  const maps = known.filter((f) => f.maps.length > 0).length;
+  const pages = known.filter((f) => f.maps.length === 0 && f.hasPages).length;
+  const words =
+    known.length < present.length ? '' : titleHolds(maps, pages) || `${present.length} sources`;
+  return { maps, pages, words: words || `${present.length} sources` };
 }
 
 /** Reads what is known of a title's sources while it is shown (see {@link loadSourceFacts}). */

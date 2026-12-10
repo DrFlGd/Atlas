@@ -18,15 +18,17 @@ import { keptOffMessage } from './siteLimits';
  * is measured, always get a window of their own, closed once read.
  */
 
-/** How often the open page is asked for its data. */
-export const POLL_MS = 2000;
 /**
- * How often a page of a go read in the window kept for it is asked for its
- * data: it is read as soon as it has loaded. The shell reads it only once
- * the page asked for has finished loading, or has been loading for a few
- * seconds without finishing.
+ * How often the open page is asked for its data, in a window of its own
+ * and in the window kept for a go alike: it is read as soon as it has
+ * loaded. The shell reads it only once the page asked for has finished
+ * loading, or has been loading for a few seconds without finishing.
  */
-export const KEPT_POLL_MS = 500;
+export const POLL_MS = 500;
+/** The page read in the window kept for a go is asked as often (see {@link POLL_MS}). */
+export const KEPT_POLL_MS = POLL_MS;
+/** The first look at a page just opened or moved to, sooner than the next ones. */
+export const FIRST_LOOK_MS = 250;
 /** After this long, the dialog explains what may be holding the page up. */
 export const STILL_WAITING_SECONDS = 20;
 
@@ -355,8 +357,9 @@ export class PageWindows {
     let measuring = false;
     // The last reason the page gave no data, for the message when the wait runs out.
     let lastNote: string | null = null;
+    let looks = 0;
     for (;;) {
-      await deps.sleep(keep ? KEPT_POLL_MS : POLL_MS);
+      await deps.sleep(looks++ === 0 ? FIRST_LOOK_MS : POLL_MS);
       if (!current()) return { state: 'cancelled' };
       const now = deps.now();
       if (!measuring && now - startedAt > waitSeconds * 1000) {

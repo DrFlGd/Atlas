@@ -8,20 +8,32 @@ import { isActive as downloadGoing } from './downloads';
 import { askSite, loadFindSites, useFind } from './findSources';
 import { isFollowLinks, type FollowLinks } from './followLinks';
 import { titleFromAddress } from './gameChoice';
-import { gamesLeft, runGamesOf, stopGames, useGameSession, type SessionGame } from './gameSession';
+import {
+  gamesLeft,
+  runGamesJob as runGamesJobSession,
+  useGameSession,
+  type GameSession,
+  type GamesJobControl,
+  type SessionGame,
+} from './gameSession';
 import {
   cancelJobSession,
   loadImporters,
   needsPerson,
-  pagesOfAddresses,
   pagesOfChoice,
   readsInAWindow,
+  resetImport,
+  setReadNowAsJob,
+  showJobInAdd,
   runJobPages,
   sessionGoing,
+  showSessionWindow,
+  shownSessionSites,
   sitePauseMs,
   useImport,
   type JobPage,
   type JobSessionHooks,
+  type ReadNow,
 } from './importing';
 import {
   RUN_PAUSE_MS,
@@ -36,6 +48,7 @@ import {
 import {
   DEFAULT_JOBS_AT_ONCE,
   JobQueue,
+  isActive as jobGoing,
   type JobControls,
   type JobEnd,
   type OpenPage,
@@ -81,8 +94,8 @@ import { SETTINGS, progressStore } from './services';
 
 /** What a job reads. */
 export type JobWhat =
-  /** Map pages, one go. */
-  | { kind: 'pages'; site: string; pages: JobPage[] }
+  /** Map pages, one go; `update`: those in the maps folder already are refreshed (Update). */
+  | { kind: 'pages'; site: string; pages: JobPage[]; update?: boolean }
   /** Games of a site's list, one at a time (see `gameSession.ts`). */
   | {
       kind: 'games';
@@ -108,6 +121,37 @@ export interface ImportJob {
   autoPack?: boolean;
   /** Pages: those not read yet when it was paused or stopped, which it reads when it runs again. */
   left?: string[];
+  /**
+   * Pages read now from Add (see `readNow` of `importing.ts`): started at
+   * once, shown in Add while it is left on it, and gone from Downloads
+   * once it ends (pages not read are kept for later in Add, as before).
+   * Paused, it stays, as any job.
+   */
+  once?: boolean;
+  /**
+   * Its place in the queue (0 is the front) while it is started or waits
+   * its turn, kept so that Atlas knows, when it starts again, which jobs it
+   * was running when it closed.
+   */
+  going?: number;
+  /**
+   * Atlas closed (or ended) while it was in the queue: Downloads offers
+   * Resume, which reads the pages it had left. Its place in the queue then.
+   */
+  interrupted?: number;
+  /** Pages (a games job: games) read and known of, as kept every few pages while it ran. */
+  progress?: { done: number; found: number };
+  /**
+   * The pages (a games job: the ids of its games) that failed in its last
+   * session, with why, for "Read the failed pages again".
+   */
+  failed?: FailedItem[];
+}
+
+/** A page or game a job could not read, and why. */
+export interface FailedItem {
+  item: string;
+  message: string;
 }
 
 /** The most jobs kept. */
@@ -184,9 +228,30 @@ export function keptJobs(value: unknown): ImportJob[] {
     })
     .slice(0, MAX_JOBS)
     .map((job) => {
-      const { follow, autoPack, left, ...rest } = job;
+      const { follow, autoPack, left, once, going, interrupted, progress, failed, ...rest } = job;
+      const place = (value: unknown): value is number =>
+        typeof value === 'number' && Number.isInteger(value) && value >= 0;
+      const keptFailed = Array.isArray(failed)
+        ? failed
+            .filter(
+              (one): one is FailedItem =>
+                typeof (one as Partial<FailedItem> | null)?.item === 'string' &&
+                typeof (one as Partial<FailedItem>).message === 'string',
+            )
+            .slice(0, MAX_JOB_ITEMS)
+        : [];
       return {
         ...rest,
+        ...(once === true ? { once: true } : {}),
+        ...(place(going) ? { going } : {}),
+        ...(place(interrupted) ? { interrupted } : {}),
+        ...(progress &&
+        typeof progress === 'object' &&
+        Number.isFinite(progress.done) &&
+        Number.isFinite(progress.found)
+          ? { progress: { done: progress.done, found: progress.found } }
+          : {}),
+        ...(keptFailed.length > 0 ? { failed: keptFailed } : {}),
         ...(isFollowLinks(follow) ? { follow } : {}),
         ...(typeof autoPack === 'boolean' ? { autoPack } : {}),
         ...(Array.isArray(left) && left.every((one) => typeof one === 'string') && left.length > 0
@@ -200,15 +265,64 @@ export function keptJobs(value: unknown): ImportJob[] {
 // Kept on this device
 
 let reading: Promise<void> | null = null;
+/** How many jobs the shell was last told are in the queue (it asks before Atlas closes then). */
+let toldGoing = 0;
 
 export function loadJobs(): Promise<void> {
   reading ??= (async () => {
     const value = await progressStore()
       .getSetting(SETTINGS.importJobs)
       .catch(() => null);
-    set({ jobs: keptJobs(value), loaded: true });
+    // No job runs yet: the shell may still count those of before the app was loaded again.
+    toldGoing = 0;
+    void desktop?.importWindow.jobsGoing(0).catch(() => undefined);
+    const kept = keptJobs(value);
+    const jobs = afterRestart(kept);
+    set({ jobs, loaded: true });
+    if (jobs.some((job, index) => job !== kept[index])) write(jobs);
   })();
   return reading;
+}
+
+/**
+ * As Atlas starts: says so when jobs stopped as it closed, with the way to
+ * Downloads, where each waits with Resume.
+ */
+let interruptedNoted = false;
+export async function noteInterrupted(): Promise<void> {
+  if (interruptedNoted) return;
+  interruptedNoted = true;
+  await loadJobs();
+  const count = get().jobs.filter((job) => job.interrupted !== undefined).length;
+  if (count === 0) return;
+  notify(
+    count === 1
+      ? 'A job in Downloads stopped when Atlas closed. Resume it from Downloads.'
+      : `${count.toLocaleString('en')} jobs in Downloads stopped when Atlas closed. Resume them from Downloads.`,
+    'info',
+    {
+      action: {
+        label: 'Open Downloads',
+        run: () => {
+          setDownloadsOpen(true);
+        },
+      },
+    },
+  );
+}
+
+/**
+ * The jobs as Atlas starts: no session of theirs goes on any more. Those
+ * that were in the queue when it closed are "interrupted", at the place
+ * they had, for Resume; one read now from Add is a job as any other then
+ * (Add has forgotten it). The jobs unchanged are the same objects.
+ */
+export function afterRestart(jobs: readonly ImportJob[]): ImportJob[] {
+  return jobs.map((job) => {
+    if (job.going === undefined && !job.once) return job;
+    const { going, once: _, ...rest } = job;
+    return going === undefined ? rest : { ...rest, interrupted: going };
+  });
 }
 
 function write(jobs: ImportJob[]): void {
@@ -223,7 +337,7 @@ function write(jobs: ImportJob[]): void {
 /** Saves an import as a job, and says where it is. Returns the job, or null when it cannot be kept. */
 export async function saveJob(
   what: JobWhat,
-  options: { follow?: FollowLinks; autoPack?: boolean; quiet?: boolean } = {},
+  options: { follow?: FollowLinks; autoPack?: boolean; quiet?: boolean; once?: boolean } = {},
 ): Promise<ImportJob | null> {
   await loadJobs();
   const items = what.kind === 'pages' ? what.pages.length : what.games.length;
@@ -245,6 +359,7 @@ export async function saveJob(
     what,
     ...(options.follow ? { follow: options.follow } : {}),
     ...(options.autoPack !== undefined ? { autoPack: options.autoPack } : {}),
+    ...(options.once ? { once: true } : {}),
   };
   write([...get().jobs, job]);
   if (options.quiet) return job;
@@ -267,21 +382,68 @@ async function siteOf(pages: readonly JobPage[]): Promise<string> {
   return importer?.title ?? 'its site';
 }
 
-/** "Save as a job" beside Add: the map pages pasted in the address box. */
+/**
+ * "Save as a job" beside Add: the addresses pasted in the address box,
+ * checked as "Several addresses" checks them ({@link bulkCandidates}): the
+ * pages become one job, and a game's address a job of its own adding its
+ * maps. Nothing is saved when one of them cannot be a job: the message
+ * says which and why. The first job saved, or null.
+ */
 export async function saveAddressesAsJob(text: string): Promise<ImportJob | null> {
-  const found = await pagesOfAddresses(text);
-  if ('problem' in found) {
-    notify(found.problem, 'error');
+  const candidates = await bulkFromText(text);
+  if (candidates.length === 0) {
+    notify('Paste the address of a page first.', 'error');
     return null;
   }
-  return saveJob({ kind: 'pages', site: await siteOf(found.pages), pages: found.pages });
+  const refused = candidates.find((candidate) => candidate.kind === null);
+  if (refused) {
+    const why = refused.problem ?? 'It cannot be a job.';
+    notify(candidates.length === 1 ? why : `${refused.url}: ${why}`, 'error');
+    return null;
+  }
+  const pages: JobPage[] = candidates.flatMap((candidate) =>
+    candidate.kind === 'pages' && candidate.importerId
+      ? [{ url: candidate.url, title: candidate.title, importerId: candidate.importerId }]
+      : [],
+  );
+  const games = candidates.filter((candidate) => candidate.kind === 'games');
+  const saved: ImportJob[] = [];
+  const quiet = pages.length > 0 && games.length > 0 ? true : games.length > 1;
+  if (pages.length > 0) {
+    const job = await saveJob({ kind: 'pages', site: await siteOf(pages), pages }, { quiet });
+    if (job) saved.push(job);
+  }
+  for (const candidate of games) {
+    const what = whatOf(candidate);
+    const job = what ? await saveJob(what, { quiet }) : null;
+    if (!job) break;
+    renameJob(job.id, `${candidate.site}: ${candidate.title}`);
+    saved.push(job);
+  }
+  if (quiet && saved.length > 0) {
+    notify(
+      `Saved as ${plural(saved.length, 'job', 'jobs')}. Start them from Downloads whenever you like.`,
+      'info',
+      {
+        action: {
+          label: 'Open Downloads',
+          run: () => {
+            setDownloadsOpen(true);
+          },
+        },
+      },
+    );
+  }
+  return saved[0] ?? null;
 }
 
 /** "Save as a job" beside Add in a list of pages: the pages ticked. */
-export async function saveChoiceAsJob(): Promise<ImportJob | null> {
+export async function saveChoiceAsJob(
+  options: { quiet?: boolean } = {},
+): Promise<ImportJob | null> {
   const pages = pagesOfChoice();
   if (pages.length === 0) return null;
-  return saveJob({ kind: 'pages', site: await siteOf(pages), pages });
+  return saveJob({ kind: 'pages', site: await siteOf(pages), pages }, options);
 }
 
 /** "Save as a job" in the plan of games to add one at a time: the games left in it. */
@@ -353,15 +515,113 @@ function noteRun(id: string, text: string): void {
   );
 }
 
-/** Keeps the pages a job did not read, for when it runs again; none once it read them all. */
-function keepLeft(id: string, left: readonly string[]): void {
+/** How far a job got, as kept: what it has left, its counts, and what failed. */
+export interface KeptProgress {
+  /** The pages (a games job: the ids of its games) it has not read. */
+  left: string[];
+  progress: { done: number; found: number };
+  failed: FailedItem[];
+}
+
+/** Keeps how far a job got, for when it runs again (or Atlas closes before it is done). */
+function keepProgress(id: string, kept: KeptProgress): void {
   write(
     get().jobs.map((job) => {
       if (job.id !== id) return job;
-      const { left: _, ...rest } = job;
-      return left.length > 0 ? { ...rest, left: [...left] } : rest;
+      const { left: _, failed: __, progress: ___, ...rest } = job;
+      return {
+        ...rest,
+        ...(kept.left.length > 0 ? { left: [...kept.left] } : {}),
+        progress: kept.progress,
+        ...(kept.failed.length > 0 ? { failed: kept.failed } : {}),
+      };
     }),
   );
+}
+
+/** While a job reads, how far it got is kept every this many pages (and when it ends). */
+export const KEEP_EVERY_PAGES = 5;
+
+/**
+ * How far a session of a pages job got: the pages left (while it reads,
+ * those open now too, since a page half read is read again), and the pages
+ * that failed: those of this session, after those of the sessions before
+ * that it did not read again.
+ */
+export function pagesProgress(
+  state: RunState,
+  before: readonly FailedItem[],
+  over: boolean,
+): KeptProgress {
+  const leftKinds = over
+    ? ['not-started', 'waiting']
+    : ['not-started', 'waiting', 'open', 'converting'];
+  const now = new Set(state.pages.map((page) => pageKey(page.url)));
+  return {
+    left: state.pages.filter((page) => leftKinds.includes(page.state.kind)).map((page) => page.url),
+    progress: { done: runDiagnostics(state).pagesDone, found: state.pages.length },
+    failed: [
+      ...before.filter((one) => !now.has(pageKey(one.item))),
+      ...state.pages.flatMap(({ url, state: page }) =>
+        page.kind === 'failed' && page.cause !== 'cancelled'
+          ? [{ item: url, message: page.message }]
+          : [],
+      ),
+    ].slice(-MAX_JOB_ITEMS),
+  };
+}
+
+/** How far a session of a games job got (see {@link pagesProgress}): by the ids of its games. */
+export function gamesProgress(
+  session: Pick<GameSession, 'games' | 'results'>,
+  before: readonly FailedItem[],
+): KeptProgress {
+  const now = new Set(session.games.map((game) => game.id));
+  return {
+    left: gamesLeft(session as GameSession).map((game) => game.id),
+    progress: { done: Object.keys(session.results).length, found: session.games.length },
+    failed: [
+      ...before.filter((one) => !now.has(one.item)),
+      ...session.games.flatMap((game) => {
+        const result = session.results[game.id];
+        return result?.kind === 'failed' ? [{ item: game.id, message: result.message }] : [];
+      }),
+    ].slice(-MAX_JOB_ITEMS),
+  };
+}
+
+/**
+ * "Read the failed pages again", on a job that is over: the pages (games)
+ * that failed in its last sessions become those it has left, and it is
+ * started.
+ */
+export async function readFailedAgain(id: string): Promise<void> {
+  await loadJobs();
+  const job = get().jobs.find((one) => one.id === id);
+  if (!job?.failed || job.failed.length === 0) return;
+  const failed = job.failed.map((one) => one.item);
+  write(
+    get().jobs.map((one) => {
+      if (one.id !== id) return one;
+      const { failed: _, ...rest } = one;
+      return { ...rest, left: failed };
+    }),
+  );
+  await startJob(id);
+}
+
+/** Resume, on a job Atlas was running when it closed: it reads the pages it had left. */
+export async function resumeInterrupted(id: string): Promise<void> {
+  await startJob(id);
+}
+
+/** "Resume them all": the jobs Atlas was running when it closed, in the order they had. */
+export async function resumeAllInterrupted(): Promise<void> {
+  await loadJobs();
+  const waiting = get()
+    .jobs.filter((job) => job.interrupted !== undefined)
+    .sort((a, b) => (a.interrupted ?? 0) - (b.interrupted ?? 0));
+  for (const job of waiting) await startJob(job.id);
 }
 
 // ---------------------------------------------------------------------------
@@ -426,18 +686,110 @@ let engine: JobQueue | null = null;
 /** The pause of each site's rules file, as learnt when one of its jobs started. */
 const sitePauses = new Map<string, number>();
 
+/** Whether the steps shown in Add are free: no session of theirs goes on. */
+const shownFree = () =>
+  !sessionGoing(useImport.getState().phase) && !useGameSession.getState().going;
+
 function jobQueue(): JobQueue {
-  engine ??= new JobQueue({
+  if (engine) return engine;
+  const made = new JobQueue({
     start: (id, controls) => startOne(id, controls),
     limit: () => Number(usedAdding().jobsAtOnce) || DEFAULT_JOBS_AT_ONCE,
     sitePauseMs: (site) => sitePauses.get(site) ?? RUN_PAUSE_MS,
-    shownFree: () => !sessionGoing(useImport.getState().phase) && !useGameSession.getState().going,
+    shownFree,
+    // The site the session shown in Add reads is busy: no job of it starts beside it.
+    busySites: shownSessionSites,
     now: () => Date.now(),
     onChange: (entries) => {
       set({ queue: entries });
+      keepGoing(entries);
     },
   });
-  return engine;
+  engine = made;
+  // When the steps of Add come free (or a session of theirs ends), the jobs waiting on them start.
+  let free = shownFree();
+  const look = () => {
+    const now = shownFree();
+    if (now === free) return;
+    free = now;
+    made.schedule();
+  };
+  useImport.subscribe(look);
+  useGameSession.subscribe(look);
+  return made;
+}
+
+/**
+ * Keeps which jobs are in the queue (started, or waiting their turn) and
+ * their places, so that Atlas knows them if it closes before they are done
+ * (see {@link afterRestart}); a job back in the queue is no longer
+ * "interrupted". Tells the shell how many there are.
+ */
+function keepGoing(entries: readonly QueueEntry[]): void {
+  const places = new Map(
+    entries
+      .filter((entry) => entry.status === 'queued' || jobGoing(entry.status))
+      .map((entry, index) => [entry.id, index] as const),
+  );
+  const before = get().jobs;
+  const jobs = before.map((job) => {
+    const place = places.get(job.id);
+    if (place === undefined) {
+      if (job.going === undefined) return job;
+      const { going: _, ...rest } = job;
+      return rest;
+    }
+    if (job.going === place && job.interrupted === undefined) return job;
+    const { interrupted: _, ...rest } = job;
+    return { ...rest, going: place };
+  });
+  if (jobs.some((job, index) => job !== before[index])) write(jobs);
+  if (places.size !== toldGoing) {
+    toldGoing = places.size;
+    void desktop?.importWindow.jobsGoing(places.size).catch(() => undefined);
+  }
+}
+
+/** The host of an address as the queue names sites: without `www.`. */
+const siteOfAddress = (url: string): string | null => {
+  try {
+    return new URL(url).hostname.replace(/^www\./u, '');
+  } catch {
+    return null;
+  }
+};
+
+/** The job in Downloads that reads the site of one of `urls` now, if any (so Add does not read it too). */
+export function jobReadingSiteOf(
+  urls: readonly string[],
+  queue: readonly QueueEntry[] = get().queue,
+): QueueEntry | null {
+  const sites = new Set(urls.flatMap((url) => siteOfAddress(url) ?? []));
+  return queue.find((entry) => jobGoing(entry.status) && sites.has(entry.site)) ?? null;
+}
+
+/**
+ * "Add to Downloads", in Add while a job reads the same site: the pages
+ * ticked become a job that starts once the site is free, and Add closes
+ * the list. Nothing is read beside the job.
+ */
+export async function addChoiceToDownloads(): Promise<void> {
+  const job = await saveChoiceAsJob({ quiet: true });
+  if (!job) return;
+  await startJob(job.id);
+  resetImport();
+  notify(
+    `${job.name} is in Downloads: it starts when the job that reads its site now is done.`,
+    'info',
+    {
+      action: {
+        label: 'Open Downloads',
+        run: () => {
+          setDownloadsOpen(true);
+        },
+      },
+    },
+  );
 }
 
 /**
@@ -454,7 +806,8 @@ export async function startJob(id: string): Promise<void> {
     notify(`${job.name} cannot run as a job. ${why}`, 'error');
     return;
   }
-  jobQueue().add(id, siteOfJob(job.what), job.what.kind === 'games' ? 'shown' : 'own');
+  // Every job reads in sessions of its own: none waits for the steps of Add.
+  jobQueue().add(id, siteOfJob(job.what));
 }
 
 /** Pause: a job running stops after the pages it reads, keeping the rest; one waiting is held. */
@@ -478,6 +831,102 @@ export function moveJob(id: string, by: -1 | 1): void {
   engine?.step(id, by);
 }
 
+/** What a job of pages read now from Add has besides what is kept: for its session only. */
+const readNowExtras = new Map<string, Pick<ReadNow, 'leftOut' | 'onEnd' | 'pageVideos'>>();
+
+/**
+ * The end of a job of pages read now from Add: paused, it stays as any job
+ * (no longer "once"); otherwise the pages it did not read are kept for
+ * later in Add, as a session of Add keeps them, and it leaves Downloads
+ * once the queue is done with it.
+ */
+function endOnce(
+  id: string,
+  final: RunState | null,
+  paused: boolean,
+  onEnd: ReadNow['onEnd'],
+): void {
+  if (paused && final?.stopReason === 'stop') {
+    write(
+      get().jobs.map((job) => {
+        if (job.id !== id) return job;
+        const { once: _, ...rest } = job;
+        return rest;
+      }),
+    );
+    return;
+  }
+  void onEnd?.(final).catch(() => undefined);
+  // After the queue has noted its end.
+  setTimeout(() => {
+    engine?.remove(id);
+    write(get().jobs.filter((job) => job.id !== id));
+  }, 0);
+}
+
+/**
+ * Pages read now from Add (see `readNow` of `importing.ts`): a job, saved
+ * and started at once, that Add shows while it is left on it. When the
+ * site is busy with another job, it waits in Downloads, and Add says so.
+ * False when no job can be made (the most jobs kept): Add reads them itself.
+ */
+async function readNowJob(read: ReadNow): Promise<boolean> {
+  const job = await saveJob(
+    {
+      kind: 'pages',
+      site: await siteOf(read.pages),
+      pages: read.pages,
+      ...(read.update ? { update: true } : {}),
+    },
+    // As Add read them before: no pack file is made at the end.
+    { quiet: true, once: true, autoPack: false, ...(read.follow ? { follow: read.follow } : {}) },
+  );
+  if (!job) return false;
+  readNowExtras.set(job.id, {
+    ...(read.leftOut ? { leftOut: read.leftOut } : {}),
+    ...(read.onEnd ? { onEnd: read.onEnd } : {}),
+    ...(read.pageVideos !== undefined ? { pageVideos: read.pageVideos } : {}),
+  });
+  showJobInAdd(job.id);
+  await startJobNow(job.id);
+  const status = engine?.get(job.id)?.status;
+  if (status !== 'running' && status !== 'needs-you') {
+    showJobInAdd(null);
+    resetImport();
+    if (status === 'queued') {
+      notify(
+        `${job.name} waits in Downloads: another job reads its site now, and it starts when that job is done.`,
+        'info',
+        {
+          action: {
+            label: 'Open Downloads',
+            run: () => {
+              setDownloadsOpen(true);
+            },
+          },
+        },
+      );
+    }
+  }
+  return true;
+}
+
+setReadNowAsJob(readNowJob);
+
+/** The runs of the pages jobs going now, by job, for "Show its window". */
+const jobRunsById = new Map<string, ImportRun>();
+
+/**
+ * "Show its window", on a job whose page wants attention: brings the page
+ * window of its session to the front (a games job's is the session shown in
+ * Add). Says so when no window of it is open.
+ */
+export async function showJobWindow(id: string): Promise<void> {
+  const run = jobRunsById.get(id) ?? null;
+  const shown = run ? await showSessionWindow(run) : false;
+  if (!shown) notify('Its window is not open now.', 'info');
+}
+
 /** Runs one job, as the queue asks. */
 function startOne(id: string, controls: JobControls): RunningJob {
   const job = get().jobs.find((one) => one.id === id);
@@ -498,6 +947,14 @@ function pagesNow(job: ImportJob, what: Extract<JobWhat, { kind: 'pages' }>): Jo
   );
 }
 
+/** The games of a job it reads now: those left from before, else all of them. */
+function gamesNow(job: ImportJob, what: Extract<JobWhat, { kind: 'games' }>): SessionGame[] {
+  if (!job.left || job.left.length === 0) return what.games;
+  const left = new Set(job.left);
+  const games = what.games.filter((game) => left.has(game.id));
+  return games.length > 0 ? games : what.games;
+}
+
 /** What a run shows a job's queue: its page, its counts, whether it needs the person. */
 export function runDiagnostics(state: RunState): {
   currentPage: string | null;
@@ -505,9 +962,16 @@ export function runDiagnostics(state: RunState): {
   pagesFound: number;
   needsYou: boolean;
   openPages: OpenPage[];
+  step: string | null;
 } {
   const read = (kind: string) => kind === 'added' || kind === 'failed' || kind === 'listed';
+  const rewriting = state.pages.flatMap((page) =>
+    page.state.kind === 'converting' && page.state.rewriting ? [page.state.rewriting] : [],
+  )[0];
   return {
+    step: rewriting
+      ? `Writing the wiki’s kept pages again for this version of its reader: ${rewriting.done.toLocaleString('en')} of ${rewriting.total.toLocaleString('en')}.`
+      : null,
     openPages: state.pages.flatMap((page): OpenPage[] =>
       page.state.kind === 'open'
         ? [
@@ -543,9 +1007,13 @@ function runPagesJob(
   const reported = new Set<number>();
   /** The answers the sites gave, counted by code. */
   const answers: Record<string, number> = {};
+  /** What failed in its sessions before, and the pages read when how far it got was last kept. */
+  const failedBefore = job.failed ?? [];
+  let keptAt = 0;
   const hooks: JobSessionHooks = {
     onRun(started) {
       run = started;
+      jobRunsById.set(job.id, started);
       if (asked.cancel) cancelJobSession(started);
       else if (asked.pause) started.stop();
     },
@@ -557,6 +1025,11 @@ function runPagesJob(
       });
       const { needsYou, ...diagnostics } = runDiagnostics(state);
       controls.report({ diagnostics, needsYou });
+      // Every few pages, so that a restart loses little: the pages left, those found, those failed.
+      if (diagnostics.pagesDone >= keptAt + KEEP_EVERY_PAGES) {
+        keptAt = diagnostics.pagesDone;
+        keepProgress(job.id, pagesProgress(state, failedBefore, false));
+      }
     },
     onAnswer(status) {
       answers[String(status)] = (answers[String(status)] ?? 0) + 1;
@@ -570,19 +1043,27 @@ function runPagesJob(
     const importers = await loadImporters();
     const importer = importers.find((one) => one.id === pages[0]?.importerId);
     if (importer && pages[0]) sitePauses.set(site, sitePauseMs(importer, pages[0].url));
+    const extras = readNowExtras.get(job.id);
+    readNowExtras.delete(job.id);
     const final = await runJobPages(pages, {
       job: hooks,
       firstPauseMs: controls.firstPauseMs,
       ...(job.follow ? { follow: job.follow } : {}),
+      ...(what.update ? { update: true } : {}),
+      ...(extras?.leftOut ? { leftOut: extras.leftOut } : {}),
+      ...(extras?.pageVideos !== undefined ? { pageVideos: extras.pageVideos } : {}),
+      ...(job.once ? { shownJob: job.id } : {}),
+    }).finally(() => {
+      jobRunsById.delete(job.id);
     });
+    if (job.once) endOnce(job.id, final, asked.pause, extras?.onEnd);
     if (!final) {
       noteRun(job.id, 'Not run: this app cannot read pages here.');
       return { kind: 'failed', message: 'This app cannot read pages here.' };
     }
-    const left = final.pages
-      .filter((page) => page.state.kind === 'not-started' || page.state.kind === 'waiting')
-      .map((page) => page.url);
-    keepLeft(job.id, left);
+    const kept = pagesProgress(final, failedBefore, true);
+    const left = kept.left;
+    keepProgress(job.id, kept);
     let text = `${runSummary(final)}.${final.stopReason ? ` ${stopReasonText(final.stopReason)}` : ''}`;
     if (final.stopReason === 'refused') {
       engine?.holdSite(site, 'Held: a job on its site was refused. Resume it when you choose.');
@@ -622,40 +1103,69 @@ function runGamesJob(
   controls: JobControls,
 ): RunningJob {
   const asked = { pause: false };
-  // The games of a site's list run through the steps shown in Add: they say how far they are.
-  const unfollow = useGameSession.subscribe((state) => {
-    const session = state.session;
-    if (session?.catalogue !== what.catalogue) return;
-    const current = session.games.find((game) => game.id === state.current);
-    controls.report({
-      diagnostics: {
-        currentPage: current?.address ?? null,
-        pagesDone: Object.keys(session.results).length,
-        pagesFound: session.games.length,
-      },
-    });
-  });
+  const control: GamesJobControl = { stopped: false };
+  /** The session of the game read now (its game page, then its pages), to stop it. */
+  let run: ImportRun | null = null;
+  const failedBefore = job.failed ?? [];
+  let keptAt = 0;
+  const answers: Record<string, number> = {};
+  // Each game's page and pages are read in sessions of the job's own, beside the steps of Add.
+  const hooks: JobSessionHooks = {
+    onRun(started) {
+      run = started;
+      jobRunsById.set(job.id, started);
+      if (control.stopped) started.stop();
+    },
+    onChange(state) {
+      const { needsYou, openPages, step } = runDiagnostics(state);
+      controls.report({ diagnostics: { openPages, step }, needsYou });
+    },
+    onAnswer(status) {
+      answers[String(status)] = (answers[String(status)] ?? 0) + 1;
+      controls.report({ diagnostics: { lastStatus: status, answers: { ...answers } } });
+    },
+    onWindows(count) {
+      controls.report({ diagnostics: { windows: count } });
+    },
+  };
   const done = (async (): Promise<JobEnd> => {
     try {
       const importers = await loadImporters();
       const importer = importers.find((one) => one.id === what.importerId);
       const first = what.games[0];
       if (importer && first) sitePauses.set(siteOfJob(what), sitePauseMs(importer, first.address));
-      const session = await runGamesOf({
-        importerId: what.importerId,
-        importerTitle: what.importerTitle,
-        site: what.site,
-        catalogue: what.catalogue,
-        system: what.system,
-        games: what.games,
-      });
-      if (!session) {
-        noteRun(job.id, 'Not run: games were being added already.');
-        return { kind: 'failed', message: 'Games were being added already.' };
-      }
+      const session = await runGamesJobSession(
+        {
+          importerId: what.importerId,
+          importerTitle: what.importerTitle,
+          site: what.site,
+          catalogue: what.catalogue,
+          system: what.system,
+          games: gamesNow(job, what),
+        },
+        hooks,
+        control,
+        (state, current) => {
+          const game = state.games.find((one) => one.id === current);
+          const done = Object.keys(state.results).length;
+          // After each game, so that a restart loses little.
+          if (done !== keptAt) {
+            keptAt = done;
+            keepProgress(job.id, gamesProgress(state, failedBefore));
+          }
+          controls.report({
+            diagnostics: {
+              currentPage: game?.address ?? null,
+              pagesDone: Object.keys(state.results).length,
+              pagesFound: state.games.length,
+            },
+          });
+        },
+      );
       const added = Object.values(session.results).flatMap((result) =>
         result.kind === 'added' && result.partial !== true ? [result.packId] : [],
       );
+      keepProgress(job.id, gamesProgress(session, failedBefore));
       const left = gamesLeft(session).length;
       let text = `${plural(added.length, 'game', 'games')} added${left > 0 ? `, ${plural(left, 'game', 'games')} left` : ''}.${session.stopped ? ` ${session.stopped}` : ''}`;
       if (session.stopped === null && makesPack(job)) {
@@ -666,16 +1176,22 @@ function runGamesJob(
       if (session.stopped === null) return { kind: 'done', message: text };
       return asked.pause ? { kind: 'paused', message: text } : { kind: 'stopped', message: text };
     } finally {
-      unfollow();
+      jobRunsById.delete(job.id);
     }
   })();
+  const stop = () => {
+    control.stopped = true;
+    control.wake?.();
+  };
   return {
     pause() {
       asked.pause = true;
-      stopGames();
+      stop();
+      run?.stop();
     },
     cancel() {
-      stopGames();
+      stop();
+      if (run) cancelJobSession(run);
     },
     done,
   };

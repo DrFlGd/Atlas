@@ -35,17 +35,21 @@ const LOOK_NAMES: readonly { look: LookChoice; name: string; says: string }[] = 
   },
 ];
 
-/** The two layouts a source's pages are shown in (see `pageLayout.ts` in `@atlas/schema`). */
+/**
+ * The two layouts a source's pages are shown in (see `pageLayout.ts` in
+ * `@atlas/schema`). They are named by where the menu is, not "wiki" and
+ * "guide": those are the types of a source, and either layout shows both.
+ */
 const LAYOUT_NAMES: readonly { layout: PageLayout; name: string; says: string }[] = [
   {
     layout: 'wiki',
-    name: 'Wiki layout',
-    says: 'The menu beside the page, as a tree of its sections.',
+    name: 'Menu beside the page',
+    says: 'The menu as a tree of its sections, at the left of the page.',
   },
   {
     layout: 'guide',
-    name: 'Guide layout',
-    says: 'The menu in a bar across the top, the page’s headings beside the page, the text wider.',
+    name: 'Menu across the top',
+    says: 'The menu in a bar over the page, the page’s headings beside the page, the text wider.',
   },
 ];
 
@@ -94,7 +98,7 @@ function useOfflinePage(game: LoadedGame): { packId: string; url: string } | nul
  * original pages).
  *
  * The same button chooses the layout of the pages of the source shown,
- * where it has a menu: "Wiki layout" or "Guide layout" (see
+ * where it has a menu: "Menu beside the page" or "Menu across the top" (see
  * `GuideLayout.tsx`). The site's rules file says which a source has at
  * first; the person's choice is kept on this device, for that source
  * (see `pageLayoutChoice.ts`).

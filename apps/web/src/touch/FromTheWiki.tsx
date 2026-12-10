@@ -23,6 +23,7 @@ import {
 import { pageExcerpt } from './pageExcerpt';
 import { editWithMapLink } from './pages/pageEditorState';
 import { openPlace } from './reader';
+import { usePageSources } from './sourceView';
 import { showSection } from './state';
 
 /** Opens a page in the Guides section. */
@@ -32,10 +33,13 @@ function readPage(guideId: string): void {
 }
 
 /**
- * "From the wiki" on a location's card: the page linked to the location
- * that is most about it (this location alone, its own name, then its type,
- * then its region), with its first lines, its credit and a way to the full
- * page; and the other pages linked to it, each a way to its page. The link
+ * "From wikis and guides" on a location's card: the page linked to the
+ * location that is most about it (this location alone, its own name, then
+ * its type, then its region), with its first lines, its credit and a way
+ * to the full page; and the other pages linked to it, each a way to its
+ * page. In a game with several wikis and guides, the pages of the one
+ * chosen in Guides come first, and each page says which it is of, so two
+ * pages of one name are told apart. The link
  * can be taken off, and another page searched for. Without a linked page,
  * "Add to a wiki page…" searches the saved pages (see `wikiSearch.ts`) to
  * link one here, or puts a link to the location on a page of one's own.
@@ -54,8 +58,15 @@ export function FromTheWiki({ game, locationId }: { game: LoadedGame; locationId
       opener.current?.focus();
     }
   });
+  const sources = usePageSources(game);
   // A page of a video guide is on the card as a moment of its video (see `VideoMoments.tsx`).
-  const pages = pagesAt(game, locationId).filter((page) => !page.guide.video);
+  const pages = sources.chosenFirst(
+    pagesAt(game, locationId).filter((page) => !page.guide.video),
+    (page) => page.guide.id,
+  );
+  /** The wiki or guide a page is of, where the game has several. */
+  const sourceName = (guideId: string): string | null =>
+    sources.several ? (sources.of(guideId)?.label.name ?? null) : null;
   const location = game.pack.locations.get(locationId);
   const searchable = location !== undefined && hasWikiPages(game);
   const first = pages[0];
@@ -93,11 +104,14 @@ export function FromTheWiki({ game, locationId }: { game: LoadedGame; locationId
   return (
     <section className="place-wiki" aria-labelledby="place-wiki-title" data-testid="from-the-wiki">
       <h3 className="place-wiki-heading" id="place-wiki-title">
-        From the wiki
+        From wikis and guides
       </h3>
       <p className="place-wiki-title">
         <strong>{first.guide.title}</strong>
-        <span className="muted small-text"> · {about(first)}</span>
+        <span className="muted small-text" data-testid="wiki-page-source">
+          {' · '}
+          {[sourceName(first.guide.id), about(first)].filter(Boolean).join(' · ')}
+        </span>
       </p>
       {excerpt ? <p className="place-wiki-text">{excerpt}</p> : null}
       {first.guide.source ? (
@@ -148,7 +162,7 @@ export function FromTheWiki({ game, locationId }: { game: LoadedGame; locationId
       ) : null}
       {search}
       {rest.length > 0 ? (
-        <ul className="touch-plain-list place-lists" aria-label="More from the wiki">
+        <ul className="touch-plain-list place-lists" aria-label="More from wikis and guides">
           {rest.map((page) => (
             <li key={page.guide.id}>
               <button
@@ -162,7 +176,9 @@ export function FromTheWiki({ game, locationId }: { game: LoadedGame; locationId
                 <UiIcon name="book" size={20} />
                 <span className="place-list-row-text">
                   <span>{page.guide.title}</span>
-                  <span className="muted small-text">{about(page)}</span>
+                  <span className="muted small-text" data-testid="wiki-page-source">
+                    {[sourceName(page.guide.id), about(page)].filter(Boolean).join(' · ')}
+                  </span>
                 </span>
                 <UiIcon name="chevron" size={18} strokeWidth={1.8} />
               </button>

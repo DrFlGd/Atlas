@@ -1,7 +1,7 @@
 import { downloadPercent } from '../components/downloadFormat';
 import type { JobEntry } from '../desktop';
 import { useDownloadsView } from './downloadsView';
-import { runWhyItWaits, useImport, type ImportPhase } from './importing';
+import { isJobRun, runWhyItWaits, useImport, type ImportPhase } from './importing';
 import { foundText, waitingForPerson, type RunState } from './importRun';
 import { useVideoImport, videosGoing, type VideoImportState } from './videoImport';
 
@@ -45,6 +45,15 @@ export function runningRun(phase: ImportPhase): RunState | null {
   return (phase.kind === 'run' || phase.kind === 'listing') && phase.run.status === 'running'
     ? phase.run
     : null;
+}
+
+/**
+ * The run of a session of Add going now, if any: not the run of a job that
+ * Add shows (pages read now from Add), which is counted and listed with the
+ * jobs of Downloads.
+ */
+export function sessionRun(phase: ImportPhase): RunState | null {
+  return isJobRun(phase) ? null : runningRun(phase);
 }
 
 /** Of a run, the pages dealt with. */
@@ -106,7 +115,6 @@ export interface NowLine {
 export function useNowLine(): NowLine {
   const jobs = useDownloadsView((s) => s.jobs);
   const phase = useImport((s) => s.phase);
-  const licence = useImport((s) => s.licenceAsk !== null);
   const run = runningRun(phase);
   const videos = useVideoImport((v) => (videosGoing(v) ? v : null));
   const now = jobs.find((entry) => entry.job.state === 'running');
@@ -122,10 +130,8 @@ export function useNowLine(): NowLine {
   } else if (run) {
     const done = runDone(run);
     const found = foundText(run);
-    text = `Reading page ${Math.min(done + 1, run.pages.length)} of ${run.pages.length}${found ? `, ${found}` : ''}${run.stopRequested ? ', stopping after this page' : ''}${waitingForPerson(run) ? `. The page window is waiting for you${whyText(run)}` : ''}${licence ? '. A page waits for you to choose the wiki’s licence' : ''}`;
+    text = `Reading page ${Math.min(done + 1, run.pages.length)} of ${run.pages.length}${found ? `, ${found}` : ''}${run.stopRequested ? ', stopping after this page' : ''}${waitingForPerson(run) ? `. The page window is waiting for you${whyText(run)}` : ''}`;
     share = done / Math.max(1, run.pages.length);
-  } else if (licence) {
-    text = 'A page waits for you to choose the wiki’s licence.';
   } else if (phase.kind === 'browse' && !phase.ended) {
     const last = phase.kept.at(-1);
     const kept = phase.kept.length;

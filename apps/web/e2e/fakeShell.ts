@@ -148,6 +148,7 @@ interface ShellEvent {
    * `save`: the app saved a pack, made from the page at that address.
    * `delete`: the app deleted a pack (its id).
    * `styles`: the app asked for the style sheets kept for a game.
+   * `show`: the person brought the page window to the front ("Show its window").
    * `keep-videos`: the app kept videos a game's pages show (its id).
    */
   what:
@@ -162,6 +163,7 @@ interface ShellEvent {
     | 'save'
     | 'delete'
     | 'styles'
+    | 'show'
     | 'keep-videos';
   url: string | null;
   at: number;
@@ -194,6 +196,8 @@ export interface MockShell {
   slowSources: number;
   /** The style sheets kept for each game, by pack id, as `library_style_texts` hands them over. */
   styleTexts: Record<string, { address?: string; text: string }[]>;
+  /** How many jobs of Downloads the app last said are in its queue (`import_jobs_going`). */
+  jobsGoing: number;
   reports: {
     outcome: string;
     message?: string;
@@ -403,6 +407,7 @@ function installFakeShell({
     pictures: {},
     slowSources: 0,
     styleTexts: {},
+    jobsGoing: 0,
     reports: [],
     sites: { files: {}, switches: { on: {}, off: [] }, pick: null, page: null, saved: [] },
     videos: {
@@ -774,8 +779,33 @@ function installFakeShell({
     /* eslint-enable @typescript-eslint/only-throw-error */
     return structuredClone(state);
   };
+  // The shell's events: the app listens as with Tauri's event plugin; `__fakeEmit` sends one.
+  const callbacks = new Map<number, (message: { payload: unknown }) => void>();
+  const listening: { event: string; handler: number }[] = [];
+  const transformCallback = (callback: (message: { payload: unknown }) => void) => {
+    const id = callbacks.size + 1;
+    callbacks.set(id, callback);
+    return id;
+  };
+  (window as unknown as { __fakeEmit: unknown }).__fakeEmit = (event: string, payload: unknown) => {
+    for (const one of listening) {
+      if (one.event === event) callbacks.get(one.handler)?.({ payload });
+    }
+  };
   const invoke = async (command: string, args: Record<string, unknown> = {}) => {
     switch (command) {
+      case 'plugin:event|listen':
+        listening.push({ event: args.event as string, handler: args.handler as number });
+        return listening.length;
+      case 'plugin:event|unlisten':
+        return null;
+      case 'import_jobs_going':
+        shell.jobsGoing = args.count as number;
+        return null;
+      case 'app_wait':
+        // The shell's timer: here the page's own (the test's clock).
+        await new Promise((resolve) => setTimeout(resolve, args.ms as number));
+        return null;
       case 'desktop_info':
         return {
           name: 'Atlas',
@@ -1037,6 +1067,10 @@ function installFakeShell({
         }
         return answer;
       }
+      case 'import_show':
+        // "Show its window": the page window open now is brought to the front.
+        if (current) shell.events.push({ what: 'show', url: current.url, at: Date.now() });
+        return current !== null;
       case 'import_close':
         if (current) shell.events.push({ what: 'close', url: current.url, at: Date.now() });
         current = null;
@@ -1426,6 +1460,9 @@ function installFakeShell({
         // Tauri rejects with the command's error value, a string.
         // eslint-disable-next-line @typescript-eslint/only-throw-error
         throw `Unknown command ${command}`;
+      case 'photos_set_paces':
+        // The pace of each site's pictures, from the rules files in force: no download here.
+        return null;
       case 'tiles_start':
         if (shell.tiles.on) {
           shell.tiles.started.push({
@@ -1442,7 +1479,10 @@ function installFakeShell({
         throw `Unknown command ${command}`;
     }
   };
-  (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke };
+  (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
+    invoke,
+    transformCallback,
+  };
 }
 
 /** Lists the demo importer in `config.json`, serves it, and serves the packs the fake shell writes. */
@@ -1724,6 +1764,18 @@ export const setKeptPacks = (
       Object.assign(shell.status, status ?? {});
     },
     { kept, status },
+  );
+
+/** Sends an event of the shell to the app (see `eventListener` of `src/desktop.ts`). */
+export const emitShellEvent = (page: Page, event: string, payload: unknown) =>
+  page.evaluate(
+    ([event, payload]) => {
+      (window as unknown as { __fakeEmit: (event: string, payload: unknown) => void }).__fakeEmit(
+        event,
+        payload,
+      );
+    },
+    [event, payload] as const,
   );
 
 export const setMock = (

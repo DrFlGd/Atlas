@@ -724,7 +724,18 @@ pub async fn import_fetch<R: Runtime>(
         return Err("Only the app's own window can read pages.".to_owned());
     }
     crate::keep::reading();
-    crate::pagefetch::fetch_page(&url).await
+    let page = crate::pagefetch::fetch_page(&url).await?;
+    if page.cut {
+        activity::warn(
+            Area::Import,
+            format!(
+                "The answer from {} was longer than {} MiB and was cut off there: a list read from it may be short",
+                page_address(&url),
+                crate::pagefetch::MAX_FETCHED_BYTES >> 20
+            ),
+        );
+    }
+    Ok(page)
 }
 
 /// Where whole pictures of maps and their cuts wait for their import (see
@@ -929,6 +940,22 @@ pub async fn photos_plan(
 pub async fn photos_start(manager: Manager<'_>, pack_id: String) -> Result<Snapshot, String> {
     crate::keep::changed(&pack_id);
     manager.start_photos(&pack_id)
+}
+
+/// The pace of each site's pictures, by host, as the site rules files in
+/// force set it (`pictures.pauseMs`, `pictures.concurrency`): photo jobs
+/// that start afterwards go at it.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn photos_set_paces(
+    manager: Manager<'_>,
+    paces: std::collections::HashMap<String, crate::tiles::manager::PicturePace>,
+) -> Result<(), String> {
+    if paces.len() > 10_000 {
+        return Err("Too many sites.".to_owned());
+    }
+    manager.set_picture_paces(paces);
+    Ok(())
 }
 
 /// "Get this map's icons": the pictures of the pack's types not here yet,
@@ -1636,25 +1663,34 @@ pub async fn library_save_import(
     downloads: DownloadsState<'_>,
     request: SaveImport,
 ) -> Result<Listing, String> {
-    if downloads.images_active(&request.pack_id) {
-        return Err(
-            "Map images of this game are downloading. Pause or cancel that first.".to_owned(),
-        );
-    }
+    // Map images of the game downloading give way to the write, as its
+    // pictures do: they stop, and go on after it from the images saved.
+    let pack_id = request.pack_id.clone();
+    let Some(images_again) = downloads
+        .stop_images_for_write(&pack_id, STOP_TIMEOUT)
+        .await
+    else {
+        return Err(format!(
+            "{} its map images are downloading and did not stop in time. The page is read again later.",
+            crate::library::GAME_BUSY_START
+        ));
+    };
     // The pictures of pages added before may still be coming in: that
     // download stops for the write and starts again after it, when it also
     // fetches the pictures these files list.
-    let pack_id = request.pack_id.clone();
     let Some(photos_again) = downloads.stop_photos_and_wait(&pack_id, STOP_TIMEOUT).await else {
-        return Err(
-            "The photos of this game are downloading and did not stop in time. Try again in a moment."
-                .to_owned(),
-        );
+        if let Some(gave) = images_again {
+            downloads.start_images_again(&pack_id, gave);
+        }
+        return Err(format!(
+            "{} its photos are downloading and did not stop in time. The page is read again later.",
+            crate::library::GAME_BUSY_START
+        ));
     };
     let library = Arc::clone(&library);
-    let saved = blocking(move || {
-        match library.save_import(&request) {
-            Ok(dir) => activity::info(
+    let saved = blocking(move || match library.save_import(&request) {
+        Ok(dir) => {
+            activity::info(
                 Area::Import,
                 format!(
                     "Wrote the imported pack {} ({} pack files, page data {} characters) to {}",
@@ -1663,21 +1699,25 @@ pub async fn library_save_import(
                     request.page_data.len(),
                     dir.display()
                 ),
-            ),
-            Err(error) => {
-                activity::warn(
-                    Area::Import,
-                    format!(
-                        "Could not write the imported pack {}: {error}",
-                        short(&request.pack_id)
-                    ),
-                );
-                return Err(error);
-            }
+            );
+            // Only the game saved is read again, where the listing shows it already.
+            Ok(library.after_save(&request.pack_id, &dir))
         }
-        Ok(library.scan())
+        Err(error) => {
+            activity::warn(
+                Area::Import,
+                format!(
+                    "Could not write the imported pack {}: {error}",
+                    short(&request.pack_id)
+                ),
+            );
+            Err(error)
+        }
     })
     .await;
+    if let Some(gave) = images_again {
+        downloads.start_images_again(&pack_id, gave);
+    }
     if photos_again {
         downloads.start_photos(&pack_id);
     }
@@ -1702,16 +1742,29 @@ pub async fn video_keep(
     request: crate::library::KeepVideos,
 ) -> Result<Listing, String> {
     let pack_id = request.pack_id.clone();
+    // Map images of the game downloading give way to the write, as they do to a page saved.
+    let Some(images_again) = downloads
+        .stop_images_for_write(&pack_id, STOP_TIMEOUT)
+        .await
+    else {
+        return Err(
+            "The map images of this game are downloading and did not stop in time. Try again in a moment."
+                .to_owned(),
+        );
+    };
     let Some(photos_again) = downloads.stop_photos_and_wait(&pack_id, STOP_TIMEOUT).await else {
+        if let Some(gave) = images_again {
+            downloads.start_images_again(&pack_id, gave);
+        }
         return Err(
             "The pictures of this game are downloading and did not stop in time. Try again in a moment."
                 .to_owned(),
         );
     };
     let library = Arc::clone(&library);
-    let kept = blocking(move || {
-        match library.keep_videos(&request) {
-            Ok(dir) => activity::info(
+    let kept = blocking(move || match library.keep_videos(&request) {
+        Ok(dir) => {
+            activity::info(
                 Area::Import,
                 format!(
                     "Wrote the videos of the pages of {} ({} video files) to {}",
@@ -1719,21 +1772,25 @@ pub async fn video_keep(
                     request.video_files.len(),
                     dir.display()
                 ),
-            ),
-            Err(error) => {
-                activity::warn(
-                    Area::Import,
-                    format!(
-                        "Could not keep the videos of the pages of {}: {error}",
-                        short(&request.pack_id)
-                    ),
-                );
-                return Err(error);
-            }
+            );
+            // Only the game written is read again, as after a page saved.
+            Ok(library.after_save(&request.pack_id, &dir))
         }
-        Ok(library.scan())
+        Err(error) => {
+            activity::warn(
+                Area::Import,
+                format!(
+                    "Could not keep the videos of the pages of {}: {error}",
+                    short(&request.pack_id)
+                ),
+            );
+            Err(error)
+        }
     })
     .await;
+    if let Some(gave) = images_again {
+        downloads.start_images_again(&pack_id, gave);
+    }
     if photos_again {
         downloads.start_photos(&pack_id);
     }
@@ -2992,7 +3049,7 @@ pub async fn import_open<R: Runtime>(
     let browse = browse.unwrap_or(false);
     // Only for the log: what is read from the page. Nothing about the window changes.
     let listing = matches!(purpose.as_deref(), Some("game" | "catalogue"));
-    *lock_listing() = listing;
+    lock_listing().insert(slot, listing);
     let reading = match purpose.as_deref() {
         Some("game") => " to read the list of the game's pages",
         Some("catalogue") => " to read the list of games",
@@ -3321,11 +3378,13 @@ fn lock_poll(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Whether the open page is read for a list (a game's pages, or games)
-/// rather than page data (a map page, or a checklist or guide page), for
-/// the wording of the log.
-fn lock_listing() -> std::sync::MutexGuard<'static, bool> {
-    static LISTING: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+/// Whether the page open in each import window (by its slot, as
+/// `lock_poll`) is read for a list (a game's pages, or games) rather than
+/// page data (a map page, or a checklist or guide page), for the wording of
+/// the log: each window its own, as jobs read side by side.
+fn lock_listing() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<Option<u32>, bool>> {
+    static LISTING: std::sync::Mutex<std::collections::BTreeMap<Option<u32>, bool>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
     LISTING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3339,7 +3398,7 @@ pub async fn import_poll<R: Runtime>(
     slot: Option<u32>,
 ) -> Result<PollResult, String> {
     let result = imports.for_slot(slot).poll(&app).await;
-    let listing = *lock_listing();
+    let listing = lock_listing().get(&slot).copied().unwrap_or(false);
     let what = if listing { "list" } else { "page data" };
     // What the page holds is never logged; only what the app saw happen.
     let (state, line) = match &result {
@@ -3415,6 +3474,59 @@ pub async fn import_run_once<R: Runtime>(
         .for_slot(slot)
         .run_once(&app, &script, &argument)
         .await
+}
+
+/// Brings the page window of `slot` to the front, because the person
+/// pressed "Show its window" on a job whose page wants attention. Only the
+/// app's own window may ask. False when that window is not open.
+#[tauri::command]
+pub async fn import_show<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    imports: State<'_, Imports>,
+    slot: Option<u32>,
+) -> Result<bool, String> {
+    if window.label() != crate::MAIN_WINDOW {
+        return Err("Only the app's own window can show a page window.".to_owned());
+    }
+    let shown = imports.for_slot(slot).show(&app);
+    if shown {
+        activity::info(
+            Area::Import,
+            "The person brought a page window to the front from Downloads",
+        );
+    }
+    Ok(shown)
+}
+
+/// The longest one wait of [`app_wait`] lasts; longer waits ask again.
+const MAX_APP_WAIT_MS: u64 = 10 * 60 * 1000;
+
+/// Waits `ms` milliseconds (at most ten minutes) and answers. The web app's
+/// pauses between the pages of a site wait here: a timer of the page is
+/// slowed down a great deal while its window is hidden or minimised
+/// (WebView2 wakes a hidden page's timers about once a minute after a few
+/// minutes), a timer of the shell is not.
+#[tauri::command]
+pub async fn app_wait(ms: u64) -> Result<(), String> {
+    tokio::time::sleep(Duration::from_millis(ms.min(MAX_APP_WAIT_MS))).await;
+    Ok(())
+}
+
+/// How many jobs of Downloads are in its queue now: while there are any,
+/// closing the app's window asks first (see `imports::ask_before_close`).
+/// Only the app's own window may say.
+#[tauri::command]
+pub fn import_jobs_going<R: Runtime>(
+    window: WebviewWindow<R>,
+    jobs: State<'_, crate::imports::JobsGoing>,
+    count: u32,
+) -> Result<(), String> {
+    if window.label() != crate::MAIN_WINDOW {
+        return Err("Only the app's own window can say how many jobs run.".to_owned());
+    }
+    jobs.set(count);
+    Ok(())
 }
 
 #[tauri::command]
@@ -3535,6 +3647,8 @@ pub enum ImportOutcome {
     PageVideos,
     /// The videos a game's pages show: one that was not kept, and why (`message`).
     PageVideoNotKept,
+    /// A session reached a limit its site's rules file sets (`message` says which).
+    Limit,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3804,6 +3918,15 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
         ImportOutcome::PageVideos | ImportOutcome::PageVideoNotKept => {
             return page_videos_line(report);
         }
+        ImportOutcome::Limit => {
+            return (
+                false,
+                format!(
+                    "Session of importer {importer} reached a limit of the site's rules file | {}",
+                    report.message.as_deref().map_or_else(String::new, short)
+                ),
+            );
+        }
     };
     let mut line = format!("Import with importer {importer} {what}");
     if let Some(pack) = &report.pack_id {
@@ -3863,11 +3986,16 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
 
 /// Records how an import ended in the activity log.
 #[tauri::command]
-pub fn import_report(report: ImportReport) {
-    match import_report_line(&report) {
-        (true, line) => activity::warn(Area::Import, line),
-        (false, line) => activity::info(Area::Import, line),
-    }
+pub async fn import_report(report: ImportReport) -> Result<(), String> {
+    // The log is written off the main thread: a line is file work.
+    blocking(move || {
+        match import_report_line(&report) {
+            (true, line) => activity::warn(Area::Import, line),
+            (false, line) => activity::info(Area::Import, line),
+        }
+        Ok(())
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -3885,6 +4013,14 @@ pub async fn activity_log_read() -> Result<RecentLog, String> {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn the_shells_wait_answers_after_the_time_asked() {
+        let started = std::time::Instant::now();
+        super::app_wait(30).await.unwrap();
+        assert!(started.elapsed() >= std::time::Duration::from_millis(30));
+        assert_eq!(super::MAX_APP_WAIT_MS, 600_000);
+    }
+
     use super::*;
     use crate::tiles::store::tests::TempDir;
 
@@ -3904,6 +4040,22 @@ mod tests {
         ] {
             assert!(external_url(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn logs_a_limit_a_session_reached() {
+        let report: ImportReport = serde_json::from_str(
+            r#"{"importerId":"wiki","outcome":"limit","message":"the session holds 40 pages"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            import_report_line(&report),
+            (
+                false,
+                "Session of importer wiki reached a limit of the site's rules file | the session holds 40 pages"
+                    .to_owned()
+            )
+        );
     }
 
     #[test]

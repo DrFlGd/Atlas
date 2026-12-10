@@ -423,7 +423,24 @@ struct Job {
     lock: Option<PackLock>,
     /// A job of a pack's photos (see `photos`), which keeps no job record.
     photos: bool,
+    /// For a job of photos: the hosts its pictures come from. Photo jobs
+    /// whose hosts are not shared download side by side (see `dispatch`).
+    hosts: Vec<String>,
 }
+
+/// The pace of a site's pictures, as its rules file sets it
+/// (`pictures.pauseMs`, `pictures.concurrency`), handed over by the web app
+/// for each host the file names. What it leaves out is the person's
+/// download settings', one picture at a time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PicturePace {
+    pub pause_ms: Option<u32>,
+    pub concurrency: Option<u32>,
+}
+
+/// The most pictures of one pack fetched at once, whatever a file says.
+pub const MAX_PICTURE_CONCURRENCY: u32 = 32;
 
 /// The computer-wide download lock, while held. Without a file (when the
 /// shared folder cannot be written), downloads go ahead unlocked.
@@ -434,11 +451,12 @@ struct ComputerLock {
 #[derive(Default)]
 struct Schedule {
     jobs: HashMap<String, Job>,
-    /// The job that may download now.
-    holder: Option<String>,
+    /// The jobs that may download now: one job of map images, or jobs of
+    /// photos whose pictures come from hosts none of the others' do.
+    holders: Vec<String>,
     /// Jobs waiting for their turn, in order.
     queue: VecDeque<String>,
-    /// Held while `holder` is set.
+    /// Held while `holders` is not empty.
     computer: Option<ComputerLock>,
     /// A retry of the computer-wide lock is scheduled.
     retry_pending: bool,
@@ -465,6 +483,9 @@ pub struct DownloadManager {
     /// The size location photos are kept at (the person's download
     /// settings), read when a photo job starts.
     photo_size: Mutex<PhotoSize>,
+    /// The pace of each site's pictures, by host, as the web app last
+    /// handed them over (see [`PicturePace`]), read when a photo job starts.
+    picture_paces: Mutex<HashMap<String, PicturePace>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -501,6 +522,7 @@ impl DownloadManager {
             log: ActivityLog::global(),
             full_not_kept: Mutex::new(HashSet::new()),
             photo_size: Mutex::new(PhotoSize::default()),
+            picture_paces: Mutex::new(HashMap::new()),
         }
     }
 
@@ -538,6 +560,119 @@ impl DownloadManager {
 
     fn current_pace(&self) -> Pace {
         *lock(&self.pace)
+    }
+
+    /// The pace of each site's pictures, by host (a host counts for the
+    /// hosts under it too), as the rules files of the sites set it: these
+    /// replace those handed over before. A photo job that starts afterwards
+    /// uses those of its pictures' hosts.
+    pub fn set_picture_paces(&self, paces: HashMap<String, PicturePace>) {
+        let paces: HashMap<String, PicturePace> = paces
+            .into_iter()
+            .map(|(host, pace)| {
+                (
+                    host.trim().trim_start_matches("www.").to_ascii_lowercase(),
+                    pace,
+                )
+            })
+            .filter(|(host, _)| !host.is_empty())
+            .collect();
+        if !paces.is_empty() {
+            let mut named: Vec<String> = paces
+                .iter()
+                .map(|(host, pace)| {
+                    format!(
+                        "{host} ({}, {})",
+                        pace.pause_ms
+                            .map_or("the settings' pause".to_owned(), |ms| format!(
+                                "{ms} ms pause"
+                            )),
+                        pace.concurrency
+                            .map_or("one at a time".to_owned(), |n| format!("{n} at a time")),
+                    )
+                })
+                .collect();
+            named.sort();
+            self.log.info(
+                Area::Download,
+                format!(
+                    "Pictures of these sites download at their rules files' pace: {}",
+                    named.join("; ")
+                ),
+            );
+        }
+        *lock(&self.picture_paces) = paces;
+    }
+
+    /// The pace a photo job whose pictures come from `hosts` downloads at:
+    /// their sites' rules files' pause and pictures at once, the person's
+    /// download settings for what they leave out, one picture at a time.
+    /// Pictures of several hosts go at the slowest of their paces: the
+    /// longest pause and the fewest at once. With the pace of a file, when
+    /// one set any.
+    fn photo_pace_of(&self, hosts: &[String]) -> (Pace, Option<PicturePace>) {
+        let person = self.current_pace();
+        let paces = lock(&self.picture_paces);
+        let of = |host: &str| -> Option<PicturePace> {
+            let host = host.trim_start_matches("www.").to_ascii_lowercase();
+            paces
+                .iter()
+                .filter(|(named, _)| host == **named || host.ends_with(&format!(".{named}")))
+                .max_by_key(|(named, _)| named.len())
+                .map(|(_, pace)| *pace)
+        };
+        let found: Vec<Option<PicturePace>> = hosts.iter().map(|host| of(host)).collect();
+        if hosts.is_empty() || found.iter().all(Option::is_none) {
+            return (
+                Pace {
+                    concurrency: 1,
+                    ..person
+                },
+                None,
+            );
+        }
+        let concurrency = found
+            .iter()
+            .map(|pace| {
+                pace.and_then(|pace| pace.concurrency)
+                    .map_or(1, |n| n.clamp(1, MAX_PICTURE_CONCURRENCY) as usize)
+            })
+            .min()
+            .unwrap_or(1);
+        let delay = found
+            .iter()
+            .map(|pace| {
+                pace.and_then(|pace| pace.pause_ms)
+                    .map_or(person.delay, |ms| Duration::from_millis(u64::from(ms)))
+            })
+            .max()
+            .unwrap_or(person.delay);
+        let set = found.iter().flatten().copied().next();
+        (
+            Pace {
+                concurrency,
+                delay,
+                ..person
+            },
+            set,
+        )
+    }
+
+    /// Whether a job may download beside those downloading now: a job of
+    /// photos beside other jobs of photos none of whose hosts it shares.
+    fn fits_beside(schedule: &Schedule, key: &str) -> bool {
+        let Some(job) = schedule.jobs.get(key) else {
+            return false;
+        };
+        job.photos
+            && !job.hosts.is_empty()
+            && schedule.holders.iter().all(|other| {
+                schedule.jobs.get(other).is_some_and(|other| {
+                    other.photos
+                        && !other.hosts.is_empty()
+                        && !other.hosts.iter().any(|host| job.hosts.contains(host))
+                })
+            })
     }
 
     /// Whether a pack's job (of its map images or its photos) is running,
@@ -656,8 +791,9 @@ impl DownloadManager {
                     .position(|id| *id == job.pack_id)
                     .map(|index| index + 1);
                 let ahead = schedule
-                    .holder
-                    .clone()
+                    .holders
+                    .first()
+                    .cloned()
                     .or_else(|| schedule.queue.front().cloned())
                     .filter(|id| *id != job.pack_id);
                 snapshot.waiting_for = ahead.map(|id| title_of(&id));
@@ -682,7 +818,7 @@ impl DownloadManager {
 
     /// Every job that is not over, in queue order.
     fn queue_entries(schedule: &Schedule) -> Vec<QueueEntry> {
-        let mut order: Vec<&String> = schedule.holder.iter().collect();
+        let mut order: Vec<&String> = schedule.holders.iter().collect();
         order.extend(schedule.queue.iter());
         let mut paused: Vec<&Job> = schedule
             .jobs
@@ -816,9 +952,9 @@ impl DownloadManager {
             )
         });
         let busy_with = schedule
-            .holder
-            .as_ref()
-            .filter(|id| *id != pack_id)
+            .holders
+            .iter()
+            .find(|id| *id != pack_id)
             .and_then(|id| schedule.jobs.get(id))
             .map(|job| job.title.clone());
         let queue = Self::queue_entries(&schedule);
@@ -962,6 +1098,7 @@ impl DownloadManager {
                 paused: false,
                 lock: pack_lock,
                 photos: false,
+                hosts: Vec::new(),
             },
         );
         schedule.queue.push_back(pack_id.to_owned());
@@ -1087,23 +1224,48 @@ impl DownloadManager {
     /// can have the computer-wide lock; otherwise it waits and tries again.
     fn dispatch(self: &Arc<Self>) {
         let mut schedule = lock(&self.schedule);
-        if schedule.holder.is_some() {
-            return;
-        }
-        let next = loop {
-            let Some(front) = schedule.queue.front().cloned() else {
-                // Nothing to download: let other apps have their turn.
-                schedule.computer = None;
-                return;
-            };
+        // Jobs that may not start come off the front of the queue.
+        while let Some(front) = schedule.queue.front().cloned() {
             if schedule
                 .jobs
                 .get(&front)
                 .is_some_and(|job| !job.finished && !job.paused)
             {
-                break front;
+                break;
             }
             schedule.queue.pop_front();
+        }
+        let next = if schedule.holders.is_empty() {
+            let Some(front) = schedule.queue.front().cloned() else {
+                // Nothing to download: let other apps have their turn.
+                schedule.computer = None;
+                return;
+            };
+            front
+        } else {
+            // Beside the jobs downloading: the first job of photos in line
+            // that shares none of their hosts, while no job of map images
+            // waits before it (that one keeps its place).
+            let mut found = None;
+            for key in &schedule.queue {
+                let Some(job) = schedule.jobs.get(key) else {
+                    continue;
+                };
+                if job.finished || job.paused {
+                    continue;
+                }
+                if !job.photos {
+                    break;
+                }
+                if Self::fits_beside(&schedule, key) {
+                    found = Some(key.clone());
+                    break;
+                }
+            }
+            let Some(found) = found else {
+                return;
+            };
+            found
         };
         if schedule.computer.is_none() {
             match self.try_computer_lock() {
@@ -1137,8 +1299,9 @@ impl DownloadManager {
                 }
             }
         }
-        schedule.queue.pop_front();
-        schedule.holder = Some(next.clone());
+        schedule.queue.retain(|id| *id != next);
+        let beside = !schedule.holders.is_empty();
+        schedule.holders.push(next.clone());
         let job = schedule.jobs.get(&next).expect("checked above");
         let mut progress = lock(&job.progress);
         let waited = progress.created.elapsed();
@@ -1151,16 +1314,32 @@ impl DownloadManager {
         self.log.info(
             Area::Download,
             format!(
-                "Download of {} has its turn and downloads now{} | settings: {}",
+                "Download of {} has its turn and downloads now{}{} | settings: {}",
                 job.title,
+                if beside {
+                    ", beside the pictures of other sites"
+                } else {
+                    ""
+                },
                 match was {
                     JobState::Queued | JobState::Waiting if waited > Duration::from_millis(100) =>
                         format!(" (it was {was:?} for {})", duration_text(waited)).to_lowercase(),
                     _ => String::new(),
                 },
-                self.current_pace().describe()
+                // A job of photos goes at its own pace (its site's rules file's, see `photos`).
+                if job.photos {
+                    job.downloader.pace().describe()
+                } else {
+                    self.current_pace().describe()
+                }
             ),
         );
+        let photos = job.photos;
+        drop(schedule);
+        // Another job of photos may fit beside this one.
+        if photos {
+            self.dispatch();
+        }
     }
 
     /// The cache of measured pictures, which an import's layers are seeded from.
@@ -1195,7 +1374,7 @@ impl DownloadManager {
         };
         let held = {
             let schedule = lock(&self.schedule);
-            match &schedule.holder {
+            match schedule.holders.first() {
                 Some(holder) => Err(schedule
                     .jobs
                     .get(holder)
@@ -1373,9 +1552,11 @@ impl DownloadManager {
         job.paused = false;
         // Lets go of the pack folder: nothing of this job keeps a file open.
         job.lock = None;
-        if schedule.holder.as_deref() == Some(pack_id) {
-            schedule.holder = None;
-            schedule.computer = None;
+        if schedule.holders.iter().any(|id| id == pack_id) {
+            schedule.holders.retain(|id| id != pack_id);
+            if schedule.holders.is_empty() {
+                schedule.computer = None;
+            }
         }
         schedule.queue.retain(|id| id != pack_id);
         drop(schedule);
@@ -1405,7 +1586,7 @@ impl DownloadManager {
         }
         let downloader = Arc::clone(&job.downloader);
         schedule.queue.retain(|id| id != pack_id);
-        let holder = schedule.holder.as_deref() == Some(pack_id);
+        let holder = schedule.holders.iter().any(|id| id == pack_id);
         let snapshot = Self::snapshot_in(&schedule, &schedule.jobs[pack_id]);
         drop(schedule);
         if holder {
@@ -1417,9 +1598,11 @@ impl DownloadManager {
                 {
                     let mut schedule = lock(&this.schedule);
                     let still_paused = schedule.jobs.get(&pack).is_some_and(|job| job.paused);
-                    if schedule.holder.as_deref() == Some(pack.as_str()) && still_paused {
-                        schedule.holder = None;
-                        schedule.computer = None;
+                    if schedule.holders.contains(&pack) && still_paused {
+                        schedule.holders.retain(|id| *id != pack);
+                        if schedule.holders.is_empty() {
+                            schedule.computer = None;
+                        }
                         if !schedule.queue.is_empty() {
                             this.log.info(
                                 Area::Download,
@@ -1440,7 +1623,7 @@ impl DownloadManager {
     /// the back of the queue.
     pub fn resume(self: &Arc<Self>, pack_id: &str) -> Result<Snapshot, String> {
         let mut schedule = lock(&self.schedule);
-        let holder = schedule.holder.as_deref() == Some(pack_id);
+        let holder = schedule.holders.iter().any(|id| id == pack_id);
         let job = schedule
             .jobs
             .get_mut(pack_id)

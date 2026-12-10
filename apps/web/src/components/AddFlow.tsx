@@ -38,6 +38,7 @@ import {
   MAX_RUN_ADDRESSES,
   foundByLinks,
   foundText,
+  listedPages,
   parseAddresses,
   runSummary,
   stopReasonText,
@@ -58,7 +59,7 @@ import { UiIcon } from './icons';
 import { InfoTip } from '../importer/ui';
 import { GameFilesFlow } from './GameFilesFlow';
 import { SITE_MEMORY } from './removalText';
-import { BrowseKeep, CHOOSE_HOW, ChooseHowOffer, HowStep, LicenceQuestion } from './SiteReading';
+import { BrowseKeep, CHOOSE_HOW, ChooseHowOffer, HowStep } from './SiteReading';
 import { FindResults, FoundAddingBar } from './FindResults';
 import { VideoFlow } from './VideoFlow';
 import { loadAddingDefaults, useAdding } from '../state/addingDefaults';
@@ -176,11 +177,9 @@ export function AddressBox() {
  */
 export function AddPhaseBody() {
   const phase = useImport((s) => s.phase);
-  const asking = useImport((s) => s.licenceAsk !== null);
   const busy = phase.kind === 'waiting' || phase.kind === 'converting';
   return (
     <>
-      <LicenceQuestion />
       <FoundAddingBar />
       <GameFilesFlow />
       {phase.kind === 'find' ? <FindResults /> : null}
@@ -192,7 +191,7 @@ export function AddPhaseBody() {
       ) : null}
       {phase.kind === 'check' ? <Check phase={phase} /> : null}
       {phase.kind === 'listing' || phase.kind === 'run' ? <GamesBar /> : null}
-      {busy && !asking ? <Progress phase={phase} /> : null}
+      {busy ? <Progress phase={phase} /> : null}
       {phase.kind === 'done' ? <Result phase={phase} /> : null}
       {phase.kind === 'run' ? (
         <Run run={phase.run} shownPackId={phase.shownPackId} update={phase.update} />
@@ -1058,11 +1057,13 @@ export function PageState({ state }: { state: RunPageState }) {
           <strong>
             {state.measuring
               ? 'Measuring the map picture…'
-              : state.of === 'pages'
-                ? 'Writing the page into its game…'
-                : state.of === 'list'
-                  ? 'Reading the list…'
-                  : 'Building the map…'}
+              : state.rewriting
+                ? `Writing the wiki’s kept pages again for this version of its reader: ${state.rewriting.done.toLocaleString('en')} of ${state.rewriting.total.toLocaleString('en')}…`
+                : state.of === 'pages'
+                  ? 'Writing the page into its game…'
+                  : state.of === 'list'
+                    ? 'Reading the list…'
+                    : 'Building the map…'}
           </strong>
         </span>
       );
@@ -1146,6 +1147,9 @@ function Run({
   const guides = run.pages.some(({ state }) => state.kind === 'added' && state.guide);
   const found = foundText(run);
   const foundCount = foundByLinks(run);
+  // A large wiki's pages: those around the page being read, unless the person asks for all.
+  const [every, setEvery] = useState(false);
+  const listed = every ? { from: 0, to: run.pages.length } : listedPages(run.pages);
   return (
     <section
       className="dialog-section"
@@ -1189,8 +1193,24 @@ function Run({
           This app stops after the page that is open now. To stop at once, close the page window.
         </p>
       ) : null}
-      <ol className="add-map-run-list">
-        {run.pages.map((page) => (
+      {listed.to - listed.from < run.pages.length ? (
+        <p className="muted small" data-testid="add-map-run-listed">
+          Pages {numberFormat.format(listed.from + 1)} to {numberFormat.format(listed.to)} of{' '}
+          {numberFormat.format(run.pages.length)} are listed here, around the page being read.{' '}
+          <button
+            type="button"
+            className="link-button"
+            data-testid="add-map-run-all"
+            onClick={() => {
+              setEvery(true);
+            }}
+          >
+            List every page
+          </button>
+        </p>
+      ) : null}
+      <ol className="add-map-run-list" start={listed.from + 1}>
+        {run.pages.slice(listed.from, listed.to).map((page) => (
           <li
             key={page.url}
             data-testid="add-map-run-page"

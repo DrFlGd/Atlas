@@ -3,7 +3,7 @@ import { useImportJobs } from './importJobs';
 import { useImport } from './importing';
 import { waitingForPerson } from './importRun';
 import { isActive } from './jobQueue';
-import { runningRun } from './nowLine';
+import { sessionRun } from './nowLine';
 import { usePageVideos } from './pageVideos';
 import { useVideoImport, videosGoing } from './videoImport';
 
@@ -63,14 +63,13 @@ export function importStatusOf(options: {
 /** The counts of what goes on now, followed as it changes. */
 export function useImportStatus(): ImportStatus {
   const phase = useImport((s) => s.phase);
-  const licence = useImport((s) => s.licenceAsk !== null);
   const queue = useImportJobs((s) => s.queue);
   const downloads = useDownloadsView((s) => s.jobs);
   const videos = useVideoImport(videosGoing);
   const pageVideos = usePageVideos((s) => s.jobs);
-  const run = runningRun(phase);
+  const run = sessionRun(phase);
   return importStatusOf({
-    session: run ? { needsYou: waitingForPerson(run) || licence } : null,
+    session: run ? { needsYou: waitingForPerson(run) } : null,
     sessionStopped:
       phase.kind === 'run' &&
       phase.run.status === 'stopped' &&

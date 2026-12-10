@@ -975,6 +975,18 @@ impl Imports {
                         }
                     }
                 });
+        // On Windows, WebView2 slows the timers of a page whose window is
+        // hidden, minimised or covered (to about once a minute after a few
+        // minutes), and a page read in a job may wait behind other windows
+        // for long: page windows run without that slowing. Browser arguments
+        // other than the app window's need a data folder of their own; every
+        // page window shares this one (they are private windows anyway).
+        let builder = match page_window_data(app) {
+            Some(folder) if cfg!(windows) => builder
+                .data_directory(folder)
+                .additional_browser_args(PAGE_WINDOW_BROWSER_ARGS),
+            _ => builder,
+        };
         // A page's map only loads the images in its view: as large as the
         // screen allows while it is measured.
         #[cfg(feature = "downloads")]
@@ -1394,6 +1406,24 @@ impl Imports {
     #[cfg_attr(not(feature = "downloads"), allow(dead_code))]
     pub fn is_open(&self) -> bool {
         lock(&self.session).is_some() || lock(&self.workers).values().any(Self::is_open)
+    }
+
+    /// Brings this window to the front, at the person's request ("Show its
+    /// window" on a job that needs them): out of the task bar if it was
+    /// minimised, shown and focused. False when it is not open.
+    pub fn show<R: Runtime>(&self, app: &AppHandle<R>) -> bool {
+        let Some(window) = app.get_webview_window(&self.label) else {
+            return false;
+        };
+        #[cfg(desktop)]
+        {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        #[cfg(mobile)]
+        let _ = window;
+        true
     }
 
     /// Closes this window, if it is open. The windows of other slots stay:
@@ -2096,4 +2126,74 @@ mod tests {
         assert!(!visit.address_ok(&url("https://wiki.example.org/wiki/A_(page)")));
         assert!(visit.address_ok(&url(B)));
     }
+}
+
+/// How many jobs of Downloads are in its queue now (started, or waiting
+/// their turn), as the web app last said (`import_jobs_going`). While there
+/// are any, closing the app's window asks the person first
+/// ([`ask_before_close`]).
+#[derive(Default)]
+pub struct JobsGoing(std::sync::atomic::AtomicU32);
+
+impl JobsGoing {
+    pub fn set(&self, count: u32) {
+        self.0.store(count, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(desktop)]
+    pub fn get(&self) -> u32 {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+/// The event the app's window gets, with how many jobs have not finished,
+/// when the person closes it while jobs of Downloads run.
+#[cfg(desktop)]
+pub const CLOSE_ASKED: &str = "close-asked";
+
+/// The person closes the app's window while jobs of Downloads have not
+/// finished, and closing it would end Atlas: the window stays open and the
+/// web app asks whether to close (it ends Atlas itself when they say so).
+/// False, with nothing done, when no job runs or closing only hides the
+/// window (Atlas keeps running then, and so do the jobs).
+#[cfg(desktop)]
+pub fn ask_before_close<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &WebviewWindow<R>,
+    api: &tauri::CloseRequestApi,
+) -> bool {
+    use tauri::Emitter;
+    let going = app.try_state::<JobsGoing>().map_or(0, |jobs| jobs.get());
+    if going == 0
+        || window.label() != crate::MAIN_WINDOW
+        || crate::background::shell::hides_on_close(app)
+    {
+        return false;
+    }
+    api.prevent_close();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+    let _ = app.emit_to(crate::MAIN_WINDOW, CLOSE_ASKED, going);
+    crate::activity::info(
+        crate::activity::Area::Import,
+        format!(
+            "Closing the window waits for the person: {going} jobs in Downloads have not finished"
+        ),
+    );
+    true
+}
+
+/// The browser arguments of page windows on Windows: wry's own
+/// (`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`), and
+/// no slowing of the timers of a page whose window is hidden or covered.
+#[cfg(desktop)]
+const PAGE_WINDOW_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IntensiveWakeUpThrottling --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+
+/// The data folder page windows share on Windows (see `PAGE_WINDOW_BROWSER_ARGS`).
+#[cfg(desktop)]
+fn page_window_data<R: Runtime>(app: &AppHandle<R>) -> Option<std::path::PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|dir| dir.join("page-windows"))
 }

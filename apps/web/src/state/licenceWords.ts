@@ -4,6 +4,18 @@
  * the order shown, each with its sentence.
  */
 
+import { siteLicenceOf, type SiteLicence } from '@atlas/importer-api';
+
+/** Each type of answer without its time. */
+type WithoutTime<T> = T extends unknown ? Omit<T, 'confirmedAt'> : never;
+
+/** An answer for a site's licence, before the app adds when it was given. */
+export type LicenceAnswer = WithoutTime<SiteLicence>;
+
+/** An answer of the licence form, checked and given the time it was given at; null when unusable. */
+export const keptAnswer = (answer: LicenceAnswer): SiteLicence | null =>
+  siteLicenceOf({ ...answer, confirmedAt: new Date().toISOString() });
+
 /** The types of answer to the licence question, in the order shown. */
 export type LicenceType = 'known' | 'permission' | 'none';
 

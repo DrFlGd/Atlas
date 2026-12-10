@@ -284,6 +284,63 @@ describe('addresses the app keeps off, and a permission from the site', () => {
   });
 });
 
+describe('the pace of pictures, the waits and the limits of a session', () => {
+  it('offers each as a number within the format’s bounds, and writes it where the checker takes it', () => {
+    const fields = [
+      ['parts[0].reading.waitSeconds', 30, 900],
+      ['parts[0].reading.stopAfterNoData', 1, 20],
+      ['parts[0].reading.windowPauseMs', 0, Number.MAX_SAFE_INTEGER],
+      ['parts[0].pictures.pauseMs', 0, Number.MAX_SAFE_INTEGER],
+      ['parts[0].pictures.concurrency', 1, 32],
+      ['parts[0].pages.limits.linksAway', 0, 20],
+      ['parts[0].pages.limits.pagesPerSession', 1, 100_000],
+      ['parts[0].pages.limits.linksPerPage', 1, 1000],
+      ['parts[0].article.minWords', 1, 10_000],
+    ] as const;
+    for (const [field, min, max] of fields) {
+      const { setting } = settingOf(SHIPPED_TEXT, field);
+      expect(setting.control, field).toMatchObject({ type: 'number', min, max });
+      expect(setting.value, field).toBeUndefined();
+    }
+    let next = SHIPPED_TEXT;
+    for (const [path, value] of [
+      [['parts', 0, 'reading', 'waitSeconds'], 120],
+      [['parts', 0, 'reading', 'stopAfterNoData'], 3],
+      [['parts', 0, 'pictures', 'pauseMs'], 500],
+      [['parts', 0, 'pictures', 'concurrency'], 2],
+      [['parts', 0, 'pages', 'limits', 'linksAway'], 1],
+      [['parts', 0, 'article', 'minWords'], 30],
+    ] as const) {
+      next = setInText(next, path, value, 2);
+    }
+    expect(parseSiteRules(next).ok).toBe(true);
+    expect(JSON.parse(next)).toMatchObject({
+      parts: [
+        {
+          reading: { waitSeconds: 120, stopAfterNoData: 3 },
+          pictures: { pauseMs: 500, concurrency: 2 },
+          pages: { limits: { linksAway: 1 } },
+          article: { minWords: 30 },
+        },
+      ],
+    });
+    // What the settings show is not listed as set elsewhere.
+    const part = read(next).groups.find((group) => group.kind === 'part')!;
+    expect(part.also).not.toContain('which addresses are pages');
+    expect(part.also).not.toContain('how pictures are found');
+    expect(part.also).not.toContain('where a page’s text is');
+    // A map part has no limits of pages.
+    const map = text({
+      ...SHIPPED,
+      parts: [{ type: 'map', reader: 'example-maps', reading: { ways: ['window'] } }],
+    });
+    expect(() => settingOf(map, 'parts[0].pages.limits.linksAway')).toThrow();
+    expect(settingOf(map, 'parts[0].pictures.concurrency').setting.control).toMatchObject({
+      type: 'number',
+    });
+  });
+});
+
 describe('against the shipped file', () => {
   const COPY = setInText(
     setInText(SHIPPED_TEXT, ['parts', 0, 'reading', 'pause'], 8, 2),

@@ -65,7 +65,7 @@ use crate::{
     activity::{self, Area},
     manifest::{
         head_of_header, read_head, version_key, write_atomic, ManifestHead, SourcePage,
-        MANIFEST_FILE,
+        MANIFEST_FILE, MAX_MANIFEST_BYTES,
     },
     packfile::{
         inplace::{PackFile, Pool},
@@ -175,6 +175,21 @@ pub const PACK_FILES: &[&str] = &[
 ];
 pub const MAX_PACK_FILE_BYTES: usize = 64 << 20;
 pub const MAX_PACK_BYTES: usize = 256 << 20;
+/// The largest list of a game's kept pages (`import/index.json`) that is
+/// read: some 100,000 pages.
+pub const MAX_IMPORT_INDEX_BYTES: u64 = 32 << 20;
+/// What saving a page answers when the game is at one of the limits above
+/// (or the manifest's): the screen knows the answer by its start and stops
+/// the session, since every page after it would stop there too.
+pub const GAME_FULL_START: &str = "This game is full:";
+
+/// The answer when a file of a game would be larger than it may be.
+fn game_full(what: &str, limit: u64) -> String {
+    format!(
+        "{GAME_FULL_START} {what} would be larger than {} MB, the most it can be, so this page was not added. The pages read before it are kept.",
+        limit >> 20
+    )
+}
 /// Page data larger than this is refused (the web app checks the same).
 pub const MAX_PAGE_DATA_BYTES: usize = 64 << 20;
 /// The bytes of one picture a page showed that an import may write (the
@@ -212,20 +227,23 @@ pub struct PackLock {
     _file: File,
 }
 
+/// What saving a page answers when its game stayed busy for all of
+/// [`SAVE_WAIT`]: the screen knows the answer by its start
+/// ([`GAME_BUSY_START`]) and tries the page again later.
+pub const GAME_BUSY_START: &str = "This game is busy:";
+
+/// The longest saving a page waits for its game's folder while another
+/// window or app works on it (a pack file being made, a move).
+pub const SAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// How often a save that waits looks whether the folder is free.
+const SAVE_WAIT_LOOK: std::time::Duration = std::time::Duration::from_millis(250);
+
 impl PackLock {
     pub fn acquire(pack_dir: &Path) -> Result<Self, String> {
-        let dir = pack_dir.join(META_DIR);
-        fs::create_dir_all(&dir)
-            .map_err(|error| format!("Cannot write to the pack folder: {error}"))?;
-        let file = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join(LOCK_FILE))
-            .map_err(|error| format!("Cannot write to the pack folder: {error}"))?;
-        match file.try_lock() {
-            Ok(()) => Ok(Self { _file: file }),
-            Err(fs::TryLockError::WouldBlock) => {
+        match Self::try_acquire(pack_dir)? {
+            Some(lock) => Ok(lock),
+            None => {
                 activity::warn(
                     Area::Library,
                     format!(
@@ -238,33 +256,72 @@ impl PackLock {
                     .to_owned(),
             )
             }
-            Err(fs::TryLockError::Error(error)) => {
-                Err(format!("Cannot lock the pack folder: {error}"))
-            }
         }
     }
-}
 
-impl PackLock {
-    /// [`PackLock::acquire`], waiting up to `wait` while another part of
-    /// the app holds the folder (a picture download, a pack being written):
-    /// for work that would otherwise be lost, such as an offline copy's
-    /// answers, which the page window holds no more.
+    /// Takes the folder's lock, waiting up to `wait` while another window or
+    /// app holds it (a picture download, a pack being written), for work
+    /// that would otherwise fail or be lost: saving a page, an offline
+    /// copy's answers. One line in the activity log when it starts to wait,
+    /// and one when it has the folder or gives up. Blocking. Busy all
+    /// along, it answers a sentence that starts with [`GAME_BUSY_START`].
     pub fn acquire_waiting(pack_dir: &Path, wait: std::time::Duration) -> Result<Self, String> {
-        let until = std::time::Instant::now() + wait;
+        let started = std::time::Instant::now();
+        let mut waiting = false;
         loop {
-            if std::time::Instant::now() >= until {
-                return Self::acquire(pack_dir);
-            }
-            if let Some(lock) = Self::try_quietly(pack_dir)? {
+            if let Some(lock) = Self::try_acquire(pack_dir)? {
+                if waiting {
+                    activity::info(
+                        Area::Library,
+                        format!(
+                            "{} is free again after {} s: the work that waited goes on",
+                            pack_dir.display(),
+                            started.elapsed().as_secs()
+                        ),
+                    );
+                }
                 return Ok(lock);
             }
-            std::thread::sleep(std::time::Duration::from_millis(200));
+            if !waiting {
+                waiting = true;
+                activity::info(
+                    Area::Library,
+                    format!(
+                        "{} is in use by another Atlas window or app (a pack file being made, a move); the work waits for it, up to {} s",
+                        pack_dir.display(),
+                        wait.as_secs()
+                    ),
+                );
+            }
+            if started.elapsed() >= wait {
+                activity::warn(
+                    Area::Library,
+                    format!(
+                        "{} was still in use after {} s: the work that waited is not done now",
+                        pack_dir.display(),
+                        wait.as_secs()
+                    ),
+                );
+                let secs = wait.as_secs();
+                let how_long = if secs >= 120 {
+                    format!("{} minutes", secs.div_ceil(60))
+                } else {
+                    format!("{secs} seconds")
+                };
+                return Err(format!(
+                    "{GAME_BUSY_START} another Atlas window or app has been working on its files for {how_long}."
+                ));
+            }
+            std::thread::sleep(
+                SAVE_WAIT_LOOK
+                    .min(wait.saturating_sub(started.elapsed()))
+                    .max(std::time::Duration::from_millis(1)),
+            );
         }
     }
 
-    /// The lock when it is free now; `None` while another holds it.
-    fn try_quietly(pack_dir: &Path) -> Result<Option<Self>, String> {
+    /// The folder's lock, or None while another window or app holds it.
+    fn try_acquire(pack_dir: &Path) -> Result<Option<Self>, String> {
         let dir = pack_dir.join(META_DIR);
         fs::create_dir_all(&dir)
             .map_err(|error| format!("Cannot write to the pack folder: {error}"))?;
@@ -861,6 +918,9 @@ pub struct Library {
     scanning: Mutex<()>,
     /// The last scan's listing, as JSON without its serial, and its serial.
     last_listing: Mutex<(String, u64)>,
+    /// The last listing given, for a save that reads only its own pack
+    /// again (see [`Library::after_save`]).
+    last_scan: Mutex<Option<Listing>>,
     /// The tables and unpacked files kept of the pack files read last.
     pack_file_pool: Arc<Pool>,
     /// How files are removed; tests act out files that are in use.
@@ -891,6 +951,7 @@ impl Library {
             read_in_folders: Mutex::new(HashSet::new()),
             scanning: Mutex::new(()),
             last_listing: Mutex::new((String::new(), 0)),
+            last_scan: Mutex::new(None),
             pack_file_pool: Pool::shared(),
             file_ops: FileOps::default(),
             #[cfg(feature = "downloads")]
@@ -1108,14 +1169,45 @@ impl Library {
     /// grows when it differs from the scan before.
     pub fn scan(&self) -> Listing {
         let _scanning = lock(&self.scanning);
-        let mut listing = self.look_everywhere();
+        self.give(self.look_everywhere())
+    }
+
+    /// Gives a listing a scan (or a save) made: its serial grows when it
+    /// differs from the one before, and it is kept for [`Self::after_save`].
+    fn give(&self, mut listing: Listing) -> Listing {
+        listing.serial = 0;
         let text = serde_json::to_string(&listing).unwrap_or_default();
         let mut last = lock(&self.last_listing);
         if last.0 != text {
             *last = (text, last.1 + 1);
         }
         listing.serial = last.1;
+        *lock(&self.last_scan) = Some(listing.clone());
         listing
+    }
+
+    /// The listing after a page was saved into the pack `id` in `dir`: when
+    /// the last listing showed that pack from that folder, only its entry is
+    /// read again, so that each page of a large wiki does not look at every
+    /// pack; otherwise (a new game, another folder) everything is scanned.
+    pub fn after_save(&self, id: &str, dir: &Path) -> Listing {
+        let _scanning = lock(&self.scanning);
+        let path = dir.display().to_string();
+        let last = lock(&self.last_scan).clone();
+        let refreshed = last.and_then(|mut listing| {
+            let entry = listing.packs.iter_mut().find(|pack| {
+                pack.id == id && !pack.pack_file && pack.path.as_deref() == Some(path.as_str())
+            })?;
+            let head = read_head(dir).ok().filter(|head| head.id == id)?;
+            let (made_here, editing) = (entry.made_here, entry.editing.take());
+            *entry = ListedPack {
+                made_here,
+                editing,
+                ..self.listed_pack(head, entry.origin, path.clone(), false)
+            };
+            Some(listing)
+        });
+        self.give(refreshed.unwrap_or_else(|| self.look_everywhere()))
     }
 
     /// Scans, and gives the listing only when it differs from the last
@@ -2030,14 +2122,23 @@ impl Library {
                 return Err(format!("{name} is not a pack file."));
             }
             if text.len() > MAX_PACK_FILE_BYTES {
-                return Err(format!("{name} is too large."));
+                return Err(game_full(
+                    &format!("its file {name}"),
+                    MAX_PACK_FILE_BYTES as u64,
+                ));
+            }
+            if name == MANIFEST_FILE && text.len() as u64 > MAX_MANIFEST_BYTES {
+                return Err(game_full(
+                    "its manifest (manifest.json), which lists every page it was read from,",
+                    MAX_MANIFEST_BYTES,
+                ));
             }
             total += text.len();
             serde_json::from_str::<serde::de::IgnoredAny>(text)
                 .map_err(|_| format!("{name} is not JSON."))?;
         }
         if total > MAX_PACK_BYTES {
-            return Err("The pack is too large.".to_owned());
+            return Err(game_full("all its files together", MAX_PACK_BYTES as u64));
         }
         let pictures = import_pictures(&request.pictures)?;
         let cuts = self.maps_folder().join(CUTS_DIR);
@@ -2098,6 +2199,12 @@ impl Library {
                 dir
             }
         };
+        if import_index_too_large(&dir) {
+            return Err(game_full(
+                "the list of the pages it keeps (import/index.json)",
+                MAX_IMPORT_INDEX_BYTES,
+            ));
+        }
         if let Some(index) = read_import_index(&dir) {
             if index.importer.id != request.importer.id {
                 return Err(
@@ -2107,7 +2214,9 @@ impl Library {
         } else if read_head(&dir).is_ok() && bundled.is_none() {
             return Err("A pack with this id that was not imported from a web page is already there, so it is not replaced.".to_owned());
         }
-        let _lock = PackLock::acquire(&dir)?;
+        // A pack file being made, or another window's work: saving waits for it.
+        let _lock = PackLock::acquire_waiting(&dir, SAVE_WAIT)
+            .map_err(|error| format!("{error} The page is read again later."))?;
         // Where the pack kept its map images until now; see the end.
         #[cfg(feature = "downloads")]
         let mut tiles_before = crate::tiles::downscale::tile_addresses(&dir);
@@ -2319,7 +2428,9 @@ impl Library {
             .and_then(|text| serde_json::from_str(&text).ok())
             .filter(serde_json::Value::is_object)
             .ok_or_else(|| "The game's manifest could not be read.".to_owned())?;
-        let _lock = PackLock::acquire(&dir)?;
+        // Downloads and other windows may hold the folder a while: the videos wait for it.
+        let _lock = PackLock::acquire_waiting(&dir, std::time::Duration::from_secs(30))
+            .map_err(|error| format!("{error} The videos are kept when it is free."))?;
         self.move_video_files(&dir, &request.video_files)?;
         let write = |name: &str, text: &str| {
             write_atomic(&dir.join(name), text.as_bytes())
@@ -2361,10 +2472,7 @@ impl Library {
 
         // The page data first, so a rebuild is possible even if writing the pack fails.
         let import_dir = dir.join(IMPORT_DIR);
-        fs::create_dir_all(&import_dir)
-            .map_err(|error| format!("Could not write to {}: {error}", dir.display()))?;
         let file = format!("{}.json", request.source_key);
-        write(&import_dir.join(&file), &request.page_data)?;
         let mut index = read_import_index(dir).unwrap_or(ImportIndex {
             format: IMPORT_FORMAT.to_owned(),
             version: 1,
@@ -2377,7 +2485,7 @@ impl Library {
             url: request.page_url.clone(),
             imported_at: request.imported_at.clone(),
             map_id: request.map_id.clone(),
-            file,
+            file: file.clone(),
         };
         match index
             .sources
@@ -2387,10 +2495,19 @@ impl Library {
             Some(existing) => *existing = entry,
             None => index.sources.push(entry),
         }
-        write(
-            &import_dir.join(IMPORT_INDEX),
-            &serde_json::to_string_pretty(&index).map_err(|error| error.to_string())?,
-        )?;
+        // On one line, and checked before anything is written: a list too large to read
+        // would make the game look as if it was not read from web pages.
+        let index_text = serde_json::to_string(&index).map_err(|error| error.to_string())?;
+        if index_text.len() as u64 > MAX_IMPORT_INDEX_BYTES {
+            return Err(game_full(
+                "the list of the pages it keeps (import/index.json)",
+                MAX_IMPORT_INDEX_BYTES,
+            ));
+        }
+        fs::create_dir_all(&import_dir)
+            .map_err(|error| format!("Could not write to {}: {error}", dir.display()))?;
+        write(&import_dir.join(&file), &request.page_data)?;
+        write(&import_dir.join(IMPORT_INDEX), &index_text)?;
 
         // The pictures the page showed, before the files that list them.
         if !pictures.is_empty() {
@@ -3295,7 +3412,7 @@ impl FileScan {
 
 fn read_import_index(dir: &Path) -> Option<ImportIndex> {
     let path = dir.join(IMPORT_DIR).join(IMPORT_INDEX);
-    if fs::metadata(&path).ok()?.len() > 4 << 20 {
+    if fs::metadata(&path).ok()?.len() > MAX_IMPORT_INDEX_BYTES {
         return None;
     }
     let index: ImportIndex = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
@@ -3306,6 +3423,12 @@ fn read_import_index(dir: &Path) -> Option<ImportIndex> {
             .iter()
             .all(|source| is_slug(&source.key) && source.file == format!("{}.json", source.key)))
     .then_some(index)
+}
+
+/// Whether a pack folder's list of kept pages is there but too large to read.
+fn import_index_too_large(dir: &Path) -> bool {
+    fs::metadata(dir.join(IMPORT_DIR).join(IMPORT_INDEX))
+        .is_ok_and(|metadata| metadata.len() > MAX_IMPORT_INDEX_BYTES)
 }
 
 /// The importer and pages recorded in a pack folder's page data index
@@ -3895,6 +4018,27 @@ mod tests {
         assert!(PackLock::acquire(&dir.0).is_ok());
     }
 
+    #[test]
+    fn saving_waits_for_a_busy_folder_for_a_while_then_says_the_game_is_busy() {
+        let dir = TempDir::new("library-lock-wait");
+        // Let go while the save waits: it gets the folder.
+        let held = PackLock::acquire(&dir.0).unwrap();
+        let letting_go = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        let started = std::time::Instant::now();
+        let lock = PackLock::acquire_waiting(&dir.0, std::time::Duration::from_secs(10)).unwrap();
+        assert!(started.elapsed() >= std::time::Duration::from_millis(250));
+        letting_go.join().unwrap();
+        // Held all along: after the wait, an answer the screen knows as busy.
+        let error =
+            PackLock::acquire_waiting(&dir.0, std::time::Duration::from_millis(100)).unwrap_err();
+        assert!(error.starts_with(GAME_BUSY_START), "{error}");
+        drop(lock);
+        assert!(PackLock::acquire_waiting(&dir.0, std::time::Duration::ZERO).is_ok());
+    }
+
     fn import(pack_id: &str, key: &str) -> SaveImport {
         let manifest = format!(
             r#"{{"schemaVersion":2,"gameId":"{pack_id}","title":"Imported","packVersion":"1.0.0"}}"#
@@ -4320,6 +4464,64 @@ mod tests {
         .unwrap();
         assert_eq!((details.contents.maps, details.contents.guides), (0, 1));
         assert!(details.layers.is_empty() && details.detail.is_none());
+    }
+
+    #[test]
+    fn a_game_at_a_size_limit_says_it_is_full_and_nothing_is_written() {
+        let s = setup("library-full", Vec::new());
+        let dir = s.library.save_import(&import("valley", "east")).unwrap();
+        // A manifest that lists too many pages.
+        let mut big = import("valley", "west");
+        let padding = "x".repeat(MAX_MANIFEST_BYTES as usize);
+        big.files.insert(
+            MANIFEST_FILE.to_owned(),
+            format!(
+                r#"{{"schemaVersion":2,"gameId":"valley","title":"Imported","packVersion":"1.0.0","notes":"{padding}"}}"#
+            ),
+        );
+        let error = s.library.save_import(&big).unwrap_err();
+        assert!(error.starts_with(GAME_FULL_START), "{error}");
+        assert!(error.contains("16 MB"), "{error}");
+        assert!(!dir.join(IMPORT_DIR).join("west.json").exists());
+        // A list of kept pages too large to read: full, not "not imported from a web page".
+        let index = dir.join(IMPORT_DIR).join(IMPORT_INDEX);
+        let file = fs::File::create(&index).unwrap();
+        file.set_len(MAX_IMPORT_INDEX_BYTES + 1).unwrap();
+        let error = s
+            .library
+            .save_import(&import("valley", "west"))
+            .unwrap_err();
+        assert!(error.starts_with(GAME_FULL_START), "{error}");
+        assert!(error.contains("import/index.json"), "{error}");
+    }
+
+    #[test]
+    fn a_save_reads_only_its_own_pack_again_once_it_is_listed() {
+        let s = setup("library-after-save", Vec::new());
+        // A new game: everything is looked at, so it is listed and served.
+        let dir = s.library.save_import(&import("valley", "east")).unwrap();
+        let first = s.library.after_save("valley", &dir);
+        assert_eq!(ids(&first), ["valley"]);
+        assert!(s.registry.kind("valley").is_some());
+        // Another pack arrives meanwhile: a save of the valley does not look for it…
+        let maps = dir.parent().unwrap().to_path_buf();
+        write_pack(&maps.join("island"), "island", "Island", "1.0.0");
+        let mut west = import("valley", "west");
+        west.files.insert(
+            MANIFEST_FILE.to_owned(),
+            r#"{"schemaVersion":2,"gameId":"valley","title":"Valley, renamed","packVersion":"1.0.0"}"#
+                .to_owned(),
+        );
+        s.library.save_import(&west).unwrap();
+        let second = s.library.after_save("valley", &dir);
+        assert_eq!(ids(&second), ["valley"]);
+        // Its own entry is read again.
+        assert_eq!(second.packs[0].title, "Valley, renamed");
+        // …a scan does, and a later save keeps what it found.
+        assert_eq!(ids(&s.library.scan()), ["island", "valley"]);
+        let third = s.library.after_save("valley", &dir);
+        assert_eq!(ids(&third), ["island", "valley"]);
+        assert!(third.serial >= second.serial);
     }
 
     #[test]

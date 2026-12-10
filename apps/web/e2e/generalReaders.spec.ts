@@ -90,8 +90,9 @@ const ROOM_PACK = 'wiki-isle-reading-room-example-wiki';
 const MARSH_PACK = 'wiki-marsh-example-wiki';
 const DUNES_WIKI = 'https://wiki.dunes.example/wiki';
 const DUNES_PACK = 'wiki-dunes-example-wiki';
-/** A made-up wiki whose first page states no licence and the next one does. */
+/** A made-up wiki whose first page asks to confirm the reader is a person (403), and the next one states a licence. */
 const FENS: WikiSite = {
+  busy: ['Mist'],
   headings: [{ title: 'Wet', pages: ['Mist', 'Rushes'] }],
   pages: {
     Mist: { title: 'Mist', body: 'It hangs low.' },
@@ -223,7 +224,7 @@ test('a refusal says the wiki can be read in a window instead, and the person ch
   expect(realErrors(errors)).toEqual([]);
 });
 
-test('a page that states no licence is kept only once the person confirms one, which is kept for the wiki', async ({
+test('a page that states no licence is read anyway, its wiki marked licence to check, and the licence set later counts for it', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -232,62 +233,49 @@ test('a page that states no licence is kept only once the person confirms one, w
   await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
 
-  // Cancel: nothing is added.
-  await add(page, `${MARSH_WIKI}/Glass`);
-  await flow.getByTestId('add-how-go').click();
-  const question = page.getByTestId('licence-question');
-  await expect(question).toBeVisible({ timeout: 30_000 });
-  await question.getByTestId('licence-decline').click();
-  await expect(question).toHaveCount(0);
-  await expect(flow.getByTestId('add-map-error')).toHaveText(
-    'The wiki’s licence was not confirmed, so nothing was added from this page and no more pages were read.',
-  );
-  await expect(
-    page.locator('[data-testid="library-game"][data-pack="wiki-marsh-example-wiki"]'),
-  ).toHaveCount(0);
-
-  // Confirmed: the page is read with it, and its guide says the person confirmed it.
-  // No page of the wiki is in the Library yet, so adding it asks how again, the way ticked.
+  // Nothing waits on the person: the page is read with the licence not stated.
   await add(page, `${MARSH_WIKI}/Wicks`);
-  await expect(flow).toHaveAttribute('data-phase', 'how');
-  await expect(flow.getByTestId('site-ways')).toHaveAttribute('data-way', 'fetch');
   await flow.getByTestId('add-how-go').click();
-  await expect(question).toBeVisible({ timeout: 30_000 });
-  await expect(question).toContainText(`Which licence is ${MARSH_HOST} under?`);
-  await expect(question.getByTestId('licence-confirm')).toBeDisabled();
-  await question.getByTestId('licence-choice').selectOption({ label: 'CC BY-NC-SA 4.0' });
-  await page.screenshot({ path: `${SHOTS}/licence-confirmation.png` });
-  await question.getByTestId('licence-confirm').click();
   await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
+  await expect(page.getByTestId('licence-question')).toHaveCount(0);
 
-  // Another page of the same wiki that states none: read under it, without asking again.
-  await add(page, `${MARSH_WIKI}/Glass`);
-  await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
-  await expect(question).toHaveCount(0);
-
-  // The wiki's screen says so, and it can be forgotten.
+  // The wiki's screen says its licence is to check, open, with the form to set it.
   await flow.getByTestId('library-flow-close').click();
   await openLibraryGame(page, 'wiki-marsh-example-wiki');
+  const check = page.getByTestId('licence-to-check');
+  await expect(check).toContainText('Licence to check');
+  await check.getByTestId('licence-set').click();
+  const change = check.getByTestId('wiki-licence-change');
+  await expect(change.getByTestId('licence-confirm')).toBeDisabled();
+  await change.getByTestId('licence-choice').selectOption({ label: 'CC BY-NC-SA 4.0' });
+  await page.screenshot({ path: `${SHOTS}/licence-confirmation.png` });
+  await change.getByTestId('licence-confirm').click();
+  await expect(check).toHaveCount(0);
+
+  // The pages already read take it: the game is built again from its saved pages.
   await openAdvanced(page, 'advanced-wiki-reading');
   const licence = page.getByTestId('wiki-licence');
   await expect(licence).toContainText('You confirmed this wiki’s licence: CC BY-NC-SA 4.0');
-
-  // In Guides, the credit says it was confirmed by the person.
-  // Its own home page was not read: the landing page is made from its pages.
   await page.getByTestId('section-guides').click();
-  await expect(page.getByTestId('guides-home')).toHaveAttribute('data-landing', 'made');
   await page.getByTestId('guides-tile').filter({ hasText: 'Wicks' }).click();
   await expect(page.getByTestId('guides-credit')).toContainText(
     'CC BY-NC-SA 4.0 (confirmed by you: the page states no licence)',
+    { timeout: 30_000 },
   );
+
+  // Another page of the same wiki that states none: read under it.
+  await add(page, `${MARSH_WIKI}/Glass`);
+  await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
+  await flow.getByTestId('library-flow-close').click();
   await openLibrary(page);
   await openLibraryGame(page, 'wiki-marsh-example-wiki');
+  await openAdvanced(page, 'advanced-wiki-reading');
   await page.getByTestId('wiki-licence-forget').click();
   await expect(page.getByTestId('wiki-licence')).toHaveCount(0);
   expect(realErrors(errors)).toEqual([]);
 });
 
-test('a page that states no licence can be read under words the person fills in, or with none recorded, and its game is kept for personal use', async ({
+test('a wiki’s licence can be words the person fills in, or none recorded, set where its game is exported, and its game is kept for personal use', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -295,17 +283,27 @@ test('a page that states no licence can be read under words the person fills in,
   await setUp(page, true, { others: OTHERS });
   await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
-  const question = page.getByTestId('licence-question');
   const marshRow = page.locator(`[data-testid="library-game"][data-pack="${MARSH_PACK}"]`);
 
-  // Fill in: the words are required, the address of the terms is https only, the rest optional.
+  // Read with the licence not stated; the export says so and offers the form, and holds nothing back.
   await add(page, `${MARSH_WIKI}/Wicks`);
   await flow.getByTestId('add-how-go').click();
-  await expect(question).toBeVisible({ timeout: 30_000 });
+  await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
+  await flow.getByTestId('library-flow-close').click();
+  await openLibrary(page);
+  await marshRow.click();
+  await libraryMore(page, 'export-pack');
+  const exportCheck = page.getByTestId('export-licence-check');
+  await expect(exportCheck).toContainText(
+    'Before you export it, check the licence of the site below.',
+  );
+  await exportCheck.getByTestId('licence-set').click();
+  const question = exportCheck.getByTestId('wiki-licence-change');
   await expect(question.getByTestId('licence-answer')).toHaveAttribute('data-type', 'known');
   await expect(question.getByTestId('licence-type-none')).toContainText(
     'Nothing is recorded about permission, and the pages are kept for your own use.',
   );
+  // Fill in: the words are required, the address of the terms is https only, the rest optional.
   await question.getByTestId('licence-type-permission').click();
   await expect(question.getByTestId('licence-confirm')).toBeDisabled();
   await question
@@ -321,7 +319,9 @@ test('a page that states no licence can be read under words the person fills in,
   await question.getByTestId('licence-note').fill('Asked by mail.');
   await page.screenshot({ path: `${SHOTS}/licence-fill-in.png` });
   await question.getByTestId('licence-confirm').click();
-  await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
+  await expect(exportCheck).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId('export-licence-building')).toHaveCount(0, { timeout: 30_000 });
+  await page.keyboard.press('Escape');
 
   // Under the page: the words, linked to the terms, with who gave it, when and the note.
   await showLibraryWorkspace(page);
@@ -365,7 +365,6 @@ test('a page that states no licence can be read under words the person fills in,
   await expect(kept).toContainText('You chose to record no licence for this wiki');
   await add(page, `${MARSH_WIKI}/Glass`);
   await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
-  await expect(question).toHaveCount(0);
   await flow.getByTestId('library-flow-close').click();
   await showLibraryWorkspace(page);
   await page.getByTestId('section-guides').click();
@@ -384,13 +383,9 @@ test('a page that states no licence can be read under words the person fills in,
   );
   await page.keyboard.press('Escape');
 
-  // Blank, answered in the question for another wiki: its game is kept for personal use too.
+  // Another wiki, nothing set: kept for personal use too, its licence to check.
   await add(page, `${DUNES_WIKI}/Wicks`);
   await flow.getByTestId('add-how-go').click();
-  await expect(question).toBeVisible({ timeout: 30_000 });
-  await question.getByTestId('licence-type-none').click();
-  await page.screenshot({ path: `${SHOTS}/licence-blank.png` });
-  await question.getByTestId('licence-confirm').click();
   await expect(flow).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
   await flow.getByTestId('library-flow-close').click();
   await openLibrary(page);
@@ -580,9 +575,8 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
   await askHowFirst(page);
   const flow = page.getByTestId('library-flow');
 
-  // Read in a window; its first page states no licence, and the person does not confirm one.
+  // Read by itself; its first page asks to confirm the reader is a person, which stops the session.
   await add(page, `${FENS_WIKI}/Contents`);
-  await flow.getByTestId('site-way-window').click();
   await flow.getByTestId('add-how-go').click();
   await expect(flow).toHaveAttribute('data-phase', 'choose', { timeout: 30_000 });
   for (const title of ['Mist', 'Rushes']) {
@@ -595,13 +589,10 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
   await openAdvanced(page, 'choose-advanced');
   await flow.getByTestId('follow-links-ticked').click();
   await page.getByTestId('add-map-choose-confirm').click();
-  const question = page.getByTestId('licence-question');
-  await expect(question).toBeVisible({ timeout: 30_000 });
-  await question.getByTestId('licence-decline').click();
   const run = flow.getByTestId('add-map-run');
   await expect(run).not.toHaveAttribute('data-status', 'running', { timeout: 30_000 });
 
-  // No page kept: no wiki in the Library, a way to choose how, and the page kept for later.
+  // No page kept: no wiki in the Library, a way to choose how, and the pages kept for later.
   await openLibrary(page);
   await expect(wikiRow(page, 'wiki-fens-example-wiki')).toHaveCount(0);
   await openAdd(page);
@@ -614,16 +605,16 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
   // Choose how: the way chosen is ticked; another can be chosen.
   await run.getByTestId('add-map-how').click();
   await expect(flow).toHaveAttribute('data-phase', 'how');
-  await expect(flow.getByTestId('site-ways')).toHaveAttribute('data-way', 'window');
+  await expect(flow.getByTestId('site-ways')).toHaveAttribute('data-way', 'fetch');
   await flow.getByTestId('library-flow-close').click();
 
   // Added again: asked again, the way chosen ticked, with what is still remembered of it.
   await add(page, `${FENS_WIKI}/Contents`);
   await expect(flow).toHaveAttribute('data-phase', 'how');
-  await expect(flow.getByTestId('site-ways')).toHaveAttribute('data-way', 'window');
+  await expect(flow.getByTestId('site-ways')).toHaveAttribute('data-way', 'fetch');
   const remembered = flow.getByTestId('site-remembered');
   await expect(remembered).toContainText('its list of pages');
-  await expect(remembered).toContainText('1 page kept for later');
+  await expect(remembered).toContainText('2 pages kept for later');
   await flow.getByTestId('library-flow-close').click();
 
   // Forget this wiki, from the pages kept for later: asked first, then all of it goes.
@@ -631,7 +622,7 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
   await page.getByTestId('add-map-url').focus();
   // Kept under Unfinished sessions, below the steps, closed until opened: never in step 2.
   const unfinished = page.getByTestId('add-unfinished');
-  await expect(unfinished).toContainText('1 page left from earlier');
+  await expect(unfinished).toContainText('2 pages left from earlier');
   await expect(page.getByTestId('add-step-what').getByTestId('add-map-queued')).toHaveCount(0);
   await unfinished.getByTestId('add-unfinished-open').click();
   const waiting = page.getByTestId('add-map-queued-game');
@@ -639,7 +630,7 @@ test('a wiki whose session kept no page is asked how again, with the way chosen 
   const forget = page.getByTestId('queued-forget-confirm');
   await expect(forget).toContainText(/Forget .+\?/);
   await expect(forget).toContainText(
-    `This app forgets the 1 page kept for later and what it remembers of the wiki’s site, ${FENS_HOST}:`,
+    `This app forgets the 2 pages kept for later and what it remembers of the wiki’s site, ${FENS_HOST}:`,
   );
   await forget.getByTestId('queued-forget-confirm-button').click();
   await expect(page.getByTestId('add-map-queued')).toHaveCount(0);

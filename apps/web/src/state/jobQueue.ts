@@ -11,9 +11,12 @@
  *   same site run one after another, in the order of the queue, with the
  *   site's own pause between them; how many pages of the site one job reads
  *   at once is its rules file's business (`reading.concurrency`).
- * - A job whose page waits for the person in its window (a person check
- *   they answer themselves) shows as "Needs you" and does not count
- *   towards the limit, so it never holds up the jobs of other sites.
+ * - A job whose page waits for the person in its window shows as "Needs
+ *   you" and does not count towards the limit, so it never holds up the
+ *   jobs of other sites; nor does one paused while it waits.
+ * - A site read by a session outside the queue (one shown in Add,
+ *   `JobQueueDeps.busySites`) is busy: none of its jobs starts beside it,
+ *   so a site is never read by two sessions at once.
  * - A job that only one at a time can run (`lane: 'shown'`, the games of
  *   a site's list, which use the steps shown in Add) waits until no other
  *   such job runs and `JobQueueDeps.shownFree` says the steps are free.
@@ -153,6 +156,8 @@ export interface JobQueueDeps {
   sitePauseMs(site: string): number;
   /** Whether the steps shown in Add are free for a job of the `shown` lane. */
   shownFree?(): boolean;
+  /** The sites read now by sessions outside the queue (the one shown in Add): busy for its jobs. */
+  busySites?(): Iterable<string>;
   now(): number;
   /** Called with every new state of the queue. */
   onChange(entries: readonly QueueEntry[]): void;
@@ -181,6 +186,8 @@ export class JobQueue {
   private running = new Map<string, RunningJob>();
   /** When each site's last job ended. */
   private endedAt = new Map<string, number>();
+  /** Jobs a page of which waits for the person now, while they are pausing too. */
+  private waiting = new Set<string>();
 
   constructor(private readonly deps: JobQueueDeps) {}
 
@@ -295,6 +302,7 @@ export class JobQueue {
   /** Takes a job out; one running ends at once. */
   remove(id: string): void {
     const job = this.running.get(id);
+    this.waiting.delete(id);
     this.entries = this.entries.filter((entry) => entry.id !== id);
     this.changed();
     if (job) job.cancel();
@@ -312,29 +320,37 @@ export class JobQueue {
     }
     diagnostics.pagesPerMinute = pagesPerMinute(diagnostics.pagesDone, diagnostics.startedAt, now);
     let status = entry.status;
-    if (report.needsYou !== undefined && status !== 'pausing') {
-      status = report.needsYou ? 'needs-you' : 'running';
+    if (report.needsYou !== undefined) {
+      if (report.needsYou) this.waiting.add(id);
+      else this.waiting.delete(id);
+      if (status !== 'pausing') status = report.needsYou ? 'needs-you' : 'running';
     }
     const before = entry.status;
+    const counted = this.counted();
     this.patch(id, { diagnostics, status });
     // A job that waits for the person frees its place for other sites' jobs.
-    if (before !== status) this.schedule();
+    if (before !== status || counted !== this.counted()) this.schedule();
   }
 
-  /** Jobs that count towards the limit: running, not waiting for the person. */
+  /** Jobs that count towards the limit: running, not waiting for the person (pausing or not). */
   private counted(): number {
-    return this.entries.filter((entry) => entry.status === 'running' || entry.status === 'pausing')
-      .length;
+    return this.entries.filter(
+      (entry) =>
+        entry.status === 'running' || (entry.status === 'pausing' && !this.waiting.has(entry.id)),
+    ).length;
   }
 
   /** Starts every job that may start now, in the order of the queue. */
   schedule(): void {
-    const busySites = new Set(
-      this.entries.filter((entry) => isActive(entry.status)).map((entry) => entry.site),
-    );
+    const busySites = new Set([
+      ...this.entries.filter((entry) => isActive(entry.status)).map((entry) => entry.site),
+      ...(this.deps.busySites?.() ?? []),
+    ]);
     let shownBusy = this.entries.some((entry) => entry.lane === 'shown' && isActive(entry.status));
-    for (const entry of this.entries) {
-      if (entry.status !== 'queued' || busySites.has(entry.site)) continue;
+    for (const { id } of this.entries) {
+      // Read again: a job started or ended by a step of this loop changes the queue.
+      const entry = this.get(id);
+      if (entry?.status !== 'queued' || busySites.has(entry.site)) continue;
       if (!entry.now && this.counted() >= Math.max(1, this.deps.limit())) continue;
       if (entry.lane === 'shown' && (shownBusy || this.deps.shownFree?.() === false)) continue;
       busySites.add(entry.site);
@@ -390,6 +406,7 @@ export class JobQueue {
 
   private finish(id: string, site: string, end: JobEnd): void {
     this.running.delete(id);
+    this.waiting.delete(id);
     this.endedAt.set(site, this.deps.now());
     const entry = this.get(id);
     if (entry) {

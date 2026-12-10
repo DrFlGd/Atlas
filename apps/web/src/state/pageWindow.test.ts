@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PollResult } from '../desktop';
 import { ImportRun, RUN_PAUSE_MS, type PageOutcome, type RunState } from './importRun';
 import {
+  FIRST_LOOK_MS,
   KEPT_POLL_MS,
   MAX_NOTE_CHARS,
   POLL_MS,
@@ -214,18 +215,18 @@ describe('a go of pages read in a window kept for it', () => {
     expect(final.pages.map((p) => (p.state.kind === 'added' ? p.state.map : null))).toEqual(urls);
   });
 
-  it('asks the page every half second, and keeps the whole pause of a second between a page read and the next move', async () => {
+  it('looks at the page at once, then every half second, and keeps the whole pause of a second between a page read and the next move', async () => {
     const fake = fakeWindow();
     await go(fake, [page('Welcome'), page('Bells'), page('Gates')], () => true);
     expect(WIKI_PAUSE_MS).toBe(1000);
     expect(fake.sleeps).toEqual([
-      KEPT_POLL_MS,
-      KEPT_POLL_MS,
-      WIKI_PAUSE_MS,
-      KEPT_POLL_MS,
+      FIRST_LOOK_MS,
       KEPT_POLL_MS,
       WIKI_PAUSE_MS,
+      FIRST_LOOK_MS,
       KEPT_POLL_MS,
+      WIKI_PAUSE_MS,
+      FIRST_LOOK_MS,
       KEPT_POLL_MS,
     ]);
     const at = (what: string) =>
@@ -363,7 +364,7 @@ describe('a go of pages read in a window kept for it', () => {
 });
 
 describe('pages read in a window of their own', () => {
-  it('still opens and closes a window for each page, asking every two seconds', async () => {
+  it('still opens and closes a window for each page, looking at once, then every half second', async () => {
     const fake = fakeWindow();
     const maps = ['https://maps.example.com/world/a', 'https://maps.example.com/world/b'];
     const { final } = await go(fake, maps, () => false);
@@ -374,7 +375,8 @@ describe('pages read in a window of their own', () => {
       `open ${maps[1]}`,
       'close',
     ]);
-    expect(fake.sleeps).toEqual([POLL_MS, POLL_MS, RUN_PAUSE_MS, POLL_MS, POLL_MS]);
+    expect(POLL_MS).toBe(500);
+    expect(fake.sleeps).toEqual([FIRST_LOOK_MS, POLL_MS, RUN_PAUSE_MS, FIRST_LOOK_MS, POLL_MS]);
   });
 
   it('never keeps a window whose map picture is measured', async () => {

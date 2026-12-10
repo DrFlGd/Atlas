@@ -53,6 +53,8 @@ pub mod owngame;
 mod owngame_commands;
 pub mod ownlists;
 pub mod ownpictures;
+#[cfg(feature = "downloads")]
+mod packedbody;
 pub mod packfile;
 mod packs;
 #[cfg(feature = "downloads")]
@@ -145,6 +147,9 @@ macro_rules! viewer_commands {
             commands::import_open,
             commands::import_poll,
             commands::import_close,
+            commands::import_show,
+            commands::import_jobs_going,
+            commands::app_wait,
             commands::import_navigate,
             commands::import_run_once,
             commands::import_report,
@@ -265,6 +270,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         commands::tiles_snapshot,
         commands::photos_plan,
         commands::photos_start,
+        commands::photos_set_paces,
         commands::photos_start_again,
         commands::photos_start_types,
         commands::photos_retry,
@@ -367,6 +373,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(registry)
         .manage(imports::Imports::default())
+        .manage(imports::JobsGoing::default())
         .manage(commands::PackFileJobs::default())
         .manage(commands::PickedPackFiles::default())
         .manage(guidebooks::PickedGuidebooks::default())
@@ -808,6 +815,12 @@ fn create_main_window(app: &App, start: WindowStart) -> tauri::Result<()> {
         window.on_window_event(move |event| {
             if let tauri::WindowEvent::Focused(focused) = event {
                 receive::focus_changed(&focus_app, *focused);
+            }
+            // Jobs of Downloads not finished: the web app asks before Atlas closes.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if imports::ask_before_close(&focus_app, &events_window, api) {
+                    return;
+                }
             }
             background::shell::window_event(&focus_app, &events_window, event);
         });

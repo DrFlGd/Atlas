@@ -147,15 +147,32 @@ test.describe('on a computer', () => {
     await expect(chip(page)).toHaveAttribute('data-source', 'isle-wiki');
     await expect(page.getByTestId('guides-home')).toHaveAttribute('data-source', 'isle-wiki');
 
-    // Search looks in both, and names the source of a page of the other one.
+    // Search looks in both, and lists what it finds under the wiki each page is of, the one
+    // shown first: two pages of one name are told apart, and the choice of source hides none.
     await page.getByTestId('guides-search').first().fill('wolves');
     const results = page.getByTestId('guides-result-row');
-    await expect(results.filter({ hasText: 'Wolf dens' })).toHaveCount(1);
+    const groups = page.getByTestId('guides-results-group');
+    await expect(groups).toHaveCount(2);
+    await expect(groups.nth(0)).toHaveAttribute('data-source', 'isle-wiki');
+    await expect(groups.nth(1)).toHaveAttribute('data-source', 'demo');
+    await expect(groups.nth(0).getByTestId('guides-result-source')).toHaveText(
+      /^Isle Wiki\s*\d+ pages? · shown$/,
+    );
+    await expect(groups.nth(1).getByTestId('guides-result-source')).toHaveText(
+      /^Atlas demo world\s*\d+ pages?$/,
+    );
     await expect(
-      results.filter({ hasText: 'Wolf dens' }).getByTestId('guides-result-source'),
-    ).toHaveCount(0);
-    const wolves = results.filter({ hasText: /^Wolves/ });
-    await expect(wolves.getByTestId('guides-result-source')).toHaveText('In Atlas demo world');
+      groups
+        .nth(0)
+        .getByTestId('guides-result-row')
+        .filter({ hasText: /^Wolf dens/ }),
+    ).toHaveCount(1);
+    await expect(results.filter({ hasText: 'Wolf dens' })).toHaveCount(1);
+    const wolves = groups
+      .nth(1)
+      .getByTestId('guides-result-row')
+      .filter({ hasText: /^Wolves/ });
+    await expect(wolves).toHaveCount(1);
     // Opening it shows its source.
     await wolves.getByTestId('guides-result').click();
     await expect(shownPage(page)).toHaveAttribute('data-guide', 'demo:guide:wiki-wolves');

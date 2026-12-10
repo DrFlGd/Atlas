@@ -11,7 +11,13 @@
 //! status, a redirect that is not followed too: the web app decides what a
 //! refusal is and stops there. Pacing, robots.txt and the limit of pages
 //! in one session are the web app's, which asks for one address at a time.
+//!
+//! Every request goes through one client, made once (`shared_client`), so
+//! the connections to a site are kept and used again between its pages.
+//! It keeps no cookies, and asks for compressed answers (gzip), as any
+//! program does; what is handed back is the text as the site meant it.
 
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use reqwest::{header, redirect, Client, Url};
@@ -37,6 +43,11 @@ pub struct FetchedPage {
     pub text: String,
     /// The `Retry-After` header, when the site sent one.
     pub retry_after: Option<String>,
+    /// The answer was longer than [`MAX_FETCHED_BYTES`] and `text` holds
+    /// only its start: a list read from it may be short, and data may not
+    /// be whole. Left out of the answer when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 /// The site of a host: without a leading `www.`, lowercase.
@@ -98,16 +109,31 @@ pub fn redirect_target(start: &Url, at: &Url, location: &str) -> Option<Url> {
     (same_site(start, &secure) && is_allowed(&secure)).then_some(secure)
 }
 
-fn client(timeout: Duration) -> reqwest::Result<Client> {
-    Client::builder()
+/// The one client every request of this module goes through, made at the
+/// first request (once the TLS provider is installed) and kept: its
+/// connections are used again. A time limit is set on each request, not
+/// here. No cookie store, no referrer, no redirects followed by itself.
+fn shared_client() -> reqwest::Result<Client> {
+    static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
+    let mut kept = CLIENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(client) = kept.as_ref() {
+        // A clone shares the connections.
+        return Ok(client.clone());
+    }
+    let client = Client::builder()
         .user_agent(USER_AGENT)
         // A redirect would otherwise send the address it came from.
         .referer(false)
         // Redirects are followed here, one request at a time (see `redirect_target`).
         .redirect(redirect::Policy::none())
         .connect_timeout(Duration::from_secs(20))
-        .timeout(timeout)
-        .build()
+        // Compressed answers, unpacked before they are read (the owner agreed, 0.42).
+        .gzip(true)
+        .build()?;
+    *kept = Some(client.clone());
+    Ok(client)
 }
 
 /// Fetches `address`: its answer, whatever the status, or why there is none.
@@ -120,24 +146,40 @@ pub async fn fetch_page(address: &str) -> Result<FetchedPage, String> {
     .await?;
     let head = Head::of(&response);
     let mut body = Vec::new();
+    let mut cut = false;
     while let Some(chunk) = response
         .chunk()
         .await
         .map_err(|_| "The answer was cut off.".to_owned())?
     {
         let room = MAX_FETCHED_BYTES - body.len();
+        if chunk.len() > room {
+            cut = true;
+        }
         body.extend_from_slice(&chunk[..chunk.len().min(room)]);
         if body.len() >= MAX_FETCHED_BYTES {
+            // Anything more is not read: the answer is longer than this app keeps.
+            cut = cut
+                || response
+                    .chunk()
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|more| !more.is_empty());
             break;
         }
     }
+    // A packed file (a sitemap.xml.gz) is unpacked here (see `packedbody`).
+    let (body, content_type) =
+        crate::packedbody::unpacked(url.path(), &head.content_type, body, MAX_FETCHED_BYTES);
     Ok(FetchedPage {
         url: url.to_string(),
         final_url: head.final_url,
         status: head.status,
-        content_type: head.content_type,
+        content_type,
         text: String::from_utf8_lossy(&body).into_owned(),
         retry_after: head.retry_after,
+        cut,
     })
 }
 
@@ -189,7 +231,7 @@ pub(crate) async fn request(
     if !is_allowed(&url) {
         return Err("This app does not read that address.".to_owned());
     }
-    let client = client(timeout).map_err(|error| error.to_string())?;
+    let client = shared_client().map_err(|error| error.to_string())?;
     let started = Instant::now();
     let mut at = url.clone();
     let mut redirects = 0;
@@ -284,6 +326,46 @@ mod tests {
             (429, Some("120"))
         );
         assert_eq!(fetch_page(&server.url("/gone")).await.unwrap().status, 404);
+    }
+
+    #[tokio::test]
+    async fn asks_for_compressed_answers_and_marks_an_answer_cut_at_the_limit() {
+        use std::io::Write;
+        ensure_crypto();
+        let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        packed.write_all(b"<p>Packed</p>").unwrap();
+        let packed = packed.finish().unwrap();
+        let server = MockServer::start(Arc::new(move |path, _| match path {
+            "/packed" => Reply {
+                body: packed.clone(),
+                ..Reply::status(200)
+            }
+            .header("Content-Type", "text/html")
+            .header("Content-Encoding", "gzip"),
+            "/long" => Reply {
+                body: vec![b'a'; MAX_FETCHED_BYTES + 10],
+                ..Reply::status(200)
+            }
+            .header("Content-Type", "text/plain"),
+            "/exact" => Reply {
+                body: vec![b'b'; MAX_FETCHED_BYTES],
+                ..Reply::status(200)
+            }
+            .header("Content-Type", "text/plain"),
+            _ => Reply::status(404),
+        }))
+        .await;
+        let page = fetch_page(&server.url("/packed")).await.unwrap();
+        assert_eq!(page.text, "<p>Packed</p>");
+        assert!(!page.cut);
+        assert!(server.seen()[0].headers["accept-encoding"].contains("gzip"));
+        let long = fetch_page(&server.url("/long")).await.unwrap();
+        assert!(long.cut);
+        assert_eq!(long.text.len(), MAX_FETCHED_BYTES);
+        let exact = fetch_page(&server.url("/exact")).await.unwrap();
+        assert!(!exact.cut);
+        // Not cut: the field is left out of the answer.
+        assert!(!serde_json::to_string(&page).unwrap().contains("cut"));
     }
 
     #[tokio::test]

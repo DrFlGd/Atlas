@@ -845,7 +845,8 @@ impl Downloader {
         self
     }
 
-    fn pace(&self) -> Pace {
+    /// How fast this downloader goes now.
+    pub fn pace(&self) -> Pace {
         *self.pace.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

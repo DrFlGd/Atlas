@@ -1,8 +1,22 @@
+import type { GameGroup } from '@atlas/schema';
 import { useEffect } from 'react';
 import { switchGame } from '../state/actions';
 import { loadGameCards } from '../state/gameCards';
+import {
+  loadSourceFacts,
+  presentMembers,
+  sourceToOpenNow,
+  titleOf,
+  useGameGroups,
+} from '../state/gameGroups';
+import { loadGuideLinks } from '../state/guideLinks';
 import { guidesOf, hasGuidePages, hasListsSection, hasMap } from '../state/guides';
-import { guideSourcesOf, isReadInOrder, sourcePages } from '../state/guideSources';
+import {
+  chooseGuideSource,
+  guideSourcesOf,
+  isReadInOrder,
+  sourcePages,
+} from '../state/guideSources';
 import { useOwnLists } from '../state/ownLists';
 import {
   loadRecentGames,
@@ -126,6 +140,84 @@ export async function goToGame(id: string): Promise<void> {
   else if (from === 'map' || from === 'guides' || from === 'lists' || from === 'progress') {
     showSection(hasMap(game) ? 'map' : 'guides');
   } else showSection('game');
+}
+
+// ---------------------------------------------------------------------------
+// Reading a wiki or guide of a game
+
+/**
+ * Reads a wiki or guide of the game shown in Guides: at `pageId` where it
+ * is a page of the game's Guides, else at the source's landing page. The
+ * choice is remembered for the game; the map shown stays as it is.
+ */
+export function readSource(sourceId: string, pageId?: string | null): void {
+  const game = useAtlas.getState().game;
+  if (!game) return;
+  chooseGuideSource(game.pack.manifest.gameId, sourceId);
+  showSection('guides');
+  if (pageId && guidesOf(game).contents.guide(pageId)) {
+    openPlace({ kind: 'page', guideId: pageId });
+  } else openPlace({ kind: 'home', source: sourceId });
+}
+
+/**
+ * The source of a title to show so that one of its wikis or guides is read
+ * with a map: the source shown when it is of the title and has a map, else
+ * the source with a map the title opens (the one last used). Null when no
+ * source of the title here has a map.
+ */
+function mapSourceOf(group: GameGroup): string | null {
+  const { facts } = useGameGroups.getState();
+  const withMap = (id: string | null | undefined): id is string =>
+    typeof id === 'string' && (facts[id]?.maps.length ?? 0) > 0;
+  const shown = useAtlas.getState().game?.entry.id;
+  if (withMap(shown) && group.members.some((member) => member.gameId === shown)) return shown;
+  const opened = sourceToOpenNow(group);
+  return withMap(opened) ? opened : null;
+}
+
+/**
+ * Reads a wiki or guide of a title, without turning the game into that
+ * wiki: the title's map source stays shown (or is shown: the one last
+ * used), with Guides on the wiki or guide chosen, so the map, the lists
+ * and what a page offers for the map stay where they are. A title with no
+ * map shows the wiki or guide itself.
+ */
+export async function readTitleSource(
+  group: GameGroup,
+  sourceId: string,
+  pageId?: string | null,
+): Promise<void> {
+  setGamePanelOpen(false);
+  await loadSourceFacts(presentMembers(group));
+  const hostId = mapSourceOf(group) ?? sourceId;
+  if (useAtlas.getState().game?.entry.id !== hostId) await switchGame(hostId);
+  const game = useAtlas.getState().game;
+  if (game?.entry.id !== hostId) return;
+  // The pages of the title's other sources are read with the game's links.
+  if (hostId !== sourceId) await loadGuideLinks(game).catch(() => undefined);
+  if (useAtlas.getState().game !== game) return;
+  readSource(sourceId, pageId);
+}
+
+/**
+ * Shows a game from a list of games. A wiki or guide with no map that is
+ * under one title with a map source is read with that source (see
+ * {@link readTitleSource}); any other game is shown as itself. Returns
+ * whether it was read with its title's map.
+ */
+export async function showInTitle(gameId: string, pageId?: string | null): Promise<boolean> {
+  const group = titleOf(gameId);
+  if (group) {
+    await loadSourceFacts(presentMembers(group));
+    const own = useGameGroups.getState().facts[gameId];
+    if (own?.maps.length === 0 && mapSourceOf(group) !== null) {
+      await readTitleSource(group, gameId, pageId);
+      return true;
+    }
+  }
+  if (useAtlas.getState().game?.entry.id !== gameId) await switchGame(gameId);
+  return false;
 }
 
 /** Opens a game's home page (see `GameHome.tsx`), showing the game first when another is shown. */

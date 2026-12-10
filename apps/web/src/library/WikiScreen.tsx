@@ -8,7 +8,8 @@ import { InfoTip, SplitBar, StateDot } from '../importer/ui';
 import { answerCodeOf, answerWords } from '../state/importsView';
 import { MarkdownBody } from '../components/MarkdownBody';
 import { SelectShown } from '../components/SelectShown';
-import { LicenceQuestion, WikiReading } from '../components/SiteReading';
+import { WikiReading } from '../components/SiteReading';
+import { licenceToCheck } from '../state/licenceCheck';
 import type { ListedPack, PackDetails } from '../desktop';
 import { notify, switchGame } from '../state/actions';
 import { followFor, useUsedAdding, wayFor } from '../state/addingDefaults';
@@ -251,13 +252,17 @@ export function WikiScreen({
       </div>
       <div className="wiki-body">
         <div className="wiki-list touch-scroll" data-testid="wiki-list" data-scroll-root>
-          <LicenceQuestion />
           {source.site ? (
             <WikiReading
               importerId={source.importerId}
               site={source.site}
               disabled={running || browseOn}
               pictures={source.pictures}
+              toCheck={licenceToCheck(
+                listed?.personalUse === true,
+                source.site,
+                notes.sites[source.site.key],
+              )}
             />
           ) : null}
           {contents ? null : (
@@ -403,7 +408,7 @@ export function WikiScreen({
                       : ''
                   }.${
                     progress?.waiting
-                      ? ` The page window is waiting for you: if the page asks you to confirm you are a person, answer it there. This app does not answer it for you.${progress.why ? ` ${progress.why}` : ''}`
+                      ? ` The page window is waiting for you: it wants attention, and Downloads can show it.${progress.why ? ` ${progress.why}` : ''} Whatever the page shows, this app never answers it for you.`
                       : ''
                   } Stop ends it after the pages open now.`
                 : tickedRows.length > 0

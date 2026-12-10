@@ -47,7 +47,10 @@ export const RUN_PAUSE_MS = 3000;
  * Every other page with no pause in its rules waits {@link RUN_PAUSE_MS}.
  */
 export const WINDOW_PAGE_PAUSE_MS = 1000;
-/** Pages in a row that end without their map data before the run stops. */
+/**
+ * Pages in a row that end without their map data before the run stops,
+ * where the site's rules file does not say (`reading.stopAfterNoData`).
+ */
 export const NO_DATA_IN_A_ROW = 2;
 
 // ---------------------------------------------------------------------------
@@ -172,6 +175,11 @@ export type RunPageState =
       of?: 'pages' | 'list';
       /** It waits for another step changing the same game (see `packTurns.ts`). */
       waiting?: boolean;
+      /**
+       * The importer writes the game's kept pages again (a wiki read by an
+       * earlier version of its reader): `done` of `total`.
+       */
+      rewriting?: { done: number; total: number };
     }
   | {
       kind: 'added';
@@ -223,7 +231,9 @@ export type StopReason =
   /** The dialog was closed, or another import took over. */
   | 'cancelled'
   /** An answer's rule stopped the session (see `answers.ts`), or the site asked to confirm the reader is a person. */
-  | 'refused';
+  | 'refused'
+  /** The game holds as much as one game can (the shell's limits): every page after would stop there too. */
+  | 'full';
 
 export interface RunState {
   pages: RunPage[];
@@ -279,7 +289,9 @@ export type PageOutcome =
   /** An answer's rule stopped the session, or the site asked to confirm the reader is a person; the run stops at once. */
   | { kind: 'refused'; message: string }
   /** The run was cancelled; it stops. */
-  | { kind: 'cancelled'; message: string };
+  | { kind: 'cancelled'; message: string }
+  /** The game is at one of its size limits, so the page was not added; the run stops. */
+  | { kind: 'full'; message: string };
 
 export function newRun(urls: readonly string[], leftOut = 0): RunState {
   return {
@@ -331,6 +343,8 @@ const pageState = (outcome: PageOutcome): RunPageState => {
       return { kind: 'failed', message: outcome.message, cause: 'refused' };
     case 'cancelled':
       return { kind: 'failed', message: outcome.message, cause: 'cancelled' };
+    case 'full':
+      return { kind: 'failed', message: outcome.message, cause: 'other' };
   }
 };
 
@@ -344,16 +358,23 @@ const isNoData = (page: RunPage | undefined) =>
  * was pressed and pages remain. Otherwise it goes on, or finishes after the
  * last page.
  */
-export function settlePage(run: RunState, index: number, outcome: PageOutcome): RunState {
+export function settlePage(
+  run: RunState,
+  index: number,
+  outcome: PageOutcome,
+  /** Pages in a row without data before the run stops: the site's rules file's (`reading.stopAfterNoData`). */
+  stopAfter: number = NO_DATA_IN_A_ROW,
+): RunState {
   const next = updatePage(run, index, pageState(outcome));
   if (outcome.kind === 'closed') return endRun(next, 'closed');
   if (outcome.kind === 'cancelled') return endRun(next, 'cancelled');
   if (outcome.kind === 'refused') return endRun(next, 'refused');
+  if (outcome.kind === 'full') return endRun(next, 'full');
   const last = index === next.pages.length - 1;
   if (last) return endRun(next, null);
   let inARow = 0;
   for (let i = index; i >= 0 && isNoData(next.pages[i]); i--) inARow++;
-  if (inARow >= NO_DATA_IN_A_ROW) return endRun(next, 'no-data');
+  if (inARow >= Math.max(1, stopAfter)) return endRun(next, 'no-data');
   if (next.stopRequested) return endRun(next, 'stop');
   return next;
 }
@@ -435,7 +456,80 @@ export function stopReasonText(reason: StopReason): string {
       return 'The session was cancelled.';
     case 'refused':
       return 'This app stopped at once and read no more pages: the page it stopped at says what the site answered, and the activity log keeps every answer. You can read the rest later.';
+    case 'full':
+      return 'The game holds as much as one game can in this app, so the session stopped and read no more pages: the page it stopped at says which limit. The pages read before are kept.';
   }
+}
+
+/** The most pages a session lists at once in Add; the others are counted (L7 of the review). */
+export const MAX_LISTED_PAGES = 200;
+
+/**
+ * The pages of a session listed in Add when it has more than `most`: those
+ * around the page being read now (or the last one read), mostly before it.
+ * `from` and `to` as in `slice`.
+ */
+export function listedPages(
+  pages: readonly RunPage[],
+  most: number = MAX_LISTED_PAGES,
+): { from: number; to: number } {
+  if (pages.length <= most) return { from: 0, to: pages.length };
+  const going = pages.findIndex(
+    ({ state }) => state.kind === 'open' || state.kind === 'converting',
+  );
+  const last = pages.findLastIndex(
+    ({ state }) => state.kind !== 'waiting' && state.kind !== 'not-started',
+  );
+  const focus = going >= 0 ? going : Math.max(0, last);
+  const from = Math.min(Math.max(0, focus - Math.floor(most * 0.75)), pages.length - most);
+  return { from, to: from + most };
+}
+
+/** How often, at most, a session's state is shown while it runs (about four times a second). */
+export const RUN_SHOWN_MS = 250;
+
+/**
+ * Passes a session's states on at most once every `ms` (L7 of the review:
+ * a large wiki's page list is not drawn again for every small change): the
+ * latest state waiting goes on when the time is up, and a session that
+ * ended goes on at once.
+ */
+export function throttledRun(
+  emit: (state: RunState) => void,
+  ms: number = RUN_SHOWN_MS,
+  clock: {
+    now: () => number;
+    later: (run: () => void, ms: number) => unknown;
+    cancel: (timer: unknown) => void;
+  } = {
+    now: () => Date.now(),
+    later: (run, wait) => setTimeout(run, wait),
+    cancel: (timer) => {
+      clearTimeout(timer as ReturnType<typeof setTimeout>);
+    },
+  },
+): (state: RunState) => void {
+  let last = -Infinity;
+  let waiting: RunState | null = null;
+  let timer: unknown = null;
+  const flush = () => {
+    timer = null;
+    const state = waiting;
+    if (!state) return;
+    waiting = null;
+    last = clock.now();
+    emit(state);
+  };
+  return (state) => {
+    waiting = state;
+    const since = clock.now() - last;
+    if (state.status !== 'running' || since >= ms) {
+      if (timer !== null) clock.cancel(timer);
+      flush();
+      return;
+    }
+    timer ??= clock.later(flush, ms - since);
+  };
 }
 
 /** What the run needs from the app: open and read one page, and wait. */
@@ -454,6 +548,12 @@ export interface RunDriver {
   onChange(run: RunState): void;
   /** Called once the pages of one site are all read, before another site's start: close their windows. */
   groupEnded?(): Promise<void>;
+  /**
+   * Optional: pages in a row without data before the run stops, for page
+   * `index` (its site's rules file's `reading.stopAfterNoData`);
+   * {@link NO_DATA_IN_A_ROW} without it.
+   */
+  stopAfterNoData?(index: number): number | null;
 }
 
 /**
@@ -594,16 +694,16 @@ export class ImportRun {
         );
         this.set(updatePage(this.state, index, pageState(outcome)));
         if (outcome.kind === 'refused') stop('refused');
+        else if (outcome.kind === 'full') stop('full');
         else if (outcome.kind === 'closed') stop('closed');
         else if (outcome.kind === 'cancelled') stop('cancelled');
         else if (outcome.kind === 'no-data') {
           const pages = this.state.pages;
-          if (
-            index < pages.length - 1 &&
-            (isNoData(pages[index - 1]) || isNoData(pages[index + 1]))
-          ) {
-            stop('no-data');
-          }
+          // The pages without data in a row this one is among, read at once in either order.
+          let inARow = 1;
+          for (let i = index - 1; i >= 0 && isNoData(pages[i]); i--) inARow++;
+          for (let i = index + 1; i < pages.length && isNoData(pages[i]); i++) inARow++;
+          if (index < pages.length - 1 && inARow >= this.stopAfter(index)) stop('no-data');
         }
       } finally {
         reading--;
@@ -665,6 +765,11 @@ export class ImportRun {
     return this.state;
   }
 
+  /** Pages in a row without data before the run stops, at page `index`: at least 1. */
+  private stopAfter(index: number): number {
+    return Math.max(1, this.driver.stopAfterNoData?.(index) ?? NO_DATA_IN_A_ROW);
+  }
+
   async run(): Promise<RunState> {
     if (typeof this.concurrency === 'function' || this.concurrency > 1) return this.runWorkers();
     for (let index = 0; index < this.state.pages.length; index++) {
@@ -699,7 +804,7 @@ export class ImportRun {
       const outcome = await this.driver.importPage(index, url, (state) => {
         this.set(updatePage(this.state, index, state));
       });
-      let next = settlePage(this.state, index, outcome);
+      let next = settlePage(this.state, index, outcome, this.stopAfter(index));
       if (this.cancelled && next.status === 'running') next = endRun(next, 'cancelled');
       this.set(next);
       if (next.status !== 'running') break;

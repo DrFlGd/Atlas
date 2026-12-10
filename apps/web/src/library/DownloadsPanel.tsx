@@ -27,7 +27,7 @@ import {
   moves,
   noun,
   runDone,
-  runningRun,
+  sessionRun,
   useNowLine,
   videosNowText,
 } from '../state/nowLine';
@@ -132,7 +132,7 @@ export function DownloadsPanel() {
   useEffect(() => {
     void loadDownloadSettings();
   }, []);
-  const run = runningRun(phase);
+  const run = sessionRun(phase);
   const videos = useVideoImport((v) => (videosGoing(v) ? v : null));
   const now = jobs.filter((entry) => entry.job.state === 'running');
   const next = jobs.filter(
