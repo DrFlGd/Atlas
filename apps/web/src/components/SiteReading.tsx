@@ -5,7 +5,6 @@ import {
   MAX_LICENCE_WORDS,
   NO_LICENCE_RECORDED,
   isTermsAddress,
-  siteLicenceOf,
   type PictureSize,
   type ReadingWay,
   type RulesLicence,
@@ -14,7 +13,7 @@ import {
 } from '@atlas/importer-api';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import {
-  answerLicence,
+  answerSiteLicence,
   chooseHow,
   confirmHow,
   forgetWikiSite,
@@ -24,8 +23,6 @@ import {
   stopBrowse,
   useImport,
   type ImportPhase,
-  type LicenceAnswer,
-  type LicenceAsk,
   type SiteMemory,
 } from '../state/importing';
 import { parseAddresses } from '../state/importRun';
@@ -49,6 +46,8 @@ import {
   LICENCE_TYPE_LABELS,
   LICENCE_TYPE_TEXTS,
   LICENCE_TYPES,
+  keptAnswer,
+  type LicenceAnswer,
   type LicenceType,
 } from '../state/licenceWords';
 import { memoryParts } from './removalText';
@@ -353,64 +352,21 @@ export function ChooseHowOffer({ page }: { page: string }) {
 /** The button that shows how a site is read, to choose another way. */
 export const CHOOSE_HOW = 'Choose how its pages are read';
 
-/**
- * The question a page read waits on: which licence the site's pages are
- * under, when they state none. Nothing of the page is kept until the
- * person answers; "Not now" stops reading.
- */
-export function LicenceQuestion() {
-  const ask = useImport((s) => s.licenceAsk);
-  return ask ? <LicenceAskCard key={`${ask.siteKey} ${ask.url}`} ask={ask} /> : null;
-}
-
-function LicenceAskCard({ ask }: { ask: LicenceAsk }) {
-  return (
-    <div
-      className="download-confirm licence-question"
-      role="group"
-      aria-label="Choose the wiki’s licence"
-      data-testid="licence-question"
-    >
-      <p>
-        <strong>Which licence is {ask.siteKey} under?</strong>
-      </p>
-      <p>{ask.message}</p>
-      <LicenceForm
-        submit="Confirm and read"
-        onAnswer={(answer) => {
-          answerLicence(answer);
-        }}
-      >
-        <button
-          type="button"
-          className="button"
-          data-testid="licence-decline"
-          onClick={() => {
-            answerLicence(null);
-          }}
-        >
-          Cancel
-        </button>
-      </LicenceForm>
-      <p className="muted small">
-        Your answer is kept for this site, so its other pages are read without asking again. You can
-        change it on the wiki’s screen in the Library.
-      </p>
-    </div>
-  );
-}
+/** Said under a licence form: what setting an answer does to the pages already read. */
+export const LICENCE_TAKEN_TEXT =
+  'Your answer counts for this site’s pages that state no licence, those already read too: their game is built again from its saved pages. Nothing is downloaded.';
 
 const typeOf = (licence: SiteLicence | RulesLicence | undefined): LicenceType =>
   licence?.basis === 'permission' ? 'permission' : licence?.basis === 'none' ? 'none' : 'known';
 
 /**
- * The answers to the licence question: a known licence (one of
+ * The answers for a site's licence: a known licence (one of
  * `CONFIRMABLE_LICENCES`), words the person fills in with what they have
  * instead (who gave it, when, the address of its terms and a note are
  * optional), or blank. `initial` is the answer kept, to change it; the
  * main button answers, and `children` are the buttons beside it.
  */
-function LicenceForm({
+export function LicenceForm({
   initial,
   submit,
   disabled = false,
@@ -653,19 +609,18 @@ function RulesFileLicence({
     return (
       <div className="wiki-licence-change" data-testid="wiki-licence-change">
         <p className="muted small">
-          Your answer counts instead of the file’s, for pages read from now on. Pages already read
-          keep theirs until they are read again.
+          Your answer counts instead of the file’s. The pages already read take it too: the game is
+          built again from its saved pages. Nothing is downloaded.
         </p>
         <LicenceForm
           initial={{ ...licence, confirmedAt: new Date().toISOString() }}
           submit="Keep this answer"
           disabled={disabled}
           onAnswer={(answer) => {
-            const kept = siteLicenceOf({ ...answer, confirmedAt: new Date().toISOString() });
+            const kept = keptAnswer(answer);
             if (!kept) return;
-            void setSiteLicence(importerId, siteKey, kept).then(() => {
-              setChanging(false);
-            });
+            setChanging(false);
+            void answerSiteLicence(importerId, siteKey, kept);
           }}
         >
           <button
@@ -702,9 +657,11 @@ function RulesFileLicence({
 
 /**
  * On a wiki's screen, what the person answered for its licence: changed
- * there ("Change it", the same answers as the question) or forgotten, so
- * the next page that states none asks again. Pages read before keep the
- * licence they were read under until they are read again.
+ * there ("Change it"), and the pages already read take the new answer (the
+ * game is built again from its saved pages), or forgotten, so the next page
+ * that states none is read with its licence not stated, to check. Pages
+ * read before keep the licence they were read under until they are read or
+ * built again.
  */
 function WikiLicence({
   importerId,
@@ -721,20 +678,16 @@ function WikiLicence({
   if (changing) {
     return (
       <div className="wiki-licence-change" data-testid="wiki-licence-change">
-        <p className="muted small">
-          A new answer counts for pages read from now on. Pages already read keep theirs until they
-          are read again.
-        </p>
+        <p className="muted small">{LICENCE_TAKEN_TEXT}</p>
         <LicenceForm
           initial={licence}
           submit="Keep this answer"
           disabled={disabled}
           onAnswer={(answer) => {
-            const kept = siteLicenceOf({ ...answer, confirmedAt: new Date().toISOString() });
+            const kept = keptAnswer(answer);
             if (!kept) return;
-            void setSiteLicence(importerId, siteKey, kept).then(() => {
-              setChanging(false);
-            });
+            setChanging(false);
+            void answerSiteLicence(importerId, siteKey, kept);
           }}
         >
           <button
@@ -778,23 +731,113 @@ function WikiLicence({
   );
 }
 
+/** Said of a site whose licence is to check (see `licenceCheck.ts`). */
+export const LICENCE_TO_CHECK_TEXT =
+  'Licence to check: pages of this site state no licence, and neither you nor its rules file answered for it. They were read anyway, with the licence not stated, and are kept for your own use until you set it.';
+
+/** Said of a site whose licence nothing answers yet, while none of its pages read is to check. */
+const LICENCE_NOT_SET_TEXT =
+  'No licence is set for this site. A page that states none is read with the licence not stated, for you to check.';
+
+/**
+ * Setting the licence of a site nothing answers for yet: on its wiki's
+ * screen, and where a game read from it is exported. `toCheck` when pages
+ * of it were read with the licence not stated. Answering keeps it for the
+ * site and builds its games again from their saved pages (see
+ * `answerSiteLicence`); `onAnswered` is called once that is done.
+ */
+export function LicenceToSet({
+  importerId,
+  siteKey,
+  toCheck,
+  disabled = false,
+  name,
+  onAnswered,
+}: {
+  importerId: string;
+  siteKey: string;
+  toCheck: boolean;
+  disabled?: boolean;
+  /** The site's name, said when more than one site is shown. */
+  name?: string;
+  onAnswered?: (answering: Promise<unknown>) => void;
+}) {
+  const [setting, setSetting] = useState(false);
+  return (
+    <div
+      className={toCheck ? 'wiki-licence-check' : 'wiki-licence-unset'}
+      data-testid={toCheck ? 'licence-to-check' : 'licence-not-set'}
+      data-site={siteKey}
+    >
+      <p className={toCheck ? 'small' : 'muted small'}>
+        {name ? <strong>{name}: </strong> : null}
+        {toCheck ? LICENCE_TO_CHECK_TEXT : LICENCE_NOT_SET_TEXT}{' '}
+        {setting ? null : (
+          <button
+            type="button"
+            className="link-button"
+            data-testid="licence-set"
+            disabled={disabled}
+            onClick={() => {
+              setSetting(true);
+            }}
+          >
+            Set its licence
+          </button>
+        )}
+      </p>
+      {setting ? (
+        <div className="wiki-licence-change" data-testid="wiki-licence-change">
+          <p className="muted small">{LICENCE_TAKEN_TEXT}</p>
+          <LicenceForm
+            submit="Keep this answer"
+            disabled={disabled}
+            onAnswer={(answer) => {
+              const kept = keptAnswer(answer);
+              if (!kept) return;
+              setSetting(false);
+              const answering = answerSiteLicence(importerId, siteKey, kept);
+              onAnswered?.(answering);
+            }}
+          >
+            <button
+              type="button"
+              className="button"
+              data-testid="wiki-licence-cancel"
+              onClick={() => {
+                setSetting(false);
+              }}
+            >
+              Cancel
+            </button>
+          </LicenceForm>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * On a wiki's screen: what its importer says about it, how its pages are
  * read (changed at once, never during a go), the size its pictures are
  * kept at in an app that downloads them (`pictures`: its importer's pages
  * come with their pictures), and what the person answered for its
- * licence, which they can change or forget.
+ * licence, which they can change or forget, or set when nothing answers
+ * for it. `toCheck`: pages of it were read with the licence not stated
+ * (see `licenceCheck.ts`), said open, outside the folded part.
  */
 export function WikiReading({
   importerId,
   site,
   disabled,
   pictures = false,
+  toCheck = false,
 }: {
   importerId: string;
   site: SiteInfo;
   disabled: boolean;
   pictures?: boolean;
+  toCheck?: boolean;
 }) {
   const choices = useWikiNotes((s) => s.byImporter[importerId]?.sites[site.key]);
   const used = useUsedAdding();
@@ -807,8 +850,14 @@ export function WikiReading({
   const licence = choices?.licence;
   const sizes = __ATLAS_DOWNLOADS__ && pictures;
   const fileLicence = !licence && site.rulesLicence && site.rulesFile ? site.rulesLicence : null;
-  if (site.ways.length < 2 && !site.notice && !licence && !fileLicence && !sizes) return null;
-  const folded = site.ways.length > 1 || sizes || licence !== undefined || fileLicence !== null;
+  // Nothing answers for the licence: it can be set at any time.
+  const unset = !licence && !site.rulesLicence;
+  const checking = toCheck && unset;
+  if (site.ways.length < 2 && !site.notice && !licence && !fileLicence && !sizes && !unset) {
+    return null;
+  }
+  const folded =
+    site.ways.length > 1 || sizes || licence !== undefined || fileLicence !== null || unset;
   const summary = [
     `Read ${WAY_LABELS[way].replace(/^In /u, 'in ').replace(/^By /u, 'by ').replace(/^As /u, 'as ')}`,
     ...(sizes ? [`pictures ${PICTURE_SIZE_LABELS[size].toLowerCase()}`] : []),
@@ -816,11 +865,16 @@ export function WikiReading({
       ? ['licence answered by you']
       : fileLicence
         ? ['licence from its site rules file']
-        : []),
+        : unset
+          ? ['licence not set']
+          : []),
   ].join(' · ');
   return (
     <div className="wiki-reading" data-testid="wiki-reading">
       <SiteNotice site={site} />
+      {checking ? (
+        <LicenceToSet importerId={importerId} siteKey={site.key} toCheck disabled={disabled} />
+      ) : null}
       {folded ? (
         <Advanced part="wiki-reading" title="How this wiki is read" summary={summary}>
           <WikiReadingChoices
@@ -831,6 +885,7 @@ export function WikiReading({
             sizes={sizes}
             licence={licence}
             fileLicence={fileLicence}
+            unset={unset && !checking}
             disabled={disabled}
           />
         </Advanced>
@@ -848,6 +903,7 @@ function WikiReadingChoices({
   sizes,
   licence,
   fileLicence,
+  unset,
   disabled,
 }: {
   importerId: string;
@@ -857,6 +913,8 @@ function WikiReadingChoices({
   sizes: boolean;
   licence: SiteLicence | undefined;
   fileLicence: RulesLicence | null;
+  /** Nothing answers for the licence, and no page is to check: it can be set here. */
+  unset: boolean;
   disabled: boolean;
 }) {
   return (
@@ -889,6 +947,13 @@ function WikiReadingChoices({
           siteKey={site.key}
           licence={fileLicence}
           file={site.rulesFile!}
+          disabled={disabled}
+        />
+      ) : unset ? (
+        <LicenceToSet
+          importerId={importerId}
+          siteKey={site.key}
+          toCheck={false}
           disabled={disabled}
         />
       ) : null}

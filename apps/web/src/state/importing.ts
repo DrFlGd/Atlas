@@ -42,7 +42,6 @@ import {
   rulesFromAnswer,
   sameSite,
   siteInfoOf,
-  siteLicenceOf,
   type AtlasImporter,
   type FetchedPage,
   type PageFetch,
@@ -304,15 +303,13 @@ export type ImportPhase =
   /**
    * `refused`: the site refused or asked to confirm the reader is a person;
    * a run stops. `how`: the address of a site that can be read another way,
-   * for the person to choose it. `declined`: the person did not confirm the
-   * site's licence; a run stops.
+   * for the person to choose it.
    */
   | {
       kind: 'failed';
       message: string;
       refused?: boolean;
       how?: string;
-      declined?: boolean;
       /**
        * The address added, when no site rules file covers its site and the
        * person may set one up ("Set up this site", see `siteSetup.ts`).
@@ -413,31 +410,12 @@ export const useImport = create<{
   measureFromPage: boolean | null;
   /** Changes whenever pages kept for later change, for the list of them to read again. */
   queueVersion: number;
-  /** A page read waits for the person to confirm its site's licence (see {@link LicenceAsk}). */
-  licenceAsk: LicenceAsk | null;
 }>()(() => ({
   phase: { kind: 'idle' },
   draft: '',
   measureFromPage: null,
   queueVersion: 0,
-  licenceAsk: null,
 }));
-
-/**
- * A page of a site whose pages state no licence, read and waiting: its
- * importer asked the person to confirm the site's licence
- * (`askLicence` of the outcome). Nothing of it is kept until they do.
- */
-export interface LicenceAsk {
-  importerId: string;
-  importer: string;
-  /** The site's key, as its importer gives it: the licence is kept for the site. */
-  siteKey: string;
-  /** The page read. */
-  url: string;
-  /** What the importer said, in its words. */
-  message: string;
-}
 
 const setPhase = (phase: ImportPhase) => {
   useImport.setState({ phase });
@@ -2113,7 +2091,6 @@ export async function cancelImport(): Promise<void> {
   }
   currentRun?.cancel();
   session++;
-  answerLicence(null);
   setPhase({ kind: 'idle' });
   if (__ATLAS_DOWNLOADS__ && desktop && downloadsOffered(useAtlas.getState())) {
     // A page of a run may be measuring its map's picture.
@@ -2174,7 +2151,7 @@ const REBUILD_PROGRESS_MS = 200;
  * Games asked to be built again while a go was under way, built when it
  * ends: quietly, unless the person asked for one of the builds.
  */
-const rebuildAfterGo = new Map<string, boolean>();
+const rebuildAfterGo = new Map<string, { quiet: boolean; why: RebuildWhy }>();
 
 /** Keeps what the person typed, so it is still there after going back. */
 export function setDraft(draft: string): void {
@@ -2291,7 +2268,6 @@ async function addAddress(url: string, importers: readonly AtlasImporter[]): Pro
   if (
     reader &&
     after.kind === 'failed' &&
-    !after.declined &&
     !after.setUp &&
     session - started <= 1 &&
     readsAsGeneral(reader.importer, url) &&
@@ -2674,8 +2650,6 @@ async function runPages(
           );
           layouts?.close();
           if (outcome.kind === 'done') noteUnlaid(id, outcome.packId, layouts?.tally() ?? null);
-          // The person did not confirm the site's licence: nothing more is read.
-          if (outcome.kind === 'failed' && outcome.declined) run.stop();
           reportPhase(importer.id, outcome);
           if (outcome.kind === 'done') {
             keepStylesOf(
@@ -2874,9 +2848,9 @@ async function runPages(
   );
   if (shownId && addedToShown) packWritten(shownId);
   // A game asked to be built again during the go is built now.
-  for (const [packId, quiet] of rebuildAfterGo) {
+  for (const [packId, { quiet, why }] of rebuildAfterGo) {
     rebuildAfterGo.delete(packId);
-    void rebuildPack(packId, { quiet });
+    void rebuildPack(packId, { quiet, why });
   }
   const counts = runCounts(final);
   if (final.stopReason) {
@@ -3364,46 +3338,24 @@ async function convertPage(
       };
     }
   };
-  let outcome = await convert();
-  // A site whose pages state no licence: the person confirms one, once, and the page is read with it.
-  // Unless the person chose, in the default settings of adding, to record none for such a site:
-  // then the page is read with no licence recorded, kept for their own use, and nothing is asked.
-  // This answer is not kept for the site, so the question comes back if they change the setting.
-  if (
-    !outcome.ok &&
-    outcome.askLicence &&
-    site &&
-    !context.confirmedLicence &&
-    usedAdding().licence === 'none'
-  ) {
-    context = noting(
-      contextWith({
-        basis: 'none',
-        name: NO_LICENCE_RECORDED,
-        confirmedAt: new Date().toISOString(),
-      }),
-    );
-    outcome = await convert();
-  }
-  if (!outcome.ok && outcome.askLicence && site && !context.confirmedLicence) {
-    const licence = await askLicence({
-      importerId: importer.id,
-      importer: importer.title,
-      siteKey: site.info.key,
-      url: page.url,
-      message: outcome.message,
-    });
-    if (!licence) {
-      return {
-        kind: 'failed',
-        message: LICENCE_NOT_CONFIRMED,
-        declined: true,
-      };
-    }
-    await setSiteLicence(importer.id, site.info.key, licence).catch(() => undefined);
-    context = noting(contextWith(licence));
-    outcome = await convert();
-  }
+  // The licence of a page that states none: the person's answer for the site, else its rules
+  // file's; with neither, the page is read anyway, its licence recorded as not stated, for the
+  // person to check before they export the game (see `licenceCheck.ts`). Nothing waits on them.
+  const unstatedKey = site ? `${importer.id}\n${site.info.key}` : null;
+  const read = await convertWithLicence(
+    site?.licence,
+    async (licence) => {
+      context = noting(contextWith(licence));
+      return convert();
+    },
+    {
+      // A site whose pages asked before, and whose file still answers nothing: read so at once.
+      unstatedFirst:
+        unstatedKey !== null && !site?.info.rulesLicence && unstatedSites.has(unstatedKey),
+    },
+  );
+  if (read.unstated && unstatedKey) unstatedSites.add(unstatedKey);
+  let outcome = read.outcome;
   if (!outcome.ok) {
     return { kind: 'failed', message: outcome.message, ...(outcome.stop ? { refused: true } : {}) };
   }
@@ -3775,7 +3727,7 @@ async function keepBrowsedPage(
   }
   if (outcome.kind === 'failed') {
     void noteWikiFailed(importer.id, url, outcome.message);
-    return { note: outcome.message, ...(outcome.declined ? { stop: true } : {}) };
+    return { note: outcome.message };
   }
   return {};
 }
@@ -3802,44 +3754,42 @@ export async function browseWiki(source: WikiSource, url: string): Promise<void>
   await startBrowse(url, importer, await readingOf(importer, url));
 }
 
-/** A page whose site's licence the person did not confirm. */
-export const LICENCE_NOT_CONFIRMED =
-  'The wiki’s licence was not confirmed, so nothing was added from this page and no more pages were read.';
-
-/** The answer to the licence question now asked, when it is answered. */
-let licenceAnswer: ((licence: SiteLicence | null) => void) | null = null;
-
 /**
- * Asks the person what the licence of a page's site is, and waits for the
- * answer: a licence of `CONFIRMABLE_LICENCES`, words they filled in, no
- * licence, or null when they do not answer now. One question at a time; a
- * run waits on its page meanwhile.
+ * The sites (`<importer id>\n<site key>`) a page of which asked for a
+ * licence this time the app runs, and was read with none stated: their
+ * next pages are read so at once, while their rules file still answers
+ * nothing for them, instead of being read twice.
  */
-function askLicence(ask: LicenceAsk): Promise<SiteLicence | null> {
-  answerLicence(null);
-  useImport.setState({ licenceAsk: ask });
-  notify(`${ask.importer}: choose the wiki’s licence in the Library to read this page.`, 'info');
-  return new Promise((resolve) => {
-    licenceAnswer = resolve;
-  });
+const unstatedSites = new Set<string>();
+
+/** The licence a page that states none is read under while nothing answers for its site. */
+export function unstatedLicence(at = new Date().toISOString()): SiteLicence {
+  return { basis: 'none', name: NO_LICENCE_RECORDED, confirmedAt: at };
 }
 
-/** Each type of answer without its time. */
-type WithoutTime<T> = T extends unknown ? Omit<T, 'confirmedAt'> : never;
-
-/** An answer to the licence question, before the app adds when it was given. */
-export type LicenceAnswer = WithoutTime<SiteLicence>;
-
 /**
- * The person's answer to the licence question: a licence they confirmed,
- * words they filled in or no licence, checked (see `siteLicenceOf`), or
- * null (not now).
+ * Reads a page under the licence order: the importer takes the licence the
+ * page states (unless the site's rules file answers over it), else
+ * `given`, the person's answer for the site, else the answer of the site's
+ * rules file. When nothing answers and the importer asks for a licence
+ * (`askLicence`), the page is read again at once with none stated
+ * ({@link unstatedLicence}), never waiting on the person: they check it
+ * before they export the game. A site whose file reads only pages that
+ * state their licence (`{ "ask": false }`) fails without asking, and that
+ * failure stands. `unstatedFirst`: read with none stated at once, for a
+ * site known to ask. Exported for tests.
  */
-export function answerLicence(licence: LicenceAnswer | null): void {
-  const answer = licenceAnswer;
-  licenceAnswer = null;
-  if (useImport.getState().licenceAsk) useImport.setState({ licenceAsk: null });
-  answer?.(licence ? siteLicenceOf({ ...licence, confirmedAt: new Date().toISOString() }) : null);
+export async function convertWithLicence<T extends { ok: boolean; askLicence?: boolean }>(
+  given: SiteLicence | undefined,
+  convert: (licence: SiteLicence | undefined) => Promise<T>,
+  { unstatedFirst = false }: { unstatedFirst?: boolean } = {},
+): Promise<{ outcome: T; unstated: boolean }> {
+  if (!given && unstatedFirst) {
+    return { outcome: await convert(unstatedLicence()), unstated: true };
+  }
+  const outcome = await convert(given);
+  if (outcome.ok || !outcome.askLicence || given) return { outcome, unstated: false };
+  return { outcome: await convert(unstatedLicence()), unstated: true };
 }
 
 /** Loads a game and shows one of its maps. */
@@ -3861,31 +3811,36 @@ async function showMap(entry: PackEntry, mapId: string): Promise<boolean> {
  */
 export async function rebuildPack(
   packId: string,
-  { quiet = false }: { quiet?: boolean } = {},
-): Promise<void> {
+  { quiet = false, why = 'sheets' }: { quiet?: boolean; why?: RebuildWhy } = {},
+): Promise<RebuildResult> {
   const shell = desktop;
   const state = useAtlas.getState();
   const listed = state.library?.packs.find((p) => p.id === packId);
   const entry = state.config?.importers.find((i) => i.id === listed?.imported?.importerId);
-  if (!shell || !listed?.imported) return;
+  if (!shell || !listed?.imported) return 'not built';
   if (!entry) {
     notify(
       `${listed.title} was added with “${listed.imported.importerTitle}”, which this app does not have.`,
       'error',
     );
-    return;
+    return 'not built';
   }
   // During a go, the game is built again when the go ends.
   if (currentRun) {
-    rebuildAfterGo.set(packId, quiet && (rebuildAfterGo.get(packId) ?? true));
-    if (!quiet) {
+    const before = rebuildAfterGo.get(packId);
+    rebuildAfterGo.set(packId, {
+      quiet: quiet && (before?.quiet ?? true),
+      why: before?.why === 'licence' ? 'licence' : why,
+    });
+    if (!quiet || why === 'licence') {
       notify(
         `${listed.title} is built again from its saved pages when the pages being read now are done.`,
         'info',
       );
     }
-    return;
+    return 'later';
   }
+  let built: RebuildResult = 'not built';
   const id = quiet ? session : ++session;
   // Shown only by a build the person asked for, while no other step took the screen.
   const shows = () => !quiet && id === session;
@@ -3912,11 +3867,13 @@ export async function rebuildPack(
       : null;
     if (!last) {
       notify(`No page data is kept with ${listed.title}, so it cannot be rebuilt.`, 'error');
-      return;
+      return 'not built';
     }
     if (quiet) {
       notify(
-        `${listed.title} is built again from its saved pages, so that the pages read before its style sheets were kept are laid out as a browser shows them. Nothing is downloaded.`,
+        why === 'licence'
+          ? `${listed.title} is built again from its saved pages, so that the pages already read take the licence you set. Nothing is downloaded.`
+          : `${listed.title} is built again from its saved pages, so that the pages read before its style sheets were kept are laid out as a browser shows them. Nothing is downloaded.`,
         'info',
       );
     }
@@ -3987,11 +3944,14 @@ export async function rebuildPack(
         .then(flushWikiNotes)
         .catch(() => undefined);
     }
+    if (outcome.kind === 'done') built = 'built';
     if (quiet) {
       if (outcome.kind === 'done') packWritten(packId);
       notify(
         outcome.kind === 'done'
-          ? `${listed.title} was built again: ${layoutText(layout) ?? 'its pages were written again.'}`
+          ? why === 'licence'
+            ? `${listed.title} was built again: its pages take the licence you set.`
+            : `${listed.title} was built again: ${layoutText(layout) ?? 'its pages were written again.'}`
           : `${listed.title} could not be built again: ${outcome.kind === 'failed' ? outcome.message : 'nothing was changed.'}`,
         outcome.kind === 'done' ? 'info' : 'error',
       );
@@ -4004,6 +3964,42 @@ export async function rebuildPack(
     layouts?.close();
     turn.done();
   }
+  return built;
+}
+
+/** Why a game is built again quietly: for its style sheets, or for a licence the person set. */
+export type RebuildWhy = 'sheets' | 'licence';
+
+/** What asking for a game to be built again came to: built now, after the go under way, or not. */
+export type RebuildResult = 'built' | 'later' | 'not built';
+
+/**
+ * Keeps the person's answer for the licence of a site (`siteKey` of an
+ * importer), or forgets it (null), and builds again from their saved pages
+ * the games in the Library read from that site, so the pages already read
+ * take it as the pages read from now on do (a page that states its own
+ * licence keeps it). Nothing is fetched. Answers what each build came to,
+ * by game; nothing is built for a forgotten answer.
+ */
+export async function answerSiteLicence(
+  importerId: string,
+  siteKey: string,
+  licence: SiteLicence | null,
+): Promise<Record<string, RebuildResult>> {
+  await setSiteLicence(importerId, siteKey, licence);
+  if (!licence) return {};
+  const packs = useAtlas.getState().library?.packs ?? [];
+  const importer = (await loadImporters()).find((i) => i.id === importerId);
+  if (!importer) return {};
+  const games = packs.filter(
+    (pack) => pack.imported?.importerId === importerId && siteInLibrary(importer, siteKey, [pack]),
+  );
+  // One after another, as the person would build them.
+  const results: Record<string, RebuildResult> = {};
+  for (const pack of games) {
+    results[pack.id] = await rebuildPack(pack.id, { quiet: true, why: 'licence' });
+  }
+  return results;
 }
 
 /**

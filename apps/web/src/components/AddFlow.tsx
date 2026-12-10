@@ -58,7 +58,7 @@ import { UiIcon } from './icons';
 import { InfoTip } from '../importer/ui';
 import { GameFilesFlow } from './GameFilesFlow';
 import { SITE_MEMORY } from './removalText';
-import { BrowseKeep, CHOOSE_HOW, ChooseHowOffer, HowStep, LicenceQuestion } from './SiteReading';
+import { BrowseKeep, CHOOSE_HOW, ChooseHowOffer, HowStep } from './SiteReading';
 import { FindResults, FoundAddingBar } from './FindResults';
 import { VideoFlow } from './VideoFlow';
 import { loadAddingDefaults, useAdding } from '../state/addingDefaults';
@@ -176,11 +176,9 @@ export function AddressBox() {
  */
 export function AddPhaseBody() {
   const phase = useImport((s) => s.phase);
-  const asking = useImport((s) => s.licenceAsk !== null);
   const busy = phase.kind === 'waiting' || phase.kind === 'converting';
   return (
     <>
-      <LicenceQuestion />
       <FoundAddingBar />
       <GameFilesFlow />
       {phase.kind === 'find' ? <FindResults /> : null}
@@ -192,7 +190,7 @@ export function AddPhaseBody() {
       ) : null}
       {phase.kind === 'check' ? <Check phase={phase} /> : null}
       {phase.kind === 'listing' || phase.kind === 'run' ? <GamesBar /> : null}
-      {busy && !asking ? <Progress phase={phase} /> : null}
+      {busy ? <Progress phase={phase} /> : null}
       {phase.kind === 'done' ? <Result phase={phase} /> : null}
       {phase.kind === 'run' ? (
         <Run run={phase.run} shownPackId={phase.shownPackId} update={phase.update} />

@@ -1096,8 +1096,8 @@ function LicenceStep({ answers }: { answers: SetupAnswers }) {
           onChange={() => {
             answer({ licence: 'ask' });
           }}
-          title="Ask me at the first page (recommended)"
-          says="A licence a page states is taken; when it states none, this app asks you once."
+          title="Licence to check (recommended)"
+          says="A licence a page states is taken. A page that states none is read with the licence not stated, and you set it later on the wiki’s screen or when you export it."
         />
         <Option
           name={name}

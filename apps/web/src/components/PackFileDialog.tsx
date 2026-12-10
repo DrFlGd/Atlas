@@ -25,6 +25,8 @@ import {
   type MineRestored,
 } from '../state/packFile';
 import { useAtlas } from '../state/store';
+import { exportLicenceCheck, useLicenceToCheck } from '../state/licenceCheck';
+import { LicenceToSet } from './SiteReading';
 import { formatBytes } from './downloadFormat';
 import { UiIcon } from './icons';
 import { When } from './PackFacts';
@@ -300,6 +302,9 @@ function ExportView({
   const personalUse = useAtlas(
     (s) => s.library?.packs.find((pack) => pack.id === packId)?.personalUse === true,
   );
+  // The sites of the game whose licence is to check: said, with the form to set it; never in the way.
+  const toCheck = useLicenceToCheck(packId);
+  const [building, setBuilding] = useState(0);
   const mineId = useId();
   // Off until asked for: a file with them is one to keep, not to pass on.
   const [withPhotos, setWithPhotos] = useState(false);
@@ -513,6 +518,33 @@ function ExportView({
           {PERSONAL_USE_EXPORT}
         </p>
       ) : null}
+      {toCheck ? (
+        <div className="download-intro export-licence-check" data-testid="export-licence-check">
+          <p>{exportLicenceCheck(toCheck.sites.length)}</p>
+          {toCheck.sites.map((site) => (
+            <LicenceToSet
+              key={site.key}
+              importerId={toCheck.importerId}
+              siteKey={site.key}
+              name={toCheck.sites.length > 1 ? site.key : undefined}
+              toCheck
+              disabled={running}
+              onAnswered={(answering) => {
+                setBuilding((n) => n + 1);
+                void answering.finally(() => {
+                  setBuilding((n) => n - 1);
+                });
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+      {building > 0 ? (
+        <p className="muted small" role="status" data-testid="export-licence-building">
+          {title} is built again from its saved pages with the licence you set. Export when it is
+          done.
+        </p>
+      ) : null}
       {error ? (
         <p className="download-error" role="alert" data-testid="pack-file-error">
           {error}
@@ -667,7 +699,7 @@ function ExportView({
                 type="button"
                 className="button button-primary"
                 data-testid="export-start"
-                disabled={!chosen || options.downloading}
+                disabled={!chosen || options.downloading || building > 0}
                 onClick={() => {
                   if (chosen) start(chosen);
                 }}

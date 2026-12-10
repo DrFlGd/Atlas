@@ -24,8 +24,8 @@ import { SETTINGS, progressStore } from './services';
  *   refusal (the steps check those before any default counts);
  * - a choice the person made for a site (kept with the importer's wiki
  *   notes, `wikiNotes.ts`) wins over a default;
- * - the licence question stays as it is unless the person chose "Record
- *   none" here, and that never fills in a licence.
+ * - no default answers for a licence: a page that states none is read
+ *   with the licence not stated, for the person to check (`licenceCheck.ts`).
  *
  * Nothing here reads a page.
  */
@@ -34,8 +34,6 @@ import { SETTINGS, progressStore } from './services';
 export type WayDefault = 'site' | ReadingWay;
 /** The size pictures are kept at when the person has not chosen for the site. */
 export type PicturesDefault = 'site' | PictureSize;
-/** What happens when a page states no licence and its site's file says to ask. */
-export type LicenceDefault = 'ask' | 'none';
 /** When the sites are asked while the person looks for a game by its name. */
 export type LookDefault = 'press' | 'every';
 /** What is added from a source: the person ticks, or everything listed. */
@@ -74,8 +72,6 @@ export interface AddingDefaults {
   follow: FollowLinks;
   /** 3. Pictures. */
   pictures: PicturesDefault;
-  /** 4. A site that states no licence, where its file says to ask. */
-  licence: LicenceDefault;
   /** 5. Download a map's images as soon as it is added. */
   downloadImages: boolean;
   /** 6. Measure the map picture from the page. */
@@ -107,7 +103,6 @@ export const DEFAULT_ADDING: Readonly<AddingDefaults> = Object.freeze({
   askFirst: false,
   follow: DEFAULT_FOLLOW,
   pictures: 'site',
-  licence: 'ask',
   downloadImages: false,
   measure: false,
   oneTitle: true,
@@ -136,8 +131,6 @@ function partOf(key: keyof AddingDefaults, value: unknown): unknown {
       return isPicturesDefault(value) ? value : undefined;
     case 'follow':
       return isFollowLinks(value) ? value : undefined;
-    case 'licence':
-      return value === 'ask' || value === 'none' ? value : undefined;
     case 'look':
       return value === 'press' || value === 'every' ? value : undefined;
     case 'take':
@@ -247,11 +240,6 @@ export const PICTURES_DEFAULT_LABELS: Record<PicturesDefault, string> = {
   shown: 'As the page shows them',
 };
 
-export const LICENCE_DEFAULT_LABELS: Record<LicenceDefault, string> = {
-  ask: 'Ask me each time',
-  none: 'Record none and keep it for my own use',
-};
-
 export const VIDEO_QUALITY_LABELS: Record<VideoQuality, string> = {
   '360': '360p',
   '480': '480p',
@@ -337,8 +325,6 @@ export const DEFAULT_SENTENCES: Record<keyof AddingDefaults, string> = {
   follow: 'Which pages a session reads besides the pages you tick on a wiki.',
   pictures:
     'The size a page’s pictures are kept at when you have not chosen one for its site. No site file says one yet, so “As its site file says” keeps them at full size.',
-  licence:
-    'What happens when a page states no licence and its site’s file says to ask you. This never applies to a site a file refuses, and never fills in a licence.',
   downloadImages:
     'When this is ticked, a map’s images start downloading as soon as the map is added, with the pace set for downloads.',
   measure:
@@ -383,7 +369,6 @@ export function defaultsInWords(used: AddingDefaults, options: { downloads: bool
       used.pictures === 'full' ? 'pictures at full size' : 'pictures as the page shows them',
     );
   }
-  if (used.licence === 'none') words.push('no licence recorded where a site states none');
   if (options.downloads && used.downloadImages) words.push('map images downloaded at once');
   if (options.downloads && used.measure) words.push('map pictures measured from the page');
   if (!used.oneTitle) words.push('sources of one game kept apart');
@@ -425,7 +410,7 @@ export function usedDefaultsLine(
   const changedNow = Object.keys(thisTime).length > 0;
   const lead = changedNow ? 'For this time' : 'Default settings';
   if (words.length === 0) {
-    return `${lead}: each site is read as its file says first, the pages that ticked pages link to are read too, a site that states no licence asks you, and you tick what is added.`;
+    return `${lead}: each site is read as its file says first, the pages that ticked pages link to are read too, and you tick what is added.`;
   }
   return `${lead}: ${words.join('; ')}.`;
 }

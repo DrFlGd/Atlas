@@ -155,7 +155,7 @@ test('this time’s settings are behind “All choices for this time”, and cou
   // The steps show the default settings in a sentence; every choice is one press away.
   await expect(box.getByTestId('adding-this-time')).toHaveCount(0);
   await expect(box.getByTestId('adding-defaults-line-text')).toHaveText(
-    'Default settings: each site is read as its file says first, the pages that ticked pages link to are read too, a site that states no licence asks you, and you tick what is added.',
+    'Default settings: each site is read as its file says first, the pages that ticked pages link to are read too, and you tick what is added.',
   );
   // Saving for later is offered where map images are downloaded; a site's list is a way of its own.
   await expect(box.getByTestId('add-map-save-job')).toHaveCount(DOWNLOADS_BUILD ? 1 : 0);

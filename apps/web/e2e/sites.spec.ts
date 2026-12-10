@@ -536,9 +536,8 @@ test('Settings, Adding: each default setting in a sentence, kept, and back to th
   await expect(adding.getByTestId('setting-adding-way-sentence')).toContainText(
     'A way the site’s file does not offer is never used.',
   );
-  await expect(adding.getByTestId('setting-adding-licence-sentence')).toContainText(
-    'never fills in a licence',
-  );
+  // No default answers for a licence: a page that states none is read, its licence to check.
+  await expect(adding.getByTestId('setting-adding-licence')).toHaveCount(0);
   await expect(adding.getByTestId('setting-adding-oneTitle')).toBeChecked();
   await expect(adding.getByTestId('setting-adding-reset')).toBeDisabled();
   await expect(adding.getByTestId('setting-adding-state')).toHaveText(

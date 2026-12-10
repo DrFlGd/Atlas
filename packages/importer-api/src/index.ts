@@ -1674,13 +1674,17 @@ export interface ImportFailure {
    */
   stop?: boolean;
   /**
-   * The page states no licence the importer can read, and the importer
-   * would read it under what the person answers for its site: an app that
-   * can ask does so (a licence of {@link CONFIRMABLE_LICENCES}, words they
-   * fill in, or no licence), keeps the answer for the site and hands the
-   * same page data to `convert` again with
-   * {@link ImportContext.confirmedLicence}, fetching nothing again. Without
-   * an answer nothing is kept. Other apps show the message.
+   * The page states no licence the importer can read, and nothing answers
+   * for its site yet (neither the person nor its site rules file): the
+   * importer would read it under an answer for the site. Atlas never waits
+   * on the person for one: it hands the same page data to `convert` again
+   * at once with {@link ImportContext.confirmedLicence} of no licence
+   * recorded (`basis: 'none'`), fetching nothing again, and marks the site
+   * "licence to check". The person sets the site's licence later (a
+   * licence of {@link CONFIRMABLE_LICENCES}, words they fill in, or no
+   * licence), on the wiki's screen or where the game is exported, and its
+   * games are built again from their saved pages. Other apps show the
+   * message.
    */
   askLicence?: boolean;
 }

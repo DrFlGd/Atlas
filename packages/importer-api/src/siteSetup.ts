@@ -257,7 +257,7 @@ export type SetupType = 'wiki' | 'guide' | 'map';
 /** Where the list of the site's pages comes from. */
 export type SetupContents = 'sitemap' | 'menu' | 'links';
 
-/** What the person answered for the licence: ask at the first page, a known licence, or none recorded. */
+/** What the person answered for the licence: to check (`ask`), a known licence, or none recorded. */
 export type SetupLicence = 'ask' | 'known' | 'blank';
 
 /** The answers of "Set up this site", from which the file is made ({@link setupRules}). */
@@ -377,7 +377,7 @@ const waysWithFirst = (first: ReadingWay): ReadingWay[] => [
 /**
  * The first answers, from what the importer suggested of the page (or
  * nothing, when the person answers without the page): its likeliest
- * choices, the reader's pace, "Ask me" for the licence, and the reading in
+ * choices, the reader's pace, the licence to check (`ask`), and the reading in
  * a window first when the page looks written by its scripts or showed a
  * check that the reader is a person (`sawCheck`).
  */

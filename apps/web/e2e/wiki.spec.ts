@@ -867,15 +867,15 @@ test.describe('finding by a game’s name, and the default settings of adding', 
     ]);
     await flow(page).getByTestId('library-flow-close').click();
 
-    // A page that states no licence: no question, none recorded, kept for the person's own use.
-    await putSetting(page, 'addingDefaults', { licence: 'none', pictures: 'shown' });
+    // A page that states no licence: no question, read with the licence not stated, to check.
+    await putSetting(page, 'addingDefaults', { pictures: 'shown' });
     await openLibrary(page);
     await page.getByTestId('add-map-url').fill(`${FEN_WIKI}/Pools`);
     await page.getByTestId('add-map-start').click();
     await expect(flow(page)).toHaveAttribute('data-phase', 'done', { timeout: 30_000 });
     await expect(page.getByTestId('licence-question')).toHaveCount(0);
     await expect(page.getByTestId('adding-defaults-line-text')).toHaveText(
-      'Default settings: pictures as the page shows them; no licence recorded where a site states none.',
+      'Default settings: pictures as the page shows them.',
     );
     await flow(page).getByTestId('library-flow-close').click();
 

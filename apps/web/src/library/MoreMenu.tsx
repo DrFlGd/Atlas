@@ -75,7 +75,7 @@ export function MoreMenu({
   );
   const busy = useAtlas((s) => s.library?.busy.includes(id) ?? false);
   // A session of reading pages, or a game built again, is going: nothing is started again meanwhile.
-  const reading = useImport((s) => sessionGoing(s.phase) || s.licenceAsk !== null);
+  const reading = useImport((s) => sessionGoing(s.phase));
   const source = listed?.pages?.[0]?.url ?? listed?.url ?? null;
   // Read from a pack file where it lies: Atlas never changes the file, so
   // nothing that would change the game's own files is offered.

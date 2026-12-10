@@ -259,21 +259,21 @@ The owner is shown every host of a file before the site is switched on. List onl
 
 The licence block has exactly one of five forms. **Write the first form unless the owner told you otherwise.**
 
-| Form                    | Example                                                                                                          | When                                                                                                                            |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Ask the owner           | `{ "ask": true }`                                                                                                | Always, unless the owner gave you one of the answers below. The Importer asks once at the first import                          |
-| Only what a page states | `{ "ask": false }`                                                                                               | The owner wants only pages that state their licence themselves. A page that states none is not read, and the owner is not asked |
-| A known licence         | `{ "known": "CC BY-SA 4.0" }`                                                                                    | The owner confirmed it, or every page states it                                                                                 |
-| Fill in                 | `{ "permission": "Permission from the site's owner for personal use", "from": "A. Person", "on": "2026-11-20" }` | The owner has permission or other terms, and gave you the words                                                                 |
-| Blank                   | `{ "blank": true }`                                                                                              | The owner said to record no licence                                                                                             |
+| Form                    | Example                                                                                                          | When                                                                                                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Licence to check        | `{ "ask": true }`                                                                                                | Always, unless the owner gave you one of the answers below. A page that states none is read with the licence not stated, and the site is marked "licence to check"; nothing waits on the owner |
+| Only what a page states | `{ "ask": false }`                                                                                               | The owner wants only pages that state their licence themselves. A page that states none is not read                                                                                            |
+| A known licence         | `{ "known": "CC BY-SA 4.0" }`                                                                                    | The owner confirmed it, or every page states it                                                                                                                                                |
+| Fill in                 | `{ "permission": "Permission from the site's owner for personal use", "from": "A. Person", "on": "2026-11-20" }` | The owner has permission or other terms, and gave you the words                                                                                                                                |
+| Blank                   | `{ "blank": true }`                                                                                              | The owner said to record no licence                                                                                                                                                            |
 
-- With `ask`, a part read by `rules` may add `"stated": "<selector>"`, the element in which a page states its licence. The Importer then offers that licence first.
+- With `ask`, a part read by `rules` may add `"stated": "<selector>"`, the element in which a page states its licence. The Importer then reads that licence first.
 - `known` takes one of these names exactly: `CC BY-SA 4.0`, `CC BY-SA 3.0`, `CC BY-NC-SA 4.0`, `CC BY-NC-SA 3.0`, `CC BY 4.0`, `CC BY 3.0`, `CC BY-NC 4.0`, `CC0 1.0`.
 - Fill in takes `permission` (the words shown under each page, at most 200 characters) and, if known, `from`, `on` (a date), `address` (where the terms can be read) and `note`.
 - Every form may add `"credit"`, the name to credit under each page, when it is not the site's name. It is shown as written, after "By the contributors of": write `the` before it where the name takes one (`"the Lantern Wiki"`, but `"Lantern Guides"`).
 - `known`, fill in and blank may add `"overridesPage": true`: the licence a page states is then never read, and the file's own answer counts for every page. Use it only for a site whose visible terms contradict the licence link in its pages' head, such as pages whose `<head>` holds a `<link rel="license">` to a Creative Commons deed while the footer every reader sees says the text is under the site's own terms: `{ "blank": true, "overridesPage": true }`. Never use it to keep a site's stated licence out because you prefer another, and quote in your report the owner's words and what the pages' footer says.
 - Fill in and blank mark the game as kept for personal use.
-- A licence a page states wins, unless the block has `"overridesPage": true`. `known`, fill in and blank count for a page that states none (or for every page, with `overridesPage`), and only while the owner has not answered for the site on its screen: the owner's own answer wins over the file's, and the site's screen says when the answer comes from its rules file.
+- The order is: the licence a page states, unless the block has `"overridesPage": true`; else the owner's own answer for the site; else the file's `known`, fill in or blank; else, with `ask` (or no licence block in a reader's defaults), the page is read anyway with the licence not stated, kept for the owner's own use, and the site is marked "licence to check". The Importer never stops a session to ask. The owner sets or changes a site's licence at any time on the wiki's screen, and the export of a game to an `.atlaspack` file shows the form for each site still to check (it does not hold the export back). Setting it builds the site's games again from their saved pages, so the pages already read take it; nothing is downloaded. The site's screen says when the answer comes from its rules file.
 
 The licence is the owner's statement, not yours. If you write anything other than `ask`, quote in your report the owner's words that told you to.
 
@@ -288,7 +288,7 @@ A second shape of the same format gives the defaults of one built-in reader: the
   "readerDefaults": {
     "reader": "example-engine",
     "reading": { "ways": ["fetch", "window", "browse"], "pause": 3 },
-    "notice": "This app does not know these sites, and asks for each one's licence when its pages do not state it.",
+    "notice": "This app does not know these sites. When their pages do not state a licence, each site is marked licence to check.",
     "pictures": { "hosts": ["files.example.net"] },
     "licence": { "ask": true }
   }
@@ -301,7 +301,7 @@ A second shape of the same format gives the defaults of one built-in reader: the
 | `readerDefaults.reading`      | yes    | object                         | The ways, the pause and the addresses kept off, as in `reading`. No `permission`      |
 | `readerDefaults.notice`       | no     | text, at most 500 characters   | The sentence the owner sees for every such site                                       |
 | `readerDefaults.pictures`     | no     | object with `hosts`            | Picture hosts every such site's pages use                                             |
-| `readerDefaults.licence`      | no     | object                         | The licence form for every such site, as in `licence`. Without it the owner is asked  |
+| `readerDefaults.licence`      | no     | object                         | The licence form for every such site, as in `licence`. Without it, as `ask`           |
 | `readerDefaults.layout`       | no     | object                         | The layout section for every such site (see "The layout of the pages")                |
 | `readerDefaults.menu`         | no     | object                         | The menu section for every such site (see "The menu of a wiki")                       |
 | `readerDefaults.pagesInOrder` | no     | `true` or `false`              | Whether every such site's pages are a guide read in order (see "The menu of a wiki")  |
@@ -1451,7 +1451,7 @@ Nothing else is worked out: no formula, no condition, no sum of fields. Check th
 
 ### `licence` and `pictures` of a map part
 
-The licence block of a map part is recorded with the game as the source of its data: a known licence or the words filled in are written under the map's credit, and `ask` records none and asks nothing, as for the maps of the Importer's other readers. `pictures.hosts` names the hosts of the images and of the locations' pictures; the other fields of `pictures` are for pages and are not used.
+The licence block of a map part is recorded with the game as the source of its data: a known licence or the words filled in are written under the map's credit, and `ask` records none, as for the maps of the Importer's other readers. `pictures.hosts` names the hosts of the images and of the locations' pictures; the other fields of `pictures` are for pages and are not used.
 
 **One file for a site with a wiki and a map.** Write both parts in one file. They become two games of the same name: the wiki's pages and the map. The Importer offers to show them under one title, and the links of locations to the wiki's pages then lead to those pages in Atlas.
 
@@ -1529,7 +1529,7 @@ The selectors of `list` count the cells of a row (`td:nth-child(3)`), which "Sel
 
 - `reading.ways` offers `fetch` only. The list and its pictures are not read in a window or as the owner browses.
 - Pictures the Importer cannot cut are left out, and the Importer says which and why, in one sentence each: a picture larger than 268 million pixels in all or 65,535 pixels a side, or one that is not a PNG, JPEG or WebP picture (a GIF, say). The rest of the game is still made.
-- The licence block applies as for a wiki: with `"ask": true` the owner is asked once for the site, and the answer is kept with the game. Write the site's own words about its pictures in `site.notice`, so the owner reads them when the file is added.
+- The licence block applies as for a wiki: with `"ask": true` the pictures are read with the licence not stated and the site is marked "licence to check", until the owner sets it for the site; the answer is kept with the game. Write the site's own words about its pictures in `site.notice`, so the owner reads them when the file is added.
 - The title picture of a game, and any other picture of the list page that no row's `picture` names, is never asked for.
 - "Try on a saved page" tries such a part on a list page the owner saved. Give it the address the page was saved from, with the game's anchor: the trial says which game it found, every map with its name and size, and which pictures would be left out and why. Without the anchor, it names the first anchors the page has.
 
@@ -1647,7 +1647,7 @@ It gives the map "Harbour" with two floors and one location, "Chest", at world x
 **`types`**: `path` every type in the data file, and inside one type `id` (what a location's `type` names), and optionally `name`, `color` (`#rrggbb`), `shown` (whether its locations are shown at first: true, 1 or text other than `0`, `false` and `no`), `names` (the type's name by its `id`, which wins over the data's) and `found`, as for a map read from its data.
 
 - `reading.ways` offers `fetch` only.
-- The model is asked for only once the licence is answered, and only in the desktop app that downloads. A model larger than 1 GB, or in more than 200 pieces, is not read.
+- The model is asked for only after the licence is settled as for a wiki (with `ask`, read with the licence not stated, to check), and only in the desktop app that downloads. A model larger than 1 GB, or in more than 200 pieces, is not read.
 - The model's textures are kept unless `textures` says `average`. A light model of what lies around a map is not read.
 - The original model, as fetched and joined, is kept with the game's saved pages (never in a pack file). "Build again from saved pages" builds each map again from it, as the file says now (other `textures`, say), without downloading it again; reading a map again from its site fetches its model again and keeps the new one in place of the old.
 - A location keeps its id across reads when the data gives each its own (`locations.fields.id`): what the person found stays found when a map is read again or built again.

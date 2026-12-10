@@ -21,7 +21,7 @@
  * - A page answers `{ "title", "body", "links", "licence" }` as the Example
  *   Wiki's do (`example-wiki-importer.js`), with `licence` the address of a
  *   Creative Commons deed when the page states one. A page that states none
- *   asks the person for the wiki's licence (`askLicence`); with what they
+ *   tells the app (`askLicence`), which reads it again with no licence recorded; with what they
  *   answered (`ImportContext.confirmedLicence`) it is read, and its guide
  *   says where the licence came from: confirmed by the person, filled in by
  *   them (`licenseBasis: 'permission'`, the words as the licence's name),
@@ -75,7 +75,7 @@ const LICENCES = {
 };
 
 const NOTICE =
-  'This app does not know this wiki: it reads its pages as it reads the wikis it knows, and asks you for the wiki’s licence when its pages do not state one.';
+  'This app does not know this wiki: it reads its pages as it reads the wikis it knows, and when its pages do not state a licence, reads them with the licence not stated and marks the wiki licence to check.';
 
 /** The made-up wiki farm whose terms allow no programs: read only as the person browses. */
 const BROWSE_ONLY = /\.reading-room\.example$/;
@@ -404,7 +404,7 @@ async function tryReaderPage(
   trial.licence =
     block && 'known' in block
       ? `${block.known}, as the file says.`
-      : 'The page states none, so you would be asked for one.';
+      : 'The page states none, so it would be read with the licence not stated, and the site marked licence to check.';
   trial.layout = {
     read,
     notes,
@@ -755,7 +755,7 @@ async function tryPage(/** @type {SiteTrialRequest} */ request) {
         ? `“${block.permission}”, as the file says.`
         : block && 'blank' in block
           ? 'None recorded, as the file says.'
-          : 'The page states none, so you would be asked for one.';
+          : 'The page states none, so it would be read with the licence not stated, and the site marked licence to check.';
   trial.text = wordsOf(content).slice(0, 600);
   const pictureList = pictures.map((img, n) => {
     const address = absolute(img.getAttribute('src'), url);
@@ -1543,7 +1543,7 @@ const importer = {
       return {
         ok: false,
         message:
-          'This page does not say which licence its wiki is under, so nothing was added until you answer for it.',
+          'This page does not say which licence its wiki is under, and no licence is set for the wiki yet.',
         askLicence: true,
       };
     }

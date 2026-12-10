@@ -234,12 +234,12 @@ export type WayNames = Record<ReadingWay, string>;
 /** The forms of a licence block, in words: the licence step's where it has them. */
 export const LICENCE_FORM_WORDS: Record<LicenceBlockForm, { label: string; says: string }> = {
   ask: {
-    label: 'Ask me',
-    says: 'You are asked once, at the first import, unless a page states its licence.',
+    label: 'Licence to check',
+    says: 'A licence a page states is taken. A page that states none is read with the licence not stated, and the site is marked “licence to check”: set it on the wiki’s screen or when you export it.',
   },
   stated: {
     label: 'Only what a page states',
-    says: 'Only pages that state their licence themselves are read, and you are not asked.',
+    says: 'Only pages that state their licence themselves are read. A page that states none is not read.',
   },
   known: { label: LICENCE_TYPE_LABELS.known, says: LICENCE_TYPE_TEXTS.known },
   permission: { label: LICENCE_TYPE_LABELS.permission, says: LICENCE_TYPE_TEXTS.permission },
@@ -724,7 +724,7 @@ export function readRulesForm(text: string): RulesFormRead {
               field: 'readerDefaults.licence',
               path: [...base, 'licence'],
               label: 'The licence',
-              control: { type: 'licence', unset: 'Not set: you are asked' },
+              control: { type: 'licence', unset: 'Not set: licence to check' },
             },
           ]),
           also: alsoOf('defaults', defaults),

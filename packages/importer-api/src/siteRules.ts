@@ -3487,8 +3487,9 @@ export function siteRulesHosts(rules: SiteRules): string[] {
  * The licence answer a file's licence block gives, as an importer hands it
  * to the app (`SiteInfo.rulesLicence`): a known licence with its deed,
  * words filled in, or none recorded. Null for `ask` (the page's licence,
- * else the person is asked) and `{ "ask": false }` (the page's licence
- * only), which answer nothing for the site.
+ * else the person's answer for the site, else read with the licence not
+ * stated and the site marked "licence to check") and `{ "ask": false }`
+ * (the page's licence only), which answer nothing for the site.
  */
 export function rulesLicenceOfBlock(block: SiteRulesLicence | undefined): RulesLicence | null {
   if (!block) return null;

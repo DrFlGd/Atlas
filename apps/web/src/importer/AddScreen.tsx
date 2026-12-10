@@ -625,7 +625,6 @@ function AfterChoices({
               'way',
               'follow',
               'pictures',
-              'licence',
               'oneTitle',
               'look',
               'take',

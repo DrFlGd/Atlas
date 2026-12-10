@@ -8,7 +8,8 @@ import { InfoTip, SplitBar, StateDot } from '../importer/ui';
 import { answerCodeOf, answerWords } from '../state/importsView';
 import { MarkdownBody } from '../components/MarkdownBody';
 import { SelectShown } from '../components/SelectShown';
-import { LicenceQuestion, WikiReading } from '../components/SiteReading';
+import { WikiReading } from '../components/SiteReading';
+import { licenceToCheck } from '../state/licenceCheck';
 import type { ListedPack, PackDetails } from '../desktop';
 import { notify, switchGame } from '../state/actions';
 import { followFor, useUsedAdding, wayFor } from '../state/addingDefaults';
@@ -251,13 +252,17 @@ export function WikiScreen({
       </div>
       <div className="wiki-body">
         <div className="wiki-list touch-scroll" data-testid="wiki-list" data-scroll-root>
-          <LicenceQuestion />
           {source.site ? (
             <WikiReading
               importerId={source.importerId}
               site={source.site}
               disabled={running || browseOn}
               pictures={source.pictures}
+              toCheck={licenceToCheck(
+                listed?.personalUse === true,
+                source.site,
+                notes.sites[source.site.key],
+              )}
             />
           ) : null}
           {contents ? null : (
