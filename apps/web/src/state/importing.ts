@@ -2796,6 +2796,13 @@ async function runPages(
     }
     return keys;
   };
+  /** The limits of the site's rules file this session reached, each logged once. */
+  const limitsNoted = new Set<string>();
+  const noteLimit = (importerId: string, message: string, once: string = message) => {
+    if (limitsNoted.has(once)) return;
+    limitsNoted.add(once);
+    report({ importerId, outcome: 'limit', message });
+  };
   /** Adds the pages a page read links to, as `follow` says, within the go's limit. */
   async function followFrom(
     index: number,
@@ -2808,7 +2815,26 @@ async function runPages(
     const depth = depths[index] ?? 0;
     const inGame = await keysReadInGame(packId, importer.id);
     for (const key of keysOf(url)) inGame.add(key);
-    const { add } = pagesToFollow({
+    // The limits of the site's rules file: how far links are followed, how many pages a session
+    // holds, and how many links of one page the importer hands over (each logged when reached).
+    const limits = sessionLimitsOf(importer, url);
+    if (limits.linksPerPage !== undefined && links.length >= limits.linksPerPage) {
+      noteLimit(
+        importer.id,
+        `the page ${url} has ${limits.linksPerPage} links or more; the site’s rules file lets a session take ${limits.linksPerPage} of one page (pages.limits.linksPerPage)`,
+      );
+    }
+    if (limits.linksAway !== undefined && depth >= limits.linksAway) {
+      if (links.length > 0) {
+        noteLimit(
+          importer.id,
+          `the links of ${url} are not followed: the site’s rules file follows links ${limits.linksAway === 1 ? '1 step' : `${limits.linksAway} steps`} away from the pages ticked at most (contents.follow, pages.limits.linksAway)`,
+          `away:${importer.id}`,
+        );
+      }
+      return;
+    }
+    const found = pagesToFollow({
       follow: follow?.get(importer.id) ?? 'ticked',
       depth,
       links,
@@ -2818,6 +2844,18 @@ async function runPages(
       leftOut: new Set(notes?.leftOut ?? []),
       ...(notes ? { otherNames: notes.otherNames } : {}),
     });
+    let add = found.add;
+    if (limits.pagesPerSession !== undefined) {
+      const room = Math.max(0, limits.pagesPerSession - pages.length);
+      if (add.length > room) {
+        noteLimit(
+          importer.id,
+          `the session holds ${limits.pagesPerSession} pages, the most the site’s rules file allows (pages.limits.pagesPerSession): the pages found past them are listed to tick, not read`,
+          `pages:${importer.id}`,
+        );
+        add = add.slice(0, room);
+      }
+    }
     if (add.length === 0 || !live(id) || run.state.stopRequested) return;
     // A page the wiki's contents list is filed under its heading there.
     const listedPages = new Map(
@@ -4820,6 +4858,30 @@ export function sitePaceOf(importer: AtlasImporter, url: string, info?: SiteInfo
     pauseMs: file?.pauseMs ?? null,
     concurrency: file?.concurrency ?? null,
     fromRulesFile: file?.file ?? null,
+  };
+}
+
+/**
+ * The limits of a session the rules file of the site of `url` sets, as
+ * its importer says them (`SiteInfo`): how many steps of links are
+ * followed from the pages ticked, how many pages one session holds, and
+ * how many links of one page the importer hands over. Each left out where
+ * no file sets it.
+ */
+export function sessionLimitsOf(
+  importer: AtlasImporter,
+  url: string,
+): { linksAway?: number; pagesPerSession?: number; linksPerPage?: number } {
+  let info: SiteInfo | null;
+  try {
+    info = siteInfoOf(importer, url);
+  } catch {
+    info = null;
+  }
+  return {
+    ...(info?.linksAway !== undefined ? { linksAway: info.linksAway } : {}),
+    ...(info?.pagesPerSession !== undefined ? { pagesPerSession: info.pagesPerSession } : {}),
+    ...(info?.linksPerPage !== undefined ? { linksPerPage: info.linksPerPage } : {}),
   };
 }
 

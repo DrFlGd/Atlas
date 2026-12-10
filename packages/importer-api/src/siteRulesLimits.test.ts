@@ -291,6 +291,7 @@ describe('what an importer says of a site', () => {
         windowPauseMs: 0,
         linksAway: 1,
         pagesPerSession: 40,
+        linksPerPage: 300,
       }),
     };
     expect(siteInfoOf(importer, 'https://wiki.example.org/a')).toMatchObject({
@@ -301,6 +302,7 @@ describe('what an importer says of a site', () => {
       windowPauseMs: 0,
       linksAway: 1,
       pagesPerSession: 40,
+      linksPerPage: 300,
     });
     const odd = {
       fetch: { addresses: (url: string) => [url] },
@@ -310,12 +312,14 @@ describe('what an importer says of a site', () => {
         pictureConcurrency: 0,
         waitSeconds: 5,
         stopAfterNoData: 1.5,
+        linksPerPage: 1001,
       }),
     };
     const info = siteInfoOf(odd, 'https://wiki.example.org/a');
     expect(info.pictureConcurrency).toBeUndefined();
     expect(info.waitSeconds).toBeUndefined();
     expect(info.stopAfterNoData).toBeUndefined();
+    expect(info.linksPerPage).toBeUndefined();
   });
 });
 

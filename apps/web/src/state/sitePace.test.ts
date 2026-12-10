@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AtlasImporter } from '@atlas/importer-api';
-import { sitePaceOf, sitePauseMs, siteWaitsOf } from './importing';
+import { sessionLimitsOf, sitePaceOf, sitePauseMs, siteWaitsOf } from './importing';
 import { RUN_PAUSE_MS } from './importRun';
 import { applySitesTo, rulesPaceFor, rulesWaitsFor } from './siteRules';
 
@@ -123,6 +123,28 @@ describe('the waits and the stop of a site', () => {
       waitSeconds: null,
       stopAfterNoData: null,
       windowPauseMs: null,
+    });
+  });
+});
+
+describe('the limits of a session', () => {
+  it('are what the importer says of the site, and nothing where it says none', () => {
+    const url = 'https://maps.reed.example/a';
+    expect(sessionLimitsOf(mapImporter, url)).toEqual({});
+    const own = {
+      ...mapImporter,
+      siteInfo: () => ({
+        key: 'maps.reed.example',
+        ways: ['fetch'],
+        linksAway: 1,
+        pagesPerSession: 200,
+        linksPerPage: 50,
+      }),
+    } as unknown as AtlasImporter;
+    expect(sessionLimitsOf(own, url)).toEqual({
+      linksAway: 1,
+      pagesPerSession: 200,
+      linksPerPage: 50,
     });
   });
 });

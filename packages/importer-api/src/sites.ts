@@ -18,6 +18,7 @@ import { isReadingWay, readsInWindow, type ReadingWay } from './fetching';
 import type { AtlasImporter } from './index';
 import {
   MAX_LINKS_AWAY,
+  MAX_LINKS_PER_PAGE,
   MAX_PAGES_PER_SESSION,
   MAX_PICTURE_CONCURRENCY,
   MAX_STOP_AFTER_NO_DATA,
@@ -161,6 +162,12 @@ export interface SiteInfo {
    */
   linksAway?: number;
   pagesPerSession?: number;
+  /**
+   * Optional: the most links of one page the importer hands over
+   * (`pages.limits.linksPerPage`), so that the app can say when a page
+   * reached it.
+   */
+  linksPerPage?: number;
 }
 
 /** Hosts, tool pages and selectors {@link SiteOffline} holds at most. */
@@ -496,6 +503,7 @@ export function siteInfoOf(
     windowPauseMs,
     linksAway,
     pagesPerSession,
+    linksPerPage,
   } = given as Record<string, unknown>;
   const whole = (value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
@@ -551,6 +559,7 @@ export function siteInfoOf(
     ...(whole(windowPauseMs, 0) ? { windowPauseMs } : {}),
     ...(whole(linksAway, 0, MAX_LINKS_AWAY) ? { linksAway } : {}),
     ...(whole(pagesPerSession, 1, MAX_PAGES_PER_SESSION) ? { pagesPerSession } : {}),
+    ...(whole(linksPerPage, 1, MAX_LINKS_PER_PAGE) ? { linksPerPage } : {}),
   };
 }
 

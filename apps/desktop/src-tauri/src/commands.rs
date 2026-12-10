@@ -3494,6 +3494,8 @@ pub enum ImportOutcome {
     UpdateStarted,
     /// A site answered with an error code or not at all.
     Answer,
+    /// A session reached a limit its site's rules file sets (`message` says which).
+    Limit,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3744,6 +3746,15 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
         | ImportOutcome::ListingFailed
         | ImportOutcome::UpdateStarted => return listing_report_line(report),
         ImportOutcome::Answer => return answer_report_line(report),
+        ImportOutcome::Limit => {
+            return (
+                false,
+                format!(
+                    "Session of importer {importer} reached a limit of the site's rules file | {}",
+                    report.message.as_deref().map_or_else(String::new, short)
+                ),
+            );
+        }
     };
     let mut line = format!("Import with importer {importer} {what}");
     if let Some(pack) = &report.pack_id {
@@ -3844,6 +3855,22 @@ mod tests {
         ] {
             assert!(external_url(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn logs_a_limit_a_session_reached() {
+        let report: ImportReport = serde_json::from_str(
+            r#"{"importerId":"wiki","outcome":"limit","message":"the session holds 40 pages"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            import_report_line(&report),
+            (
+                false,
+                "Session of importer wiki reached a limit of the site's rules file | the session holds 40 pages"
+                    .to_owned()
+            )
+        );
     }
 
     #[test]

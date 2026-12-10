@@ -316,7 +316,9 @@ export interface ImportReport {
     /** Reading game pages to update games started. */
     | 'update-started'
     /** A site answered a request with an error code or not at all: `answer` says what came back. */
-    | 'answer';
+    | 'answer'
+    /** A session reached a limit its site's rules file sets: `message` says which. */
+    | 'limit';
   packId?: string;
   mapId?: string;
   message?: string;
