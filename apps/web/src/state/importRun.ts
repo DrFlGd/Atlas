@@ -47,7 +47,10 @@ export const RUN_PAUSE_MS = 3000;
  * Every other page with no pause in its rules waits {@link RUN_PAUSE_MS}.
  */
 export const WINDOW_PAGE_PAUSE_MS = 1000;
-/** Pages in a row that end without their map data before the run stops. */
+/**
+ * Pages in a row that end without their map data before the run stops,
+ * where the site's rules file does not say (`reading.stopAfterNoData`).
+ */
 export const NO_DATA_IN_A_ROW = 2;
 
 // ---------------------------------------------------------------------------
@@ -344,7 +347,13 @@ const isNoData = (page: RunPage | undefined) =>
  * was pressed and pages remain. Otherwise it goes on, or finishes after the
  * last page.
  */
-export function settlePage(run: RunState, index: number, outcome: PageOutcome): RunState {
+export function settlePage(
+  run: RunState,
+  index: number,
+  outcome: PageOutcome,
+  /** Pages in a row without data before the run stops: the site's rules file's (`reading.stopAfterNoData`). */
+  stopAfter: number = NO_DATA_IN_A_ROW,
+): RunState {
   const next = updatePage(run, index, pageState(outcome));
   if (outcome.kind === 'closed') return endRun(next, 'closed');
   if (outcome.kind === 'cancelled') return endRun(next, 'cancelled');
@@ -353,7 +362,7 @@ export function settlePage(run: RunState, index: number, outcome: PageOutcome): 
   if (last) return endRun(next, null);
   let inARow = 0;
   for (let i = index; i >= 0 && isNoData(next.pages[i]); i--) inARow++;
-  if (inARow >= NO_DATA_IN_A_ROW) return endRun(next, 'no-data');
+  if (inARow >= Math.max(1, stopAfter)) return endRun(next, 'no-data');
   if (next.stopRequested) return endRun(next, 'stop');
   return next;
 }
@@ -454,6 +463,12 @@ export interface RunDriver {
   onChange(run: RunState): void;
   /** Called once the pages of one site are all read, before another site's start: close their windows. */
   groupEnded?(): Promise<void>;
+  /**
+   * Optional: pages in a row without data before the run stops, for page
+   * `index` (its site's rules file's `reading.stopAfterNoData`);
+   * {@link NO_DATA_IN_A_ROW} without it.
+   */
+  stopAfterNoData?(index: number): number | null;
 }
 
 /**
@@ -598,12 +613,11 @@ export class ImportRun {
         else if (outcome.kind === 'cancelled') stop('cancelled');
         else if (outcome.kind === 'no-data') {
           const pages = this.state.pages;
-          if (
-            index < pages.length - 1 &&
-            (isNoData(pages[index - 1]) || isNoData(pages[index + 1]))
-          ) {
-            stop('no-data');
-          }
+          // The pages without data in a row this one is among, read at once in either order.
+          let inARow = 1;
+          for (let i = index - 1; i >= 0 && isNoData(pages[i]); i--) inARow++;
+          for (let i = index + 1; i < pages.length && isNoData(pages[i]); i++) inARow++;
+          if (index < pages.length - 1 && inARow >= this.stopAfter(index)) stop('no-data');
         }
       } finally {
         reading--;
@@ -665,6 +679,11 @@ export class ImportRun {
     return this.state;
   }
 
+  /** Pages in a row without data before the run stops, at page `index`: at least 1. */
+  private stopAfter(index: number): number {
+    return Math.max(1, this.driver.stopAfterNoData?.(index) ?? NO_DATA_IN_A_ROW);
+  }
+
   async run(): Promise<RunState> {
     if (typeof this.concurrency === 'function' || this.concurrency > 1) return this.runWorkers();
     for (let index = 0; index < this.state.pages.length; index++) {
@@ -699,7 +718,7 @@ export class ImportRun {
       const outcome = await this.driver.importPage(index, url, (state) => {
         this.set(updatePage(this.state, index, state));
       });
-      let next = settlePage(this.state, index, outcome);
+      let next = settlePage(this.state, index, outcome, this.stopAfter(index));
       if (this.cancelled && next.status === 'running') next = endRun(next, 'cancelled');
       this.set(next);
       if (next.status !== 'running') break;

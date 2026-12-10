@@ -125,6 +125,52 @@ describe('settlePage', () => {
     expect(states(run)).toEqual(['failed', 'added', 'failed', 'failed', 'not-started']);
   });
 
+  it('stops after as many pages in a row without data as the site’s rules file says', () => {
+    let run = newRun([page(1), page(2), page(3), page(4), page(5)]);
+    run = settlePage(run, 0, noData, 3);
+    run = settlePage(run, 1, noData, 3);
+    expect(run.status).toBe('running');
+    run = settlePage(run, 2, noData, 3);
+    expect(run.stopReason).toBe('no-data');
+    // One: the first page without data stops it.
+    expect(settlePage(newRun([page(1), page(2)]), 0, noData, 1).stopReason).toBe('no-data');
+  });
+
+  it('asks the run’s driver how many pages without data stop it', async () => {
+    const outcomes = [noData, noData, noData, added(4), noData];
+    const { run } = fakeRun(outcomes);
+    expect((await run.run()).stopReason).toBe('no-data');
+    const three = new ImportRun(
+      outcomes.map((_, i) => page(i + 1)),
+      0,
+      {
+        importPage: (index) => Promise.resolve(outcomes[index]!),
+        sleep: () => Promise.resolve(),
+        onChange: () => undefined,
+        stopAfterNoData: () => 4,
+      },
+      0,
+    );
+    const final = await three.run();
+    expect(final.stopReason).toBeNull();
+    expect(states(final)).toEqual(['failed', 'failed', 'failed', 'added', 'failed']);
+    // Read at once, too.
+    const workers = new ImportRun(
+      outcomes.map((_, i) => page(i + 1)),
+      0,
+      {
+        importPage: (index) => Promise.resolve(outcomes[index]!),
+        sleep: () => Promise.resolve(),
+        onChange: () => undefined,
+        stopAfterNoData: () => 3,
+      },
+      0,
+      0,
+      2,
+    );
+    expect((await workers.run()).stopReason).toBe('no-data');
+  });
+
   it('does not count a page whose data was refused as one without data', () => {
     let run = newRun([page(1), page(2), page(3)]);
     run = settlePage(run, 0, noData);

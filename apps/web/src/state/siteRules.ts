@@ -538,6 +538,51 @@ export function rulesPaceFor(url: string): RulesPace | null {
   return null;
 }
 
+/** The waits and the stop a site rules file in force sets for a site (see {@link rulesWaitsFor}). */
+export interface RulesWaits {
+  /** The file's name. */
+  file: string;
+  /** How long a window waits for a page's data, in seconds (`reading.waitSeconds`). */
+  waitSeconds?: number;
+  /** Pages in a row without data before a session stops (`reading.stopAfterNoData`). */
+  stopAfterNoData?: number;
+  /** The pause before the kept window moves to the next page, in milliseconds (`reading.windowPauseMs`). */
+  windowPauseMs?: number;
+}
+
+/**
+ * The waits and the stop that a site rules file in force sets for the site
+ * of `url` (`reading.waitSeconds`, `stopAfterNoData`, `windowPauseMs`), as
+ * {@link rulesPaceFor} finds its pace: the person's file first, a map
+ * part's reading first. For an importer with no site rules files of its
+ * own (a map site's). Null when no file in force names the site or sets
+ * none of them.
+ */
+export function rulesWaitsFor(url: string): RulesWaits | null {
+  for (const { file, rules } of siteFilesFor(url)) {
+    const set = rules.parts.flatMap((part) => {
+      if (isVideoPart(part) || !part.reading) return [];
+      const { waitSeconds, stopAfterNoData, windowPauseMs } = part.reading as {
+        waitSeconds?: number;
+        stopAfterNoData?: number;
+        windowPauseMs?: number;
+      };
+      if (waitSeconds === undefined && stopAfterNoData === undefined && windowPauseMs === undefined)
+        return [];
+      return [{ type: part.type, waitSeconds, stopAfterNoData, windowPauseMs }];
+    });
+    const part = set.find((one) => one.type === 'map') ?? set[0];
+    if (!part) continue;
+    return {
+      file,
+      ...(part.waitSeconds !== undefined ? { waitSeconds: part.waitSeconds } : {}),
+      ...(part.stopAfterNoData !== undefined ? { stopAfterNoData: part.stopAfterNoData } : {}),
+      ...(part.windowPauseMs !== undefined ? { windowPauseMs: part.windowPauseMs } : {}),
+    };
+  }
+  return null;
+}
+
 /**
  * The sites whose videos the app reads (a part with `reader: "video"`),
  * from the files switched on: the person's, then the importers' shipped

@@ -204,7 +204,7 @@ import {
   type SiteReading,
 } from './readingWays';
 import { SETTINGS, progressStore } from './services';
-import { applySitesTo, rulesPaceFor, videoSiteOf, videoSitesOn } from './siteRules';
+import { applySitesTo, rulesPaceFor, rulesWaitsFor, videoSiteOf, videoSitesOn } from './siteRules';
 import { closeVideos, startVideos } from './videoImport';
 import { useAtlas } from './store';
 import {
@@ -667,7 +667,12 @@ function readerFor(importer: AtlasImporter, reading: Reading, url: string) {
         : null;
   return {
     pageReader: own ?? part?.pageReader ?? importer.pageReader ?? '() => null',
-    waitSeconds: part?.waitSeconds ?? importer.waitSeconds ?? DEFAULT_WAIT_SECONDS,
+    // The site's rules file's wait (`reading.waitSeconds`) first.
+    waitSeconds:
+      siteWaitsOf(importer, url).waitSeconds ??
+      part?.waitSeconds ??
+      importer.waitSeconds ??
+      DEFAULT_WAIT_SECONDS,
   };
 }
 
@@ -2593,6 +2598,13 @@ async function runPages(
         await closeWorkerWindows();
         workerPaces.clear();
       },
+      // The site's rules file's stop (`reading.stopAfterNoData`).
+      stopAfterNoData: (index) => {
+        const page = pages[index];
+        return page
+          ? siteWaitsOf(page.importer, page.url, sites[index]?.info).stopAfterNoData
+          : null;
+      },
       async importPage(index, url, update, worker) {
         const { importer, listed } = pages[index]!;
         const site = sites[index];
@@ -2758,7 +2770,8 @@ async function runPages(
       return next &&
         keptInWindow(next.importer, next.url, sites[index + 1]?.way) &&
         (windows ?? pageWindows).continues(id, next.importer.id, next.url)
-        ? WINDOW_PAGE_PAUSE_MS
+        ? (siteWaitsOf(page.importer, page.url, sites[index]?.info).windowPauseMs ??
+            WINDOW_PAGE_PAUSE_MS)
         : RUN_PAUSE_MS;
     },
     Math.max(firstPauseMs, pages[0] ? pauseLeft(sitePauseMs(pages[0].importer, pages[0].url)) : 0),
@@ -4807,6 +4820,47 @@ export function sitePaceOf(importer: AtlasImporter, url: string, info?: SiteInfo
     pauseMs: file?.pauseMs ?? null,
     concurrency: file?.concurrency ?? null,
     fromRulesFile: file?.file ?? null,
+  };
+}
+
+/** The waits and the stop of a site as its rules file sets them (see {@link siteWaitsOf}). */
+export interface SiteWaits {
+  /** How long a window waits for a page's data, in seconds; null when no rules file sets it. */
+  waitSeconds: number | null;
+  /** Pages in a row without data before a session stops; null when no rules file sets it. */
+  stopAfterNoData: number | null;
+  /** The pause before the kept window moves to the next page, in milliseconds; null when no file sets it. */
+  windowPauseMs: number | null;
+}
+
+/**
+ * The waits and the stop that the rules file of the site of `url` sets
+ * (`reading.waitSeconds`, `stopAfterNoData`, `windowPauseMs`), found as
+ * {@link sitePaceOf} finds its pace: what the importer says of the site
+ * (`SiteInfo`), else, for an importer without rules files of its own, a
+ * rules file in force that names the site's host. Null for what neither
+ * sets: the app's own values then.
+ */
+export function siteWaitsOf(importer: AtlasImporter, url: string, info?: SiteInfo): SiteWaits {
+  let given: SiteInfo | null = info ?? null;
+  if (!given) {
+    try {
+      given = siteInfoOf(importer, url);
+    } catch {
+      given = null;
+    }
+  }
+  const waits: SiteWaits = {
+    waitSeconds: given?.waitSeconds ?? null,
+    stopAfterNoData: given?.stopAfterNoData ?? null,
+    windowPauseMs: given?.windowPauseMs ?? null,
+  };
+  if (importer.sites) return waits;
+  const file = rulesWaitsFor(url);
+  return {
+    waitSeconds: waits.waitSeconds ?? file?.waitSeconds ?? null,
+    stopAfterNoData: waits.stopAfterNoData ?? file?.stopAfterNoData ?? null,
+    windowPauseMs: waits.windowPauseMs ?? file?.windowPauseMs ?? null,
   };
 }
 
