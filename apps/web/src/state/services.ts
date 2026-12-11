@@ -10,15 +10,31 @@ let persistent = true;
 /** Saves that have started and not finished. */
 let saving = 0;
 
+/** The parts of the app holding changes they save after a short wait (see {@link saveWaits}). */
+const waits = new Set<string>();
+
 /**
  * Says on the page whether a save is under way (`data-saving` on the root
- * element). The app saves without waiting, so whatever is about to reload
- * the page, the browser tests above all, can wait for "false" first: a
- * reload drops a save that has not finished.
+ * element), or waits a moment to start: the app saves without waiting, and
+ * the person's own lists, locations, notes, pages, routes and links are
+ * saved a moment after a change. So whatever is about to reload the page,
+ * the browser tests above all, can wait for "false" first: a reload drops a
+ * save that has not finished, or not begun.
  */
 function showSaving(): void {
   if (typeof document === 'undefined') return;
-  document.documentElement.dataset.saving = saving > 0 ? 'true' : 'false';
+  document.documentElement.dataset.saving = saving > 0 || waits.size > 0 ? 'true' : 'false';
+}
+
+/**
+ * Says that `who` holds changes it saves after a short wait (true), or that
+ * it holds none it can save now (false, once its save is written or has
+ * failed): until then, a save is under way.
+ */
+export function saveWaits(who: string, waiting: boolean): void {
+  if (waiting) waits.add(who);
+  else waits.delete(who);
+  showSaving();
 }
 
 /** `inner`, with its saves counted while they run (see {@link showSaving}). */

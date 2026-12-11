@@ -47,7 +47,7 @@ import {
 import { create } from 'zustand';
 import { desktop } from '../desktop';
 import { sweepOwnPicturesLater } from './ownPictures';
-import { progressStore, SETTINGS } from './services';
+import { progressStore, saveWaits, SETTINGS } from './services';
 import { useAtlas } from './store';
 import type { SaveState } from './ownLists';
 
@@ -310,6 +310,13 @@ let timer: number | undefined;
 let writing: Promise<void> = Promise.resolve();
 let dirty = false;
 
+/** Says no change waits to be saved once the writes asked for are done, unless more came meanwhile. */
+function waitUntilWritten(): void {
+  void writing.then(() => {
+    if (timer === undefined) saveWaits('ownLocations', false);
+  });
+}
+
 function scheduleSave(): void {
   dirty = true;
   set({ save: 'unsaved', saveError: null });
@@ -317,15 +324,22 @@ function scheduleSave(): void {
   timer = window.setTimeout(() => {
     void flushOwnLocations();
   }, SAVE_DELAY_MS);
+  saveWaits('ownLocations', true);
 }
 
 /** Saves what has changed now, after any save under way. */
 export function flushOwnLocations(): Promise<void> {
   window.clearTimeout(timer);
   timer = undefined;
-  if (!dirty) return writing;
+  if (!dirty) {
+    waitUntilWritten();
+    return writing;
+  }
   const { gameId, own } = get();
-  if (!gameId || !canChangeOwnLocations()) return writing;
+  if (!gameId || !canChangeOwnLocations()) {
+    waitUntilWritten();
+    return writing;
+  }
   dirty = false;
   let text: string;
   try {
@@ -333,6 +347,7 @@ export function flushOwnLocations(): Promise<void> {
   } catch (error) {
     set({ save: 'failed', saveError: 'Your locations could not be saved: one is not valid.' });
     console.error(error);
+    waitUntilWritten();
     return writing;
   }
   const keepCopy = keepCopyNext ? new Date().toISOString() : undefined;
@@ -350,6 +365,7 @@ export function flushOwnLocations(): Promise<void> {
         set({ save: 'failed', saveError: error instanceof Error ? error.message : String(error) });
       },
     );
+  waitUntilWritten();
   return writing;
 }
 

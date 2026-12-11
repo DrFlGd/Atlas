@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collectErrors, openMap } from './helpers';
+import { collectErrors, openMap, reloadSaved } from './helpers';
 import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, realErrors, setUp } from './fakeShell';
 import { reportMouse } from './touch';
@@ -63,8 +63,9 @@ test('renames a map and a level in the maps menu, keeps the names, and goes back
   await page.getByTestId('section-progress').click();
   await expect(page.getByTestId('progress-screen')).toContainText('Home island');
 
-  // Kept with the game: a fresh start shows them.
-  await page.reload();
+  // Kept with the game: a fresh start shows them. The names are saved a moment after the change,
+  // so the reload waits for that.
+  await reloadSaved(page);
   menu = await openMenu(page);
   await expect(menu.getByText('Home island')).toBeVisible();
   await expect(menu.getByText('Top tunnels')).toBeVisible();
