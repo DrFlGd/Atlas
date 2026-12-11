@@ -10,6 +10,26 @@ export interface PackLocation {
   categoryId: string;
 }
 
+/**
+ * Waits until the 3D view is at rest after every move made of it so far,
+ * and after more than `after` moves: its status says it came to rest after
+ * as many moves (flights, drags, a controller's stick) as were made, so
+ * neither a move nor the glide that follows one is still going on.
+ */
+export async function sceneAtRest(page: Page, after = -1): Promise<void> {
+  const status = page.getByTestId('scene-status');
+  await expect
+    .poll(
+      () =>
+        status.evaluate((element) => {
+          const { moves = '0', restAfter } = (element as HTMLElement).dataset;
+          return restAfter !== undefined && restAfter === moves ? Number(moves) : -1;
+        }),
+      { timeout: 20_000, message: 'the 3D view at rest after its moves' },
+    )
+    .toBeGreaterThan(after);
+}
+
 /** Collects uncaught page errors and console errors for the lifetime of the page. */
 export function collectErrors(page: Page): string[] {
   const errors: string[] = [];

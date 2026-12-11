@@ -112,6 +112,16 @@ use tiles::DownloadManager;
 /// app's commands answer.
 pub const MAIN_WINDOW: &str = "main";
 
+/// The narrowest the Importer's window goes, in logical pixels: its Import
+/// workspace is made for 1,100 pixels or more and has no narrow layout
+/// (`.import-screen` in the web app's `importer.css`). The viewer keeps the
+/// smaller minimum of `tauri.conf.json`.
+#[cfg(all(feature = "downloads", not(target_os = "android")))]
+const IMPORTER_MIN_WIDTH: f64 = 1100.0;
+/// Its height where `tauri.conf.json` gives none.
+#[cfg(all(feature = "downloads", not(target_os = "android")))]
+const IMPORTER_MIN_HEIGHT: f64 = 480.0;
+
 /// Folder under the app's resource directory that holds bundled packs, one
 /// sub-folder per pack. Each is served as `<scheme URL>/<folder name>/`.
 const BUNDLED_PACKS_DIR: &str = "packs";
@@ -791,6 +801,11 @@ fn create_main_window(app: &App, start: WindowStart) -> tauri::Result<()> {
     let navigation_app = app.handle().clone();
     let new_window_app = app.handle().clone();
     let builder = WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    #[cfg(all(feature = "downloads", not(target_os = "android")))]
+    let builder = builder.min_inner_size(
+        IMPORTER_MIN_WIDTH,
+        config.min_height.unwrap_or(IMPORTER_MIN_HEIGHT),
+    );
     #[cfg(not(target_os = "android"))]
     let builder = background::shell::build_window(builder, start.0, start.1.as_ref());
     #[cfg(target_os = "android")]

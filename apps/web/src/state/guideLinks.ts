@@ -15,7 +15,7 @@ import { notify } from './actions';
 import { titleOf, useGameGroups } from './gameGroups';
 import type { SaveState } from './ownLists';
 import { onPackSaved, packSaves } from './packTurns';
-import { progressStore } from './services';
+import { progressStore, saveWaits } from './services';
 import { useAtlas, type LoadedGame } from './store';
 
 /**
@@ -354,7 +354,15 @@ const SAVE_DELAY_MS = 500;
 let timer: number | undefined;
 let writing: Promise<void> = Promise.resolve();
 let dirty = false;
+
 let keepCopyNext = false;
+
+/** Says no change waits to be saved once the writes asked for are done, unless more came meanwhile. */
+function waitUntilWritten(): void {
+  void writing.then(() => {
+    if (timer === undefined) saveWaits('guideLinks', false);
+  });
+}
 
 function changed(links: GuideLinks): void {
   set({ links, save: 'unsaved', saveError: null });
@@ -363,15 +371,22 @@ function changed(links: GuideLinks): void {
   timer = window.setTimeout(() => {
     void flushGuideLinks();
   }, SAVE_DELAY_MS);
+  saveWaits('guideLinks', true);
 }
 
 /** Saves what has changed now, after any save under way. */
 export function flushGuideLinks(): Promise<void> {
   window.clearTimeout(timer);
   timer = undefined;
-  if (!dirty) return writing;
+  if (!dirty) {
+    waitUntilWritten();
+    return writing;
+  }
   const { gameId, links } = get();
-  if (!gameId || !canChangeGuideLinks()) return writing;
+  if (!gameId || !canChangeGuideLinks()) {
+    waitUntilWritten();
+    return writing;
+  }
   dirty = false;
   let text: string;
   try {
@@ -379,6 +394,7 @@ export function flushGuideLinks(): Promise<void> {
   } catch (error) {
     set({ save: 'failed', saveError: 'Your links could not be saved: they are not valid.' });
     console.error(error);
+    waitUntilWritten();
     return writing;
   }
   const keepCopy = keepCopyNext ? new Date().toISOString() : undefined;
@@ -398,6 +414,7 @@ export function flushGuideLinks(): Promise<void> {
         notify(`Your links between pages and the map could not be saved: ${message}`, 'error');
       },
     );
+  waitUntilWritten();
   return writing;
 }
 

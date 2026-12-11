@@ -22,7 +22,7 @@ import {
 } from './siteRules';
 
 /**
- * The rules file editor, opened from Settings, "Sites": a site rules file
+ * The rules file editor, opened from Site rules: a site rules file
  * as JSON on one side, checked as the person types, and on the other what
  * the reader makes of an example page with the file as it stands (see
  * `library/RulesEditor.tsx`). It is opened on a file of the person's

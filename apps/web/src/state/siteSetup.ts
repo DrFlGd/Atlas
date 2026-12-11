@@ -295,7 +295,7 @@ export async function saveSetup(start: boolean): Promise<void> {
 }
 
 /**
- * Opens the saved file in the rules file editor (in Settings, Sites), with
+ * Opens the saved file in the rules file editor (in Site rules), with
  * the page opened in the window as its example page, and closes the
  * questions.
  */

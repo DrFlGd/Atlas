@@ -226,7 +226,18 @@ pub fn keep(
     let bodies = dir.join(BODIES_DIR);
     fs::create_dir_all(&bodies)
         .map_err(|error| format!("Cannot write the offline copy: {error}"))?;
-    let mut index = store::read_index(pack).unwrap_or_default();
+    let mut index = match store::read_index(pack) {
+        Some(index) => index,
+        // A list that is there but cannot be read (a newer app's, say) is
+        // not replaced by an empty one: that would throw away every body.
+        None if fs::symlink_metadata(dir.join(INDEX_FILE)).is_ok() => {
+            return Err(
+                "Its list of addresses could not be read, so the copy is left as it was."
+                    .to_owned(),
+            );
+        }
+        None => store::Index::default(),
+    };
     for host in hosts {
         if index.hosts.len() < MAX_HOSTS && is_host_name(host) && !index.hosts.contains(host) {
             index.hosts.push(host.clone());
@@ -310,6 +321,13 @@ pub fn keep(
     }
     let text = serde_json::to_vec(&index)
         .map_err(|error| format!("Cannot write the offline copy: {error}"))?;
+    // A list longer than the copy reads back would be read as none at all.
+    if text.len() as u64 > store::MAX_INDEX_BYTES {
+        return Err(
+            "Its list of addresses would be too long, so these pages are not added to it."
+                .to_owned(),
+        );
+    }
     write_atomic(&dir.join(INDEX_FILE), &text)
         .map_err(|error| format!("Cannot write the offline copy: {error}"))?;
     kept.answers = index.answers.len();
@@ -539,6 +557,43 @@ mod tests {
             store::Store::read(&pack).unwrap().index.hide,
             vec!["#notice"]
         );
+        let _ = fs::remove_dir_all(&pack);
+    }
+
+    #[test]
+    fn leaves_a_copy_whose_list_it_cannot_read_as_it_was() {
+        let pack = temp("unread");
+        let answer = Captured {
+            url: "https://builds.example.org/a".to_owned(),
+            content_type: "text/html".to_owned(),
+            body: b"page".to_vec(),
+        };
+        keep(&pack, vec![answer.clone()], &hosts(), &[]).unwrap();
+        let dir = store::store_dir(&pack);
+        let bodies = dir.join(BODIES_DIR);
+        // A list from a newer app: not read, and not replaced by an empty one.
+        let index = dir.join(INDEX_FILE);
+        let newer = fs::read_to_string(&index)
+            .unwrap()
+            .replace("\"version\":1", "\"version\":2");
+        fs::write(&index, &newer).unwrap();
+        let error = keep(
+            &pack,
+            vec![Captured {
+                url: "https://data.example.org/b".to_owned(),
+                body: b"other".to_vec(),
+                ..answer
+            }],
+            &hosts(),
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "Its list of addresses could not be read, so the copy is left as it was."
+        );
+        assert_eq!(fs::read_to_string(&index).unwrap(), newer);
+        assert_eq!(fs::read_dir(&bodies).unwrap().count(), 1);
         let _ = fs::remove_dir_all(&pack);
     }
 

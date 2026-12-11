@@ -872,7 +872,11 @@ function WhatWillHappen({
   );
 }
 
-/** "This site's limits": the three numbers its rules file sets, and the way to its settings. */
+/**
+ * "This site's limits": the three numbers its rules file sets, and the way
+ * to the file in Site rules. Not to an import's Site settings tab: nothing
+ * of the site may be imported yet, and the tab shows the same file.
+ */
 function SiteLimits({ facts }: { facts: SiteFacts }) {
   const sites = useAtlas((s) => __ATLAS_DOWNLOADS__ && sitesOffered(s));
   return (
@@ -911,12 +915,13 @@ function SiteLimits({ facts }: { facts: SiteFacts }) {
           <button
             type="button"
             className="link-button"
+            title="Opens this site’s rules file in Site rules"
             data-testid="add-site-settings"
             onClick={() => {
               openSiteRules(facts.host);
             }}
           >
-            <UiIcon name="filters" size={14} /> Site settings
+            <UiIcon name="filters" size={14} /> Open in Site rules
           </button>
         ) : null}
       </p>

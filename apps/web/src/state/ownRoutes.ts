@@ -8,7 +8,7 @@ import { create } from 'zustand';
 import { desktop } from '../desktop';
 import { notify } from './actions';
 import type { SaveState } from './ownLists';
-import { progressStore } from './services';
+import { progressStore, saveWaits } from './services';
 import { useAtlas, type LoadedGame } from './store';
 
 /**
@@ -202,21 +202,35 @@ let timer: number | undefined;
 let writing: Promise<void> = Promise.resolve();
 let dirty = false;
 
+/** Says no change waits to be saved once the writes asked for are done, unless more came meanwhile. */
+function waitUntilWritten(): void {
+  void writing.then(() => {
+    if (timer === undefined) saveWaits('ownRoutes', false);
+  });
+}
+
 function scheduleSave(): void {
   dirty = true;
   window.clearTimeout(timer);
   timer = window.setTimeout(() => {
     void flushOwnRoutes();
   }, SAVE_DELAY_MS);
+  saveWaits('ownRoutes', true);
 }
 
 /** Saves what has changed now, after any save under way. */
 export function flushOwnRoutes(): Promise<void> {
   window.clearTimeout(timer);
   timer = undefined;
-  if (!dirty) return writing;
+  if (!dirty) {
+    waitUntilWritten();
+    return writing;
+  }
   const { gameId, routes } = get();
-  if (!gameId || !canChangeOwnRoutes()) return writing;
+  if (!gameId || !canChangeOwnRoutes()) {
+    waitUntilWritten();
+    return writing;
+  }
   dirty = false;
   let text: string;
   try {
@@ -224,6 +238,7 @@ export function flushOwnRoutes(): Promise<void> {
   } catch (error) {
     set({ save: 'failed', saveError: 'Your routes could not be saved: they are not valid.' });
     console.error(error);
+    waitUntilWritten();
     return writing;
   }
   const keepCopy = keepCopyNext ? new Date().toISOString() : undefined;
@@ -243,6 +258,7 @@ export function flushOwnRoutes(): Promise<void> {
         notify(`Your routes could not be saved: ${message}`, 'error');
       },
     );
+  waitUntilWritten();
   return writing;
 }
 

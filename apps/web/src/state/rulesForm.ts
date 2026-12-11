@@ -73,8 +73,8 @@ export interface ChoiceOption {
 export type SettingControl =
   /** `reading.ways`: one tick box per way; `required` when a file must give them. */
   | { type: 'ways'; required: boolean }
-  /** `reading.pause`, in seconds. */
-  | { type: 'pause'; min: number; max: number }
+  /** `reading.pause`, in seconds (`unset` says what holds without it). */
+  | { type: 'pause'; min: number; max: number; unset: string }
   /** A whole number from `min` to `max`, in `unit`, or none (`unset` says what then holds). */
   | { type: 'number'; min: number; max: number; unit: string; unset: string }
   /** One of the values the format allows, or none (`unset` says what then holds). */
@@ -142,8 +142,8 @@ export const PERMISSION_SET: SettingSet = {
 
 /** How the pages of a site that keeps its own look are shown at first (`look.shown`), in words. */
 const LOOK_CHOICE_WORDS: readonly ChoiceOption[] = [
-  { value: 'original', label: 'Original page: the page as read, with the site’s own style sheets' },
-  { value: 'wiki', label: 'Wiki’s look: the app’s page in the site’s fonts and colours' },
+  { value: 'original', label: 'Original page, with the site’s style sheets' },
+  { value: 'wiki', label: 'Wiki’s look: the site’s fonts and colours' },
   { value: 'atlas', label: 'Atlas look: the app’s own fonts and colours' },
 ];
 
@@ -207,7 +207,7 @@ const MENU_FROM_WORDS: Record<MenuFrom, string> = {
   side: 'The side menu only',
   both: 'The main part of the home page, then the side menu',
   main: 'The main part of the home page only',
-  top: 'The bar across the top of the pages; Atlas shows it across the top too (the layout “Menu across the top”)',
+  top: 'The bar across the top of the pages',
 };
 
 const LAYOUT_READ_WORDS: Record<LayoutRead, string> = {
@@ -223,7 +223,7 @@ const LAYOUT_PICTURES_WORDS: Record<LayoutPictures, string> = {
 };
 
 const LAYOUT_HIDDEN_WORDS: Record<(typeof LAYOUT_HIDDEN)[number], string> = {
-  leaveOut: 'Left out, except tabs, folds and pop-ups the page shows on request',
+  leaveOut: 'Left out, except tabs, folds and pop-ups',
   keep: 'All kept',
 };
 
@@ -471,7 +471,12 @@ function readingSettings(
       ...at('reading', 'pause'),
       label: 'Legacy pause between pages, in seconds',
       hint: 'This is the old pause field. Set the pause in milliseconds instead; it takes precedence.',
-      control: { type: 'pause', min: READING_PAUSE_SECONDS.min, max: READING_PAUSE_SECONDS.max },
+      control: {
+        type: 'pause',
+        min: READING_PAUSE_SECONDS.min,
+        max: READING_PAUSE_SECONDS.max,
+        unset: 'Not set: the pause in milliseconds, or the reader’s defaults',
+      },
     },
     {
       ...at('reading', 'pauseMs'),
@@ -595,6 +600,7 @@ function readingSettings(
       {
         ...at('menu', 'from'),
         label: 'Where the menu comes from',
+        hint: 'With the bar across the top, Atlas shows the menu across the top too (the layout “Menu across the top”).',
         control: {
           type: 'choice',
           options: options(MENU_FROM, MENU_FROM_WORDS),
@@ -670,6 +676,7 @@ function readingSettings(
       settings.push({
         ...at('layout', 'hidden'),
         label: 'Blocks the browser does not show',
+        hint: 'Left out, the tabs, folds and pop-ups a page shows when you press them are still kept.',
         control: {
           type: 'choice',
           options: options(LAYOUT_HIDDEN, LAYOUT_HIDDEN_WORDS),
@@ -702,7 +709,7 @@ function readingSettings(
       {
         ...at('look', 'shown'),
         label: 'How the pages are shown at first',
-        hint: 'Your own choice in Guides wins.',
+        hint: 'Original page: the page as it was read. Wiki’s look: the app’s page in the site’s fonts and colours. Your own choice in Guides wins.',
         control: {
           type: 'choice',
           options: LOOK_CHOICE_WORDS,
@@ -1282,7 +1289,7 @@ export function valueInWords(setting: Setting, value: unknown, ways: WayNames): 
         )
         .join(', ');
     case 'pause':
-      if (typeof value !== 'number') return 'The app’s own minimum';
+      if (typeof value !== 'number') return unsetInWords(control.unset);
       return value === 1 ? '1 second' : `${value.toLocaleString('en')} seconds`;
     case 'number':
       if (typeof value !== 'number') return unsetInWords(control.unset);

@@ -467,7 +467,7 @@ export function setupProblems(answers: SetupAnswers): SetupProblem[] {
   if (answers.type === 'map') {
     add(
       'what',
-      'A map needs a rules file written by hand: where its data file is and how its locations are written. Use “New rules file…” in Settings, Sites, and choose “A map”.',
+      'A map needs a rules file written by hand: where its data file is and how its locations are written. Use “New rules file…” in Site rules, and choose “A map”.',
     );
   }
   if (!answers.game.trim()) add('game', 'Type the game’s name.');

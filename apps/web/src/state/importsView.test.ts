@@ -5,6 +5,7 @@ import {
   failuresByCode,
   finishedWhen,
   importLive,
+  liveWord,
   matchesImportFilter,
   type ImportFacts,
 } from './importsView';
@@ -58,7 +59,13 @@ describe('importLive', () => {
     expect(one('stopped').state).toBe('needs-you');
     expect(one('stopped').line).toBe('Needs you: the download of pictures stopped');
     expect(one('queued')).toMatchObject({ state: 'waiting', line: 'Waiting to download pictures' });
-    expect(one('paused')).toMatchObject({ state: 'waiting', line: 'Download of pictures paused' });
+    expect(one('paused')).toMatchObject({
+      state: 'waiting',
+      word: 'Paused',
+      line: 'Download of pictures paused',
+    });
+    expect(liveWord(one('queued'))).toBe('Waiting');
+    expect(liveWord(one('paused'))).toBe('Paused');
   });
 
   it('says a job waits its turn or is paused', () => {
@@ -68,7 +75,12 @@ describe('importLive', () => {
     });
     expect(
       importLive({ ...NOTHING, job: { status: 'paused', done: 1200, total: 3000 } }),
-    ).toMatchObject({ state: 'waiting', line: 'Paused at 1,200 of 3,000', share: 0.4 });
+    ).toMatchObject({
+      state: 'waiting',
+      word: 'Paused',
+      line: 'Paused at 1,200 of 3,000',
+      share: 0.4,
+    });
   });
 
   it('says where a session stopped, and counts pages that could not be read', () => {
@@ -84,6 +96,18 @@ describe('importLive', () => {
       line: '6 of 8 pages read',
       share: 0.75,
     });
+  });
+
+  it('says "Not finished", not "Waiting", for pages left unread with nothing waiting to read them', () => {
+    const live = importLive({ ...NOTHING, pages: { total: 8, read: 5, failed: 0 } });
+    expect(liveWord(live)).toBe('Not finished');
+    // What waits its turn still says so.
+    const queued = importLive({
+      ...NOTHING,
+      pages: { total: 8, read: 5, failed: 0 },
+      job: { status: 'queued', done: 0, total: 3 },
+    });
+    expect(liveWord(queued)).toBe('Waiting');
   });
 });
 

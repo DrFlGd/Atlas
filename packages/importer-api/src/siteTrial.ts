@@ -1,6 +1,6 @@
 /**
  * Trying a site rules file on one saved page ("Try on a saved page" under
- * Settings, "Sites", and the editor of a rules file, which tries the file
+ * Site rules, and the editor of a rules file, which tries the file
  * again as it is changed and shows the page as the reader would keep it),
  * and what a file widens against the files an importer
  * comes with. Both are answered by the importer that reads the file

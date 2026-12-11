@@ -13,7 +13,7 @@ import {
 } from './fakeShell';
 
 /**
- * Settings, "Sites": the site rules files the importers read sites by,
+ * Site rules: the site rules files the importers read sites by,
  * against the stand-in shell of `fakeShell.ts` and the made-up "Other
  * wikis" importer (`other-wikis-importer.js` in the importer contract's
  * demo folder), which comes with the defaults of its reader, a file for a

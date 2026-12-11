@@ -24,7 +24,7 @@ import { KIND_LABEL, loadGameFacts } from '../state/gameFacts';
 import { useTitleOf } from '../state/gameGroups';
 import { pauseJob } from '../state/importJobs';
 import { readWikiPages, stopRun, wikiSourceOf, type WikiSource } from '../state/importing';
-import { failuresByCode } from '../state/importsView';
+import { failuresByCode, liveWord } from '../state/importsView';
 import { isActive, type OpenPage } from '../state/jobQueue';
 import {
   setMoreOpen,
@@ -41,7 +41,6 @@ import { useAtlas } from '../state/store';
 import type { WikiFailure } from '../state/wikiNotes';
 import { ReaderRows } from './DownloadsScreen';
 import { SiteSettingsTab } from './SiteSettingsTab';
-import { STATE_WORDS } from './shown';
 import {
   Card,
   Chip,
@@ -240,7 +239,7 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
               {KIND_LABEL[kind]}
             </Chip>
             <StateChip state={live.state} testId="import-state">
-              {STATE_WORDS[live.state]}
+              {liveWord(live)}
             </StateChip>
           </div>
           <div className="import-head-line">
@@ -439,7 +438,10 @@ function stagesOf(row: ImportRow, downloads: boolean): Stage[] {
           : 'None listed yet'
         : images?.job
           ? `${images.job.done.toLocaleString('en')} of ${images.job.total.toLocaleString('en')}`
-          : 'When you choose',
+          : // Maps made whole when read (from one picture, say) have no images to download.
+            row.game?.details && !row.game.details.layers.some((layer) => layer.downloadable)
+            ? 'None to download'
+            : 'When you choose',
       state:
         photos && photos.total > 0 && photos.remaining === 0 ? 'done' : fetching ? 'now' : 'todo',
       icon: 'image',

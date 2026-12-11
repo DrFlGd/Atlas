@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { collectErrors, openMap, storedSetting } from './helpers';
+import { collectErrors, openMap, sceneAtRest, storedSetting } from './helpers';
 
 /**
  * Edit locations in the 3D view of a map with a model: the demo's made-up
@@ -68,14 +68,20 @@ async function openKeep(page: Page): Promise<void> {
   });
 }
 
-/** The dots in the view once it is at rest after `move`, in the view's box. */
-async function dotsAfter(page: Page, move: () => Promise<void>) {
+/**
+ * The dots in the view once it is at rest after `move`, in the view's box.
+ * With `flies` (a view button), after the flight it starts: a report of
+ * rest can come after `move` was asked for but before its flight began.
+ */
+async function dotsAfter(page: Page, move: () => Promise<void>, flies = false) {
   const status = page.getByTestId('scene-status');
+  const before = Number((await status.getAttribute('data-moves')) ?? '0');
   await status.evaluate((element) => {
     delete (element as HTMLElement).dataset.onScreen;
   });
   await move();
   await expect(status).toHaveAttribute('data-on-screen', /\[/, { timeout: 15_000 });
+  await sceneAtRest(page, flies ? before : -1);
   return JSON.parse((await status.getAttribute('data-on-screen')) ?? '[]') as {
     id: string;
     x: number;
@@ -127,7 +133,7 @@ async function editFromAbove(page: Page) {
   await expect(page.getByTestId('locations-map-hint')).toHaveText(
     'Press the model to put a location there',
   );
-  return dotsAfter(page, () => page.getByTestId('scene-from-above').click());
+  return dotsAfter(page, () => page.getByTestId('scene-from-above').click(), true);
 }
 
 test.beforeAll(async () => {
@@ -293,7 +299,8 @@ test('with a controller: A puts a location where the crosshair points', async ({
   const dots = await editFromAbove(page);
   // The view starts on a location: open ground near the middle is dragged under the crosshair
   // (a drag moves the ground with the pointer), so the crosshair holds no location. The view
-  // glides on a moment after a move, so the check waits for it to come to rest.
+  // glides on after a move, a frame at a time: on a busy machine, for seconds. So each check
+  // waits for it to come to rest after every move made of it, not for a set time.
   const view = (await page.getByTestId('scene-view').boundingBox())!;
   const middle = { x: view.x + view.width / 2, y: view.y + view.height / 2 };
   const open = await emptyPoint(page, dots, { x: 0.5, y: 0.5 });
@@ -301,13 +308,14 @@ test('with a controller: A puts a location where the crosshair points', async ({
   await page.mouse.down();
   await page.mouse.move(middle.x, middle.y, { steps: 12 });
   await page.mouse.up();
+  await sceneAtRest(page);
   // The controller in hand: the stick just past its dead zone shows the crosshair.
   const reticle = page.getByTestId('pad-reticle');
   const putHere = page.getByTestId('pad-hints').locator('[data-action="open-location"]');
   await setStick(0.35);
   await expect(reticle).toBeVisible();
   await setStick(0);
-  await page.waitForTimeout(700);
+  await sceneAtRest(page);
   await expect(page.getByTestId('pad-reticle-target')).toHaveCount(0);
   await expect(putHere).toContainText('Put here');
   await setButton(0, 1);

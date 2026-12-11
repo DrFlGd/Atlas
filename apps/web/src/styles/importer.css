@@ -876,7 +876,11 @@
   color: var(--atlas-text);
 }
 
-/* The Import workspace is made for a window of 1,100 pixels or more: narrower, it scrolls sideways. */
+/*
+ * The Import workspace is made for a window of 1,100 pixels or more, with no
+ * narrow layout: the Importer's window goes no narrower (IMPORTER_MIN_WIDTH
+ * in the shell's lib.rs). In a narrower browser it scrolls sideways.
+ */
 .import-screen {
   display: flex;
   flex: 1;
@@ -886,8 +890,9 @@
   overflow-x: auto;
 }
 
+/* 1,100 pixels less the rail of the workspace at its left. */
 .import-screen > * {
-  min-width: 1016px;
+  min-width: calc(1100px - var(--touch-rail));
 }
 
 .import-rail {

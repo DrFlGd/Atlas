@@ -7,7 +7,7 @@ import { DOWNLOADS_BUILD, mock, pickSiteFile, realErrors, setUp } from './fakeSh
 
 /**
  * The settings of a site rules file in the rules file editor ("Settings…"
- * in Settings, "Sites"): the file's simple choices as ordinary controls,
+ * in Site rules): the file's simple choices as ordinary controls,
  * beside its JSON, and "Revert to defaults". Against the stand-in shell of
  * `fakeShell.ts` and the made-up "Other wikis" importer, which comes with a
  * file for a made-up wiki, the defaults of its reader and a refusal file.

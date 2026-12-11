@@ -18,7 +18,13 @@ import { useMemo } from 'react';
 import { create } from 'zustand';
 import { applyProgress, goToLocation, goToPoint, notify, setFound } from './actions';
 import { openChecklistPage } from './checklists';
-import { canChangeOwnRoutes, putOwnRoute, useOwnRoutes, whyRoutesCannotChange } from './ownRoutes';
+import {
+  canChangeOwnRoutes,
+  flushOwnRoutes,
+  putOwnRoute,
+  useOwnRoutes,
+  whyRoutesCannotChange,
+} from './ownRoutes';
 import { useAtlas, type AtlasState, type LoadedGame } from './store';
 
 /**
@@ -213,11 +219,15 @@ export function editRoute(routeId: string): void {
   openRoute(routeId);
 }
 
-/** Stops changing a route: the one given, or whichever is changed. */
+/**
+ * Stops changing a route: the one given, or whichever is changed. What
+ * changed is saved at once, as when leaving the list editor.
+ */
 export function stopRouteEditing(routeId?: string): void {
   const { editing, pick } = get();
   if (routeId !== undefined && editing !== routeId) return;
   if (editing !== null || pick !== null) set({ editing: null, pick: null });
+  if (editing !== null) void flushOwnRoutes();
 }
 
 /** What a press on the map does while the route is changed. */
