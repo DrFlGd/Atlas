@@ -109,7 +109,12 @@ describe('reading a file into settings', () => {
       'site',
     ]);
     const pause = settingOf(SHIPPED_TEXT, 'parts[0].reading.pause').setting;
-    expect(pause.control).toEqual({ type: 'pause', min: 1, max: 60 });
+    expect(pause.control).toEqual({
+      type: 'pause',
+      min: 1,
+      max: 60,
+      unset: 'Not set: the pause in milliseconds, or the reader’s defaults',
+    });
     // The width of the site's own pages: whole pixels, measured when the file gives none.
     const site = settingOf(SHIPPED_TEXT, 'parts[0].layout.siteWidth').setting;
     expect(site.control).toEqual({
@@ -361,7 +366,9 @@ describe('against the shipped file', () => {
     );
     const { setting: pause } = settingOf(COPY, 'parts[0].reading.pause');
     expect(valueInWords(pause, 5, WAY_NAMES)).toBe('5 seconds');
-    expect(valueInWords(pause, undefined, WAY_NAMES)).toBe('The app’s own minimum');
+    expect(valueInWords(pause, undefined, WAY_NAMES)).toBe(
+      'not set (the pause in milliseconds, or the reader’s defaults)',
+    );
     const { setting: from } = settingOf(COPY, 'parts[0].menu.from');
     expect(valueInWords(from, undefined, WAY_NAMES)).toBe('not set (the side menu only)');
     // A file of another shape has nothing to compare.

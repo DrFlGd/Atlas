@@ -7,6 +7,7 @@ import {
   filterGames,
   overCap,
   pageAnswers,
+  pageNote,
   goRoom,
   pagesLeft,
   planPick,
@@ -389,20 +390,6 @@ export function UpdateGames({ phase }: { phase: Extract<ImportPhase, { kind: 'up
       </div>
     </section>
   );
-}
-
-/** The state of a page in the choice, in words. */
-function pageNote(page: ChoicePage): { text: string; tone: 'new' | 'added' | 'off' } {
-  if (!page.supported) return { text: 'Not supported yet', tone: 'off' };
-  if (page.added) {
-    return {
-      text: page.unlisted
-        ? 'Already added (will be refreshed); its game page no longer lists it'
-        : 'Already added (will be refreshed)',
-      tone: 'added',
-    };
-  }
-  return { text: 'New', tone: 'new' };
 }
 
 /** What a kind of page is called in the list. */
