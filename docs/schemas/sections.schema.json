@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sections.schema.json",
+  "title": "Atlas sections.json",
+  "description": "sections.json of an Atlas pack folder. Written strictly; see docs/file-formats.md.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:section:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*:guide:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+            },
+            {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*:section:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+            }
+          ]
+        }
+      },
+      "placeByLinks": {
+        "type": "boolean",
+        "const": true
+      },
+      "unheaded": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": ["id", "title", "items"],
+    "additionalProperties": false
+  }
+}

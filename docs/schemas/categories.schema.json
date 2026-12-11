@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "categories.schema.json",
+  "title": "Atlas categories.json",
+  "description": "categories.json of an Atlas pack folder. Written strictly; see docs/file-formats.md.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:cat:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "groupId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:catgroup:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "icon": {
+        "type": "string",
+        "minLength": 1
+      },
+      "color": {
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$"
+      },
+      "trackable": {
+        "type": "boolean"
+      },
+      "defaultVisible": {
+        "type": "boolean"
+      },
+      "picture": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:picture:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      }
+    },
+    "required": ["id", "groupId", "name", "icon", "color", "trackable", "defaultVisible"],
+    "additionalProperties": false
+  }
+}

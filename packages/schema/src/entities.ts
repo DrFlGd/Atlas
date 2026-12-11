@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { anyIdSchema, gameIdSchema, idOf, isOwnId, OWN_ID_PREFIX } from './ids';
+import { anyIdReadSchema, anyIdSchema, gameIdSchema, idOf, isOwnId, OWN_ID_PREFIX } from './ids';
 import { mapLinksReadSchema, mapLinksWriteSchema } from './mapLinks';
 import { toolLinksReadSchema, toolLinksWriteSchema } from './toolLinks';
 import { PAGE_LAYOUTS } from './pageLayout';
@@ -261,7 +261,8 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
    * Maps ids that existed in an earlier pack version to the id that replaces
    * them, so saved progress keyed by an old id can be carried forward.
    */
-  const idMigrationsSchema = z.record(anyIdSchema, anyIdSchema);
+  const anyId = reading ? anyIdReadSchema : anyIdSchema;
+  const idMigrationsSchema = z.record(anyId, anyId);
 
   /**
    * Where another name of a page leads inside the page: by a guide id of
@@ -364,6 +365,15 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
    */
   const pageVideosKeptSchema = z.literal(true);
 
+  /**
+   * The pack has media other than videos (`media.json`, see `media.ts`):
+   * only `true`, set by the tool that writes the list, so an app asks for
+   * the file only when there is one. Optional; an app that does not know
+   * it never asks. Read leniently: a value that cannot be read is left
+   * out. Added without a schema version change.
+   */
+  const mediaKeptSchema = z.literal(true);
+
   const manifestBase = {
     gameId: gameIdSchema,
     /** Display name of the pack. */
@@ -383,6 +393,7 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
     pagesInOrder: reading ? descriptive(pagesInOrderSchema) : pagesInOrderSchema.optional(),
     look: reading ? descriptive(lookKeptSchema) : lookKeptSchema.optional(),
     pageVideos: reading ? descriptive(pageVideosKeptSchema) : pageVideosKeptSchema.optional(),
+    media: reading ? descriptive(mediaKeptSchema) : mediaKeptSchema.optional(),
   };
 
   /** The program that wrote a pack: an app or a command-line tool, and its version. */
@@ -1145,8 +1156,8 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
   /** A directed relation between two pieces of content, e.g. a portal between two locations. */
   const linkSchema = record({
     id: idOf('link'),
-    fromId: anyIdSchema,
-    toId: anyIdSchema,
+    fromId: anyId,
+    toId: anyId,
     /** Free-form relation kind such as "portal" or "requires". */
     kind: nonEmpty,
     label: z.string().optional(),

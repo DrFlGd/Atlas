@@ -2175,6 +2175,8 @@ pub async fn packfile_export_to_packs<R: Runtime>(
             false,
             false,
             include_videos.unwrap_or(false),
+            // A job's pack file leaves out the files of other media (audio).
+            false,
             look,
             &mut |done| turn.update(done),
             &|| turn.cancelled(),
@@ -2220,6 +2222,8 @@ pub async fn packfile_export_to_packs<R: Runtime>(
 /// `packfile::smaller`); the files on this computer stay as they are.
 /// With `include_videos` ("Include videos"), the files of the game's videos
 /// go in too; without it the file lists them without their files. With
+/// `include_media` ("Include audio"), so do the files of its other media
+/// (audio, `media.json`); without it the file lists them without. With
 /// `include_look` ("Include the wiki's own look"), the game's `look.json`
 /// and the pictures and fonts of its look go in too; without it, nothing of
 /// the look.
@@ -2242,6 +2246,7 @@ pub async fn packfile_export<R: Runtime>(
     include_type_pictures: Option<bool>,
     smaller_pictures: Option<bool>,
     include_videos: Option<bool>,
+    include_media: Option<bool>,
     include_look: Option<bool>,
     day: Option<String>,
 ) -> Result<Option<PackFileExported>, String> {
@@ -2320,6 +2325,7 @@ pub async fn packfile_export<R: Runtime>(
             include_type_pictures.unwrap_or(false),
             smaller_pictures.unwrap_or(false),
             include_videos.unwrap_or(false),
+            include_media.unwrap_or(false),
             include_look.unwrap_or(false),
             &mut |done| turn.update(done),
             &|| turn.cancelled(),

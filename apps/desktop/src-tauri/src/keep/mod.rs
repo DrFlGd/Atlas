@@ -1757,6 +1757,8 @@ impl Loop {
             // The files of its videos only when the person ticks "Include
             // videos" (see `plan.rs`).
             videos: lock(&self.inner.state).setting.videos,
+            // The files of other media (audio) stay out, as `source_for`
+            // leaves them: there is no setting for them yet.
             group,
             ..source
         })
@@ -1789,6 +1791,7 @@ impl GameFacts {
             type_pictures: false,
             smaller_pictures: false,
             videos: false,
+            media: false,
             look: false,
             group: None,
         })?;

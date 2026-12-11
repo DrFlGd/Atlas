@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   profileSchema,
   progressKey,
-  progressRecordSchema,
+  progressRecordReadSchema,
   userPresetSchema,
   type Profile,
   type ProgressRecord,
@@ -14,6 +14,12 @@ import type { StoreSnapshot, WriteBatch } from './store';
  * The export file: one JSON document holding one profile or every profile,
  * with progress rows (tombstones included, so a merge can carry deletions)
  * and the user's presets for the games involved.
+ *
+ * `version` changes only when an older app could not read the file right
+ * (see `docs/file-formats.md`). Fields this app does not know are ignored,
+ * and a progress row or preset it cannot read (a state or a kind of record
+ * added later) is left out of the import, not the whole file
+ * ({@link parseExport} counts them as `skipped`).
  */
 export const EXPORT_FORMAT = 'atlas-progress';
 export const EXPORT_VERSION = 1;
@@ -26,7 +32,7 @@ export const exportFileSchema = z
     /** `profile`: one profile; `all`: every profile on the device. */
     scope: z.enum(['profile', 'all']),
     profiles: z.array(profileSchema),
-    progress: z.array(progressRecordSchema),
+    progress: z.array(progressRecordReadSchema),
     presets: z.array(userPresetSchema),
   })
   .superRefine((file, ctx) => {
@@ -88,7 +94,21 @@ export function buildExport(
   };
 }
 
-export type ParseResult = { ok: true; file: ExportFile } | { ok: false; error: string };
+export type ParseResult =
+  | {
+      ok: true;
+      file: ExportFile;
+      /** Progress rows and presets left out because this app cannot read them. */
+      skipped: number;
+    }
+  | { ok: false; error: string };
+
+/** A list of rows without those `schema` cannot read, and how many it left out. */
+function readableRows(rows: unknown, schema: z.ZodType): { rows: unknown; skipped: number } {
+  if (!Array.isArray(rows)) return { rows, skipped: 0 };
+  const kept = rows.filter((row) => schema.safeParse(row).success);
+  return { rows: kept, skipped: rows.length - kept.length };
+}
 
 /** Parses and validates the text of an export file. */
 export function parseExport(text: string): ParseResult {
@@ -106,14 +126,20 @@ export function parseExport(text: string): ParseResult {
   if (version !== EXPORT_VERSION) {
     return { ok: false, error: `Export version ${JSON.stringify(version)} is not supported.` };
   }
-  const result = exportFileSchema.safeParse(raw);
+  const progress = readableRows((raw as { progress?: unknown }).progress, progressRecordReadSchema);
+  const presets = readableRows((raw as { presets?: unknown }).presets, userPresetSchema);
+  const result = exportFileSchema.safeParse({
+    ...(raw as object),
+    progress: progress.rows,
+    presets: presets.rows,
+  });
   if (!result.success) {
     const lines = result.error.issues
       .slice(0, 8)
       .map((issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`);
     return { ok: false, error: `The file is not a valid export:\n${lines.join('\n')}` };
   }
-  return { ok: true, file: result.data };
+  return { ok: true, file: result.data, skipped: progress.skipped + presets.skipped };
 }
 
 export type ImportMode = 'merge' | 'replace';

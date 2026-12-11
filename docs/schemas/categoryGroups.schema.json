@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "categoryGroups.schema.json",
+  "title": "Atlas categoryGroups.json",
+  "description": "categoryGroups.json of an Atlas pack folder. Written strictly; see docs/file-formats.md.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:catgroup:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "order": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": ["id", "name", "order"],
+    "additionalProperties": false
+  }
+}

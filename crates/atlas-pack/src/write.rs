@@ -496,6 +496,7 @@ fn write_pack(
     let header = Header {
         format: FORMAT.to_owned(),
         version: VERSION_WITH_GUIDEBOOKS,
+        minor: 0,
         pack_id: pack.pack_id.clone(),
         title: game_title.to_owned(),
         game: Some(game),

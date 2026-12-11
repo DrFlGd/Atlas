@@ -23,8 +23,9 @@ use std::{
 };
 
 use atlas_pack::{
-    is_video_file_name, MAX_GUIDEBOOK_TEXT_BYTES, MAX_SUBTITLE_BYTES, MAX_VIDEO_BYTES,
-    VERSION_WITH_LOOK, VERSION_WITH_VIDEOS, VIDEOS_FILE,
+    is_media_file_name, is_media_text_name, is_video_file_name, MAX_GUIDEBOOK_TEXT_BYTES,
+    MAX_MEDIA_BYTES, MAX_MEDIA_TEXT_BYTES, MAX_SUBTITLE_BYTES, MAX_VIDEO_BYTES, MEDIA_FILE,
+    VERSION_SKIPS_UNKNOWN, VERSION_WITH_LOOK, VERSION_WITH_MEDIA, VERSION_WITH_VIDEOS, VIDEOS_FILE,
 };
 use serde_json::Value;
 use zip::ZipArchive;
@@ -225,6 +226,8 @@ pub(crate) fn import_with_record(
         | Kind::Guidebook
         | Kind::GuidebookText
         | Kind::Video
+        | Kind::Media
+        | Kind::Unknown
         | Kind::Look => 0,
         Kind::Status(_) => 1,
         Kind::PackFile | Kind::Mine(_) | Kind::MinePicture | Kind::Preview => 2,
@@ -465,6 +468,13 @@ pub(crate) enum Kind {
     /// A picture or font of the wiki's own look, as `look.json` names it
     /// (`look/…`, version 13).
     Look,
+    /// A media file other than a video (audio), its timed text or its
+    /// transcript, as `media.json` names them (`media/…`, version 14).
+    Media,
+    /// From version 14, an entry no list of the file names, with a safe
+    /// name: a part of the format added later, which this app does not
+    /// know. It is passed over: neither written nor served.
+    Unknown,
 }
 
 struct Checked {
@@ -562,6 +572,13 @@ pub(crate) struct Rules {
     /// The pictures and fonts `look.json` names, the only ones of its look
     /// it may hold, and only from the version that has them.
     looks: HashSet<String>,
+    /// The files of the media other than videos `media.json` names, with
+    /// their timed text and transcripts, the only ones it may hold, and
+    /// only from the version that has them.
+    media: HashSet<String>,
+    /// From [`VERSION_SKIPS_UNKNOWN`]: an entry with a safe name that no
+    /// list names is passed over, not refused.
+    skips_unknown: bool,
     /// The manifest says the game was made in the app (`madeInApp`).
     pub(crate) made_in_app: bool,
 }
@@ -634,6 +651,15 @@ impl Rules {
                 refuse(format!(
                     "The {VIDEOS_FILE} in this pack file is not a list."
                 ))
+            })?
+        } else {
+            HashSet::new()
+        };
+        // The files of its other media (audio), likewise.
+        let media = if header.version >= VERSION_WITH_MEDIA && entries.has(MEDIA_FILE) {
+            let text = text_of(entries, MEDIA_FILE)?;
+            named_media_files(&text).ok_or_else(|| {
+                refuse(format!("The {MEDIA_FILE} in this pack file is not a list."))
             })?
         } else {
             HashSet::new()
@@ -712,9 +738,41 @@ impl Rules {
             guidebooks,
             videos,
             looks,
+            media,
+            skips_unknown: header.version >= VERSION_SKIPS_UNKNOWN,
             made_in_app,
         })
     }
+}
+
+/// The files `media.json` names: each entry's `file`, and the `file` of
+/// its timed text (`subtitles`) and transcripts (`transcripts`), that are
+/// names of such files; none when it is not a list.
+pub(crate) fn named_media_files(text: &str) -> Option<HashSet<String>> {
+    let list: Vec<Value> = serde_json::from_str(text).ok()?;
+    let mut files = HashSet::new();
+    for entry in &list {
+        if let Some(file) = entry.get("file").and_then(Value::as_str) {
+            if is_media_file_name(file) && !is_media_text_name(file) {
+                files.insert(file.to_owned());
+            }
+        }
+        for field in ["subtitles", "transcripts"] {
+            for text in entry
+                .get(field)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(file) = text.get("file").and_then(Value::as_str) {
+                    if is_media_text_name(file) {
+                        files.insert(file.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    Some(files)
 }
 
 /// The files `videos.json` names: each video's `file` and its subtitles'
@@ -815,6 +873,7 @@ pub(crate) fn check_entry(
         return Ok(None);
     }
     let kind = classify(name, rules)
+    .or_else(|| (rules.skips_unknown && is_safe_unknown(name)).then_some(Kind::Unknown))
     .ok_or_else(|| {
         refuse(format!(
             "This pack file holds a file that is not part of a pack ({shown}), so it was not imported."
@@ -857,6 +916,24 @@ pub(crate) fn check_entry(
         }
         Kind::Look => {
             if size > crate::wikilook::max_bytes_of(name) {
+                return Err(too_large());
+            }
+            tally.bytes = tally.bytes.saturating_add(size);
+        }
+        Kind::Unknown => {}
+        Kind::Media => {
+            // Stored, so a player reads any part of it.
+            if entry.compression != zip::CompressionMethod::Stored {
+                return Err(refuse(format!(
+                    "{shown} in this pack file is packed in a way Atlas does not read."
+                )));
+            }
+            let limit = if is_media_text_name(name) {
+                MAX_MEDIA_TEXT_BYTES
+            } else {
+                MAX_MEDIA_BYTES
+            };
+            if size > limit {
                 return Err(too_large());
             }
             tally.bytes = tally.bytes.saturating_add(size);
@@ -1016,7 +1093,10 @@ fn check_entries<R: Read + io::Seek>(
             | Kind::Scene
             | Kind::Guidebook
             | Kind::GuidebookText
-            | Kind::Video => {}
+            | Kind::Video
+            | Kind::Media => {}
+            // Passed over: neither read nor written.
+            Kind::Unknown => continue,
             Kind::Look => {
                 // A picture of a look is a PNG and a font starts as its type does; nothing else is taken.
                 let data = read_entry(archive, index, &name, crate::wikilook::max_bytes_of(&name))?;
@@ -1084,6 +1164,7 @@ fn classify(name: &str, rules: &Rules) -> Option<Kind> {
         guidebooks,
         videos,
         looks,
+        media,
         ..
     } = rules;
     // A plain relative path: no `..`, nothing absolute, no drive letter, no
@@ -1118,6 +1199,9 @@ fn classify(name: &str, rules: &Rules) -> Option<Kind> {
     if looks.contains(name) {
         return Some(Kind::Look);
     }
+    if media.contains(name) {
+        return Some(Kind::Media);
+    }
     if let Some(size) = guidebooks.get(name) {
         return Some(if size.is_some() {
             Kind::Guidebook
@@ -1142,6 +1226,19 @@ fn classify(name: &str, rules: &Rules) -> Option<Kind> {
             (kind == Kind::Image || layer.remote) && template.is_tile_of(tile, layer)
         })
         .then_some(kind)
+}
+
+/// Whether an entry no list names may be passed over (from version 14): a
+/// plain relative path, as [`classify`] takes one, in none of the places
+/// whose entries are fixed (the person's own things under `mine/`, the
+/// small pictures) or that are never in a pack file (the page data under
+/// `import/`). Such an entry is a part of the format added later.
+fn is_safe_unknown(name: &str) -> bool {
+    !name.starts_with('/')
+        && relative_path(name).is_some()
+        && !["mine/", "import/", atlas_pack::PREVIEW_DIR]
+            .iter()
+            .any(|place| name.starts_with(place))
 }
 
 /// A layer's tile URL template, to tell whether a name is one of its tiles.

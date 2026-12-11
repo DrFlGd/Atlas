@@ -178,11 +178,11 @@ fn refuses_a_newer_version_and_what_is_no_pack_file() {
     assert_eq!(error.kind(), RefusalKind::NewerFormat);
     assert_eq!(
         error.what(),
-        "This pack file was made by Atlas 9.1.0 x in a newer format (version 14)."
+        "This pack file was made by Atlas 9.1.0 x in a newer format (version 15)."
     );
     assert_eq!(
         error.to_string(),
-        "This pack file was made by Atlas 9.1.0 x in a newer format (version 14). A newer version of this app is needed to open it."
+        "This pack file was made by Atlas 9.1.0 x in a newer format (version 15). A newer version of this app is needed to open it."
     );
     assert_eq!(String::from(error.clone()), error.to_string());
     for (key, value) in [
@@ -547,4 +547,66 @@ fn tells_safe_names_of_model_files() {
     ] {
         assert!(!is_scene_file_name(bad), "{bad}");
     }
+}
+
+#[test]
+fn reads_a_version_14_description_with_media_and_a_later_minor() {
+    let mut header = header_v7();
+    header["version"] = json!(VERSION_WITH_MEDIA);
+    // A later minor version, with what a later app adds: still read.
+    header["minor"] = json!(3);
+    header["contents"]["media"] = json!(4);
+    header["contents"]["mediaFiles"] = json!(1);
+    header["contents"]["podcasts"] = json!(2);
+    header["laterPart"] = json!({"entries": 2});
+    header["source"]["kind"] = json!("game-files");
+    let read = parse_header(&header.to_string()).unwrap();
+    assert_eq!(read.version, 14);
+    assert_eq!(read.minor, 3);
+    assert_eq!(read.contents.media, 4);
+    assert_eq!(read.contents.media_files, 1);
+    // A kind of source this crate does not know reads as unknown.
+    assert_eq!(read.source.kind, SourceKind::Unknown);
+    // Written again, the minor and the counts stay; nothing is written
+    // for what is absent.
+    let written = serde_json::to_value(&read).unwrap();
+    assert_eq!(written["minor"], json!(3));
+    assert_eq!(written["contents"]["mediaFiles"], json!(1));
+    let plain = parse_header(&header_v7().to_string()).unwrap();
+    let written = serde_json::to_value(&plain).unwrap();
+    assert!(written.get("minor").is_none());
+    assert!(written["contents"].get("media").is_none());
+}
+
+#[test]
+fn tells_safe_names_of_media_files() {
+    for name in [
+        "media/theme.m4a",
+        "media/theme.mp3",
+        "media/Theme_2.ogg",
+        "media/a.opus",
+        "media/a.flac",
+        "media/a.wav",
+        "media/theme.en.vtt",
+        "media/theme.en.txt",
+    ] {
+        assert!(is_media_file_name(name), "{name}");
+    }
+    assert!(is_media_text_name("media/theme.en.vtt"));
+    assert!(!is_media_text_name("media/theme.mp3"));
+    for name in [
+        "media/theme.mp4",
+        "media/theme.MP3",
+        "media/.theme.mp3",
+        "media/../theme.mp3",
+        "media/sub/theme.mp3",
+        "media/theme",
+        "videos/theme.mp3",
+        "media/theme.exe",
+        "media/.mp3",
+    ] {
+        assert!(!is_media_file_name(name), "{name}");
+    }
+    let long = format!("media/{}.mp3", "a".repeat(122));
+    assert!(!is_media_file_name(&long));
 }

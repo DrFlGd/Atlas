@@ -7,7 +7,10 @@ import {
   MAP_COLLECTIONS,
   PACK_COLLECTIONS,
   MAX_SCENE_FILE_BYTES,
+  MEDIA_FILE,
+  checkMedia,
   checkPackIntegrity,
+  mediaListSchema,
   packDataSchema,
   sceneFiles,
 } from '@atlas/schema';
@@ -117,6 +120,51 @@ export async function validatePackFolder(dir: string): Promise<FolderReport> {
       // A picture fetched later may be missing until someone downloads it.
       if (picture.remote) continue;
       problems.push(`${picture.id}: ${picture.file} is missing`);
+    }
+  }
+  // Media other than videos (`media.json`): written strictly, said by the
+  // manifest, and each file it names is there.
+  let mediaText: string | null = null;
+  try {
+    mediaText = await readFile(join(dir, MEDIA_FILE), 'utf8');
+  } catch {
+    if (pack.manifest.media === true) problems.push(`manifest.media: ${MEDIA_FILE} is missing`);
+  }
+  if (mediaText !== null) {
+    files.push(MEDIA_FILE);
+    if (pack.manifest.media !== true) {
+      problems.push(`manifest.media: must be true in a pack with ${MEDIA_FILE}`);
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(mediaText);
+    } catch (error) {
+      problems.push(`${MEDIA_FILE}: not JSON (${String(error)})`);
+    }
+    const media = raw === undefined ? null : mediaListSchema.safeParse(raw);
+    if (media && !media.success) {
+      for (const issue of media.error.issues.slice(0, 50)) {
+        problems.push(`media.${issue.path.join('.')}: ${issue.message}`);
+      }
+    } else if (media) {
+      for (const issue of checkMedia(media.data, pack).slice(0, 50)) {
+        problems.push(`${issue.path}: ${issue.message}`);
+      }
+      for (const entry of media.data) {
+        const named = [
+          entry.file,
+          ...(entry.subtitles ?? []).map((subtitle) => subtitle.file),
+          ...(entry.transcripts ?? []).map((transcript) => transcript.file),
+        ];
+        for (const file of named) {
+          if (file === undefined) continue;
+          try {
+            await access(join(dir, file));
+          } catch {
+            problems.push(`${entry.id}: ${file} is missing`);
+          }
+        }
+      }
     }
   }
   for (const map of pack.maps) {

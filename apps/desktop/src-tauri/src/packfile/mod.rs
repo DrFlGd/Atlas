@@ -642,6 +642,8 @@ pub fn count_contents(root: &Path) -> Counts {
         // Counted only for a pack file, as it is written.
         videos: 0,
         video_files: 0,
+        media: 0,
+        media_files: 0,
     }
 }
 
@@ -786,105 +788,170 @@ impl SharedPictures {
     }
 }
 
-/// The videos a pack file carries (see [`PackSource::videos`]): `list` is
-/// the pack's `videos.json` as the file holds it, and `files` the files of
-/// the videos and subtitles it carries; none when the pack has no videos.
+/// The videos a pack file carries (see [`PackSource::videos`]), or its
+/// other media (see [`PackSource::media`]): `list` is the pack's
+/// `videos.json` (or `media.json`) as the file holds it, and `files` the
+/// files of the videos or media and their text files it carries; none
+/// when the pack has no such list.
 pub struct SharedVideos {
     pub list: Vec<Value>,
     pub files: Vec<Entry>,
 }
 
+/// The media other than videos a pack file carries: the same as videos.
+pub type SharedMedia = SharedVideos;
+
 impl SharedVideos {
-    /// The list as the file's `videos.json`.
+    /// The list as the file's `videos.json` (or `media.json`).
     pub fn list_bytes(&self) -> Vec<u8> {
         let mut list =
             serde_json::to_vec_pretty(&Value::Array(self.list.clone())).expect("JSON serialises");
         list.push(b'\n');
         list
     }
+
+    /// How many entries the list has, and how many of them have their
+    /// file in the pack file: what the description counts.
+    pub fn counts(&self) -> (u64, u64) {
+        let kept = self
+            .list
+            .iter()
+            .filter(|entry| entry.get("file").and_then(Value::as_str).is_some())
+            .count();
+        (self.list.len() as u64, kept as u64)
+    }
 }
+
+/// How a list of files with their text files is carried (`videos.json`,
+/// `media.json`).
+struct ListKind {
+    /// The list's name in the pack.
+    file: &'static str,
+    /// Whether a name is that of an entry's own file.
+    is_main: fn(&str) -> bool,
+    /// Whether a name is that of one of its text files.
+    is_text: fn(&str) -> bool,
+    /// The fields of an entry that list its text files, each with `file`.
+    texts: &'static [&'static str],
+}
+
+const VIDEO_LIST: ListKind = ListKind {
+    file: atlas_pack::VIDEOS_FILE,
+    is_main: |name| atlas_pack::is_video_file_name(name) && name.ends_with(".mp4"),
+    is_text: |name| atlas_pack::is_video_file_name(name) && name.ends_with(".vtt"),
+    texts: &["subtitles"],
+};
+
+const MEDIA_LIST: ListKind = ListKind {
+    file: atlas_pack::MEDIA_FILE,
+    is_main: |name| atlas_pack::is_media_file_name(name) && !atlas_pack::is_media_text_name(name),
+    is_text: atlas_pack::is_media_text_name,
+    texts: &["subtitles", "transcripts"],
+};
 
 /// The pack's videos as a pack file carries them: with `include`, each
 /// video's file and subtitles that are here; without it, none, each
 /// video then listed without them and marked as left out of the file.
 pub fn shared_videos(root: &Path, include: bool) -> Result<Option<SharedVideos>, String> {
-    let path = root.join(atlas_pack::VIDEOS_FILE);
+    shared_list(root, &VIDEO_LIST, include)
+}
+
+/// The pack's media other than videos (`media.json`, audio now) as a pack
+/// file carries them, as [`shared_videos`] carries videos: with `include`
+/// ("Include audio"), each entry's file, timed text and transcripts that
+/// are here; without it, none, each entry then listed without them and
+/// marked as left out of the file (`notKept: "leftOut"`).
+pub fn shared_media(root: &Path, include: bool) -> Result<Option<SharedMedia>, String> {
+    shared_list(root, &MEDIA_LIST, include)
+}
+
+fn shared_list(
+    root: &Path,
+    kind: &ListKind,
+    include: bool,
+) -> Result<Option<SharedVideos>, String> {
+    let path = root.join(kind.file);
     if fs::symlink_metadata(&path).is_err() {
         return Ok(None);
     }
-    let Value::Array(videos) = read_json_capped(&path, crate::library::MAX_PACK_FILE_BYTES as u64)?
+    let Value::Array(entries) =
+        read_json_capped(&path, crate::library::MAX_PACK_FILE_BYTES as u64)?
     else {
-        return Err(format!(
-            "The pack's {} is not a list.",
-            atlas_pack::VIDEOS_FILE
-        ));
+        return Err(format!("The pack's {} is not a list.", kind.file));
     };
     let here = |file: &str| -> Option<(PathBuf, u64)> {
-        if !atlas_pack::is_video_file_name(file) {
-            return None;
-        }
         let on_disk = root.join(relative_path(file)?);
         match fs::symlink_metadata(&on_disk) {
             Ok(metadata) if metadata.is_file() => Some((on_disk, metadata.len())),
             _ => None,
         }
     };
-    let mut list = Vec::with_capacity(videos.len());
+    let mut list = Vec::with_capacity(entries.len());
     let mut files = Vec::new();
-    for mut video in videos {
-        let Some(object) = video.as_object_mut() else {
+    for mut entry in entries {
+        let Some(object) = entry.as_object_mut() else {
             continue;
         };
         let file = object
             .get("file")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        match file.as_deref().map(|file| (file, here(file))) {
+        let found = file
+            .as_deref()
+            .map(|file| (file, here(file).filter(|_| (kind.is_main)(file))));
+        match found {
             Some((name, Some((on_disk, size)))) if include => {
                 files.push(Entry {
                     name: name.to_owned(),
                     data: EntryData::File(on_disk),
                     size,
                 });
-                let mut kept = Vec::new();
-                for subtitle in object
-                    .get("subtitles")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default()
-                {
-                    let found = subtitle
-                        .get("file")
-                        .and_then(Value::as_str)
-                        .and_then(|file| here(file).map(|found| (file.to_owned(), found)));
-                    if let Some((name, (on_disk, size))) = found {
-                        files.push(Entry {
-                            name,
-                            data: EntryData::File(on_disk),
-                            size,
-                        });
-                        kept.push(subtitle);
+                for field in kind.texts {
+                    let mut kept = Vec::new();
+                    for text in object
+                        .get(*field)
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default()
+                    {
+                        let found = text
+                            .get("file")
+                            .and_then(Value::as_str)
+                            .filter(|file| (kind.is_text)(file))
+                            .and_then(|file| here(file).map(|found| (file.to_owned(), found)));
+                        if let Some((name, (on_disk, size))) = found {
+                            files.push(Entry {
+                                name,
+                                data: EntryData::File(on_disk),
+                                size,
+                            });
+                            kept.push(text);
+                        }
                     }
-                }
-                if kept.is_empty() {
-                    object.remove("subtitles");
-                } else {
-                    object.insert("subtitles".to_owned(), Value::Array(kept));
+                    if kept.is_empty() {
+                        object.remove(*field);
+                    } else {
+                        object.insert((*field).to_owned(), Value::Array(kept));
+                    }
                 }
             }
             Some(_) => {
                 // Kept on this device, not in the file.
                 object.remove("file");
                 object.remove("bytes");
-                object.remove("subtitles");
+                for field in kind.texts {
+                    object.remove(*field);
+                }
                 object.insert("notKept".to_owned(), Value::from("leftOut"));
                 object.remove("notKeptReason");
             }
             None => {
-                object.remove("subtitles");
+                for field in kind.texts {
+                    object.remove(*field);
+                }
             }
         }
-        list.push(video);
+        list.push(entry);
     }
     Ok(Some(SharedVideos { list, files }))
 }
@@ -899,6 +966,20 @@ pub fn videos_here(root: &Path) -> Result<(u64, u64), String> {
             .filter(|entry| entry.name.ends_with(".mp4"))
             .count() as u64;
         (count, videos.files.iter().map(|entry| entry.size).sum())
+    }))
+}
+
+/// How many media entries other than videos have their file here, and the
+/// bytes of their files, timed text and transcripts: what "Include audio"
+/// would add to a file.
+pub fn media_here(root: &Path) -> Result<(u64, u64), String> {
+    Ok(shared_media(root, true)?.map_or((0, 0), |media| {
+        let count = media
+            .files
+            .iter()
+            .filter(|entry| !atlas_pack::is_media_text_name(&entry.name))
+            .count() as u64;
+        (count, media.files.iter().map(|entry| entry.size).sum())
     }))
 }
 
@@ -1316,6 +1397,12 @@ pub struct PackSource {
     /// videos without their files, each a tile that opens it on the web
     /// (`notKept: "leftOut"`).
     pub videos: bool,
+    /// The person ticked "Include audio": the files of the pack's media
+    /// other than videos (`media.json`, audio now), their timed text and
+    /// transcripts go in the file. Without it the file lists them without
+    /// their files (`notKept: "leftOut"`). Shown only for a pack that has
+    /// such files.
+    pub media: bool,
     /// The person ticked "Include the wiki's own look": the pack's
     /// `look.json` and the pictures and fonts of its `look/` folder go in
     /// the file (see `wikilook.rs`). Without it the file holds nothing of
@@ -1641,6 +1728,11 @@ pub struct ExportOptions {
     /// the bytes of their files and subtitles; 0 when there are none.
     pub videos: u64,
     pub video_bytes: u64,
+    /// The media other than videos whose file is here (audio now), which
+    /// "Include audio" would add, and the bytes of their files, timed text
+    /// and transcripts; 0 when there are none.
+    pub media: u64,
+    pub media_bytes: u64,
     /// The files of the wiki's own look here (`look.json` and its pictures
     /// and fonts), which "Include the wiki's own look" would add, and their
     /// bytes; 0 when the pack has no look.
@@ -1703,11 +1795,14 @@ pub fn export_options(source: &PackSource) -> Result<ExportOptions, String> {
     let shared = shared_pictures(&source.root, &source.images, false)?
         .map_or(Vec::new(), |shared| shared.files);
     let (videos, video_bytes) = videos_here(&source.root)?;
+    let (media, media_bytes) = media_here(&source.root)?;
     let (look_files, look_bytes) = crate::wikilook::look_entries(&source.root)
         .map_or((0, 0), |(files, bytes, _)| (files, bytes));
     Ok(ExportOptions {
         videos,
         video_bytes,
+        media,
+        media_bytes,
         look_files,
         look_bytes,
         own_use_pictures,

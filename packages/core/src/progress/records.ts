@@ -1,4 +1,4 @@
-import { anyIdSchema, gameIdSchema, idOf } from '@atlas/schema';
+import { anyIdReadSchema, anyIdSchema, gameIdSchema, idOf } from '@atlas/schema';
 import { z } from 'zod';
 
 /**
@@ -47,6 +47,13 @@ export const progressRecordSchema = z.object({
   deleted: z.boolean(),
   source: progressSourceSchema,
 });
+
+/**
+ * A progress record as an export file is read: its target may be content
+ * of a kind this app does not know yet (`anyIdReadSchema`), so progress on
+ * it is kept and travels on in the next export.
+ */
+export const progressRecordReadSchema = progressRecordSchema.extend({ targetId: anyIdReadSchema });
 
 /** A filter set the user saved for one game. */
 export const userPresetSchema = z.object({

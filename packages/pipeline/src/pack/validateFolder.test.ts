@@ -119,6 +119,44 @@ describe('validatePackFolder: a game with no map', () => {
     expect((await validatePackFolder(dir)).problems).toEqual([]);
   });
 
+  it('checks media.json: the manifest says it, its entries, and their files', async () => {
+    const dir = await guidesFolder();
+    const manifestFile = join(dir, 'manifest.json');
+    const { readFile } = await import('node:fs/promises');
+    const manifest = JSON.parse(await readFile(manifestFile, 'utf8')) as object;
+    const entry = {
+      id: 'pages:media:bell',
+      type: 'audio',
+      title: 'The bell',
+      file: 'media/bell.mp3',
+      attachedTo: [{ id: 'pages:guide:bells', at: 3 }],
+    };
+    await writeFile(join(dir, 'media.json'), JSON.stringify([entry]));
+    expect((await validatePackFolder(dir)).problems).toEqual([
+      'manifest.media: must be true in a pack with media.json',
+      'pages:media:bell: media/bell.mp3 is missing',
+    ]);
+    await writeFile(manifestFile, JSON.stringify({ ...manifest, media: true }));
+    await mkdir(join(dir, 'media'));
+    await writeFile(join(dir, 'media/bell.mp3'), 'mp3');
+    expect((await validatePackFolder(dir)).problems).toEqual([]);
+    await writeFile(
+      join(dir, 'media.json'),
+      JSON.stringify([{ ...entry, mimeType: 'audio/ogg', loudness: 2 }]),
+    );
+    expect((await validatePackFolder(dir)).problems).toEqual([
+      'media.0: Unrecognized key: "loudness"',
+    ]);
+    await writeFile(join(dir, 'media.json'), JSON.stringify([{ ...entry, mimeType: 'audio/ogg' }]));
+    expect((await validatePackFolder(dir)).problems).toEqual([
+      'media[0].mimeType: must be audio/mpeg, the type of a .mp3 file',
+    ]);
+    await unlink(join(dir, 'media.json'));
+    expect((await validatePackFolder(dir)).problems).toEqual([
+      'manifest.media: media.json is missing',
+    ]);
+  });
+
   it('writes contents and pictures only for a pack that has some', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'atlas-validate-'));
     folders.push(dir);

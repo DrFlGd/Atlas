@@ -17,10 +17,10 @@ use super::{
     preview::make_previews,
     refusal,
     scene::{scene_export, MAPS_FILE, VERSION_WITH_SCENES},
-    shared_pictures_with, shared_videos, smaller, space, type_picture_ids, unavailable, AppInfo,
-    Counts, DirCache, Entry, EntryData, Header, ImagesFacts, LayerFacts, Mine, PackSource,
-    Progress, Stop, CATEGORIES_FILE, FORMAT, HEADER_FILE, MINE_PICTURES_DIR, PICTURES_FILE,
-    ROUTES_FILE, VERSION_WITHOUT_MINE, VERSION_WITH_PREVIEWS, VERSION_WITH_ROUTES,
+    shared_media, shared_pictures_with, shared_videos, smaller, space, type_picture_ids,
+    unavailable, AppInfo, Counts, DirCache, Entry, EntryData, Header, ImagesFacts, LayerFacts,
+    Mine, PackSource, Progress, Stop, CATEGORIES_FILE, FORMAT, HEADER_FILE, MINE_PICTURES_DIR,
+    PICTURES_FILE, ROUTES_FILE, VERSION_WITHOUT_MINE, VERSION_WITH_PREVIEWS, VERSION_WITH_ROUTES,
 };
 use crate::{
     library::PackLock,
@@ -253,14 +253,12 @@ pub fn write_part(
     let with_videos = videos.is_some();
     // What the description counts: the videos listed, and those whose file
     // goes in with them.
-    let (video_count, video_files) = videos.as_ref().map_or((0, 0), |videos| {
-        let kept = videos
-            .list
-            .iter()
-            .filter(|video| video.get("file").and_then(Value::as_str).is_some())
-            .count();
-        (videos.list.len() as u64, kept as u64)
-    });
+    let (video_count, video_files) = videos.as_ref().map_or((0, 0), |videos| videos.counts());
+    // Media other than videos (audio): listed, with their files only when
+    // the person ticked "Include audio".
+    let media = shared_media(&source.root, source.media)?;
+    let with_media = media.is_some();
+    let (media_count, media_files) = media.as_ref().map_or((0, 0), |media| media.counts());
     let pack_entries = pack_file_entries(&source.root)?;
     let with_routes = pack_entries.iter().any(|entry| entry.name == ROUTES_FILE);
     // The wiki's own look: only when the person ticked it, with its files.
@@ -286,6 +284,15 @@ pub fn write_part(
         } else if entry.name == atlas_pack::VIDEOS_FILE {
             if let Some(videos) = &videos {
                 let list = videos.list_bytes();
+                entries.push(Entry {
+                    name: entry.name,
+                    size: list.len() as u64,
+                    data: EntryData::Bytes(list),
+                });
+            }
+        } else if entry.name == atlas_pack::MEDIA_FILE {
+            if let Some(media) = &media {
+                let list = media.list_bytes();
                 entries.push(Entry {
                     name: entry.name,
                     size: list.len() as u64,
@@ -352,6 +359,7 @@ pub fn write_part(
     entries.extend(scenes.files);
     entries.extend(pictures.map(|pictures| pictures.files).unwrap_or_default());
     entries.extend(videos.map(|videos| videos.files).unwrap_or_default());
+    entries.extend(media.map(|media| media.files).unwrap_or_default());
     for (name, path, size) in look.map(|(_, _, files)| files).unwrap_or_default() {
         entries.push(Entry {
             name,
@@ -381,9 +389,12 @@ pub fn write_part(
     };
     let header = Header {
         format: FORMAT.to_owned(),
+        minor: 0,
         // The lowest version that holds what the file carries, so an older
         // app reads every file it can.
-        version: if with_look {
+        version: if with_media {
+            carried.max(atlas_pack::VERSION_WITH_MEDIA)
+        } else if with_look {
             carried.max(atlas_pack::VERSION_WITH_LOOK)
         } else if with_videos {
             carried.max(atlas_pack::VERSION_WITH_VIDEOS)
@@ -414,6 +425,8 @@ pub fn write_part(
             },
             videos: video_count,
             video_files,
+            media: media_count,
+            media_files,
             ..count_contents(&source.root)
         },
         maps,

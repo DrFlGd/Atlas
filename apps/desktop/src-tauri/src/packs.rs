@@ -616,6 +616,13 @@ fn content_type(path: &Path) -> &'static str {
         // The videos of a video guide and their subtitles (see `videos.json`).
         Some("mp4") => "video/mp4",
         Some("vtt") => "text/vtt; charset=utf-8",
+        // Media other than videos, their transcripts (see `media.json`).
+        Some("m4a") => "audio/mp4",
+        Some("mp3") => "audio/mpeg",
+        Some("ogg" | "opus") => "audio/ogg",
+        Some("flac") => "audio/flac",
+        Some("wav") => "audio/wav",
+        Some("txt") => "text/plain; charset=utf-8",
         // The fonts of a wiki's own look (see `wikilook.rs`).
         Some("woff2") => "font/woff2",
         Some("woff") => "font/woff",

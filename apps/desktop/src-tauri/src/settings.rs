@@ -394,6 +394,11 @@ pub struct SharedSettings {
         skip_serializing_if = "Option::is_none"
     )]
     pub linux_app_image: Option<String>,
+    /// Every field of the file this app does not know (one a newer app,
+    /// or another app, wrote), kept as it is and written back with the
+    /// rest, so a change made here never loses another app's setting.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for SharedSettings {
@@ -408,6 +413,7 @@ impl Default for SharedSettings {
             downloads: DownloadSettings::default(),
             site_reader_started_at: None,
             linux_app_image: None,
+            other: serde_json::Map::new(),
         }
     }
 }
@@ -543,6 +549,27 @@ mod tests {
         assert_eq!(read.maps_folder.as_deref(), Some("/maps"));
         assert_eq!(read.locations.len(), 1);
         assert!(!dir.0.join("shared/settings.json.part").exists());
+    }
+
+    #[test]
+    fn keeps_the_fields_of_a_newer_app_through_a_change() {
+        let dir = TempDir::new("settings-newer-fields");
+        let file = SettingsFile::new(dir.0.clone());
+        fs::write(
+            file.path(),
+            r#"{"format":"atlas-settings","version":1,"mapsFolder":null,
+                "audioVolume":0.5,"later":{"a":[1,2]}}"#,
+        )
+        .unwrap();
+        file.update(|s| s.packs_folder = Some("/packs".into()))
+            .unwrap();
+        let written: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(file.path()).unwrap()).unwrap();
+        assert_eq!(written["audioVolume"], serde_json::json!(0.5));
+        assert_eq!(written["later"], serde_json::json!({"a": [1, 2]}));
+        assert_eq!(written["packsFolder"], serde_json::json!("/packs"));
+        // Known fields are not kept twice.
+        assert!(!file.read().other.contains_key("packsFolder"));
     }
 
     #[test]

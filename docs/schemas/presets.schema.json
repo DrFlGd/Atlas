@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "presets.schema.json",
+  "title": "Atlas presets.json",
+  "description": "presets.json of an Atlas pack folder. Written strictly; see docs/file-formats.md.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:preset:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "categoryIds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*:cat:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+        }
+      }
+    },
+    "required": ["id", "name", "categoryIds"],
+    "additionalProperties": false
+  }
+}

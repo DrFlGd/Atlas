@@ -189,6 +189,7 @@ pub fn write_magazine_pack(pack: &MagazinePack, target: &Path) -> Result<Header,
     let header = Header {
         format: FORMAT.to_owned(),
         version: VERSION_WITH_MAGAZINES,
+        minor: 0,
         pack_id: pack.pack_id.clone(),
         title: title.to_owned(),
         game: None,

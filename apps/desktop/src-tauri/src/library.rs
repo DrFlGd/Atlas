@@ -169,6 +169,10 @@ pub const PACK_FILES: &[&str] = &[
     // Videos: the pages of a video guide, and clips pages show (see
     // `videos.json` in the schema package, and `videos.rs`).
     "videos.json",
+    // Media other than videos, audio now (see `media.ts` in the schema
+    // package): a pack file carries the files it names only when the
+    // person ticks "Include audio".
+    "media.json",
     // A wiki's own look (see `wikilook.rs`): a pack file carries it only
     // when the person ticks "Include the wiki's own look".
     "look.json",
@@ -4458,6 +4462,7 @@ mod tests {
             type_pictures: false,
             smaller_pictures: false,
             videos: false,
+            media: false,
             look: false,
             group: None,
         })

@@ -247,6 +247,7 @@ fn folder_source(dir: &Path) -> PackSource {
         type_pictures: false,
         smaller_pictures: false,
         videos: false,
+        media: false,
         look: false,
         group: None,
     }
@@ -545,7 +546,9 @@ fn the_header_says_where_the_data_came_from() {
             guides: 0,
             type_pictures: 0,
             videos: 0,
-            video_files: 0
+            video_files: 0,
+            media: 0,
+            media_files: 0
         }
     );
     // The JSON text uses the documented names.
@@ -624,6 +627,7 @@ fn exports_images_from_the_overlay_of_a_pack_that_comes_with_the_app() {
         type_pictures: false,
         smaller_pictures: false,
         videos: false,
+        media: false,
         look: false,
         group: None,
     };
@@ -1564,6 +1568,7 @@ fn exports_the_own_files_beside_the_game() {
             false,
             false,
             false,
+            false,
             &mut |_| {},
             &|| false,
         )
@@ -1603,6 +1608,7 @@ fn the_game_goes_by_its_group_title_with_or_without_own_files() {
             Detail::Overview,
             &dir.0.join(name),
             include,
+            false,
             false,
             false,
             false,
@@ -2208,6 +2214,7 @@ fn makes_the_pictures_in_the_file_smaller_only_when_asked_and_never_those_here()
     let source = PackSource {
         smaller_pictures: true,
         videos: false,
+        media: false,
         ..folder_source(&pack)
     };
     let exported = run_export(&source, Detail::Overview, &small).unwrap();
@@ -2308,6 +2315,7 @@ fn makes_the_pictures_kept_for_own_use_smaller_too_when_they_go_in() {
         type_pictures: true,
         smaller_pictures: true,
         videos: false,
+        media: false,
         ..folder_source(&pack)
     };
     run_export(&source, Detail::Overview, &file).unwrap();
@@ -2358,6 +2366,7 @@ fn carries_a_gif_that_moves_as_it_is() {
         let source = PackSource {
             smaller_pictures: smaller,
             videos: false,
+            media: false,
             ..folder_source(&pack)
         };
         run_export(&source, Detail::Overview, &file).unwrap();
@@ -2412,6 +2421,7 @@ fn a_location_photo_kept_at_full_size_goes_in_smaller() {
             type_pictures: true,
             smaller_pictures: smaller,
             videos: false,
+            media: false,
             ..folder_source(&pack)
         };
         run_export(&source, Detail::Overview, &file).unwrap();
@@ -2433,6 +2443,7 @@ fn cancelling_while_pictures_are_made_smaller_leaves_nothing() {
     let source = PackSource {
         smaller_pictures: true,
         videos: false,
+        media: false,
         ..folder_source(&pack)
     };
     let asked = Cell::new(0);
@@ -2969,6 +2980,160 @@ fn refuses_small_pictures_that_are_not_listed_or_out_of_place() {
     png[0].1 = b"\x89PNG\r\n\x1a\n".to_vec();
     let error = import_error(&dir.0, "png", &header, &png);
     assert!(error.contains("not the picture"), "{error}");
+}
+
+/// Media other than videos (audio) in a pack folder: one entry with its
+/// file, timed text and transcript, and one whose file was never kept.
+fn write_media(pack: &Path) {
+    put_json(
+        &pack.join("media.json"),
+        &json!([
+            {"id": format!("{ID}:media:theme"), "type": "audio", "title": "The lantern theme",
+             "file": "media/theme.mp3", "mimeType": "audio/mpeg", "bytes": 9, "duration": 201,
+             "subtitles": [{"file": "media/theme.en.vtt", "language": "en"}],
+             "transcripts": [{"file": "media/theme.en.txt", "language": "en"}],
+             "source": {"url": "https://sounds.example.org/lantern/theme", "site": "Example Sounds",
+                        "readAt": "2026-12-11"},
+             "attachedTo": [{"id": format!("{ID}:loc:x1"), "at": 12}]},
+            {"id": format!("{ID}:media:later"), "type": "audio", "title": "Not kept",
+             "notKept": "notAsked"}
+        ]),
+    );
+    put(&pack.join("media/theme.mp3"), b"not audio");
+    put(&pack.join("media/theme.en.vtt"), b"WEBVTT\n");
+    put(&pack.join("media/theme.en.txt"), b"The bell rings.");
+}
+
+#[test]
+fn carries_audio_files_only_when_asked() {
+    let dir = TempDir::new("packfile-media");
+    let pack = dir.0.join("maps/test-valley");
+    write_pack(&pack, "1.0.0");
+    // A pack without media stays at the version of what else it carries.
+    let plain = dir.0.join("plain.atlaspack");
+    let header = run_export(&folder_source(&pack), Detail::Overview, &plain)
+        .unwrap()
+        .header;
+    assert!(header.version < atlas_pack::VERSION_WITH_MEDIA);
+    assert_eq!((header.contents.media, header.contents.media_files), (0, 0));
+    assert_eq!(export_options(&folder_source(&pack)).unwrap().media, 0);
+
+    write_media(&pack);
+    let options = export_options(&folder_source(&pack)).unwrap();
+    assert_eq!((options.media, options.media_bytes), (1, 9 + 7 + 15));
+    // Not ticked: listed, its files left out, version 14.
+    let without = dir.0.join("without.atlaspack");
+    let header = run_export(&folder_source(&pack), Detail::Overview, &without)
+        .unwrap()
+        .header;
+    assert_eq!(header.version, atlas_pack::VERSION_WITH_MEDIA);
+    assert_eq!(header.minor, 0);
+    assert_eq!((header.contents.media, header.contents.media_files), (2, 0));
+    assert!(!entry_names(&without)
+        .keys()
+        .any(|name| name.starts_with("media/")));
+    let list = json_entry(&without, "media.json");
+    assert_eq!(list[0]["notKept"], json!("leftOut"));
+    for field in ["file", "bytes", "subtitles", "transcripts"] {
+        assert!(list[0].get(field).is_none(), "{field}");
+    }
+    assert_eq!(list[0]["attachedTo"][0]["at"], json!(12));
+    assert_eq!(list[1]["notKept"], json!("notAsked"));
+    // Ticked: its files go in, stored, and an import writes them.
+    let with = dir.0.join("with.atlaspack");
+    let source = PackSource {
+        media: true,
+        ..folder_source(&pack)
+    };
+    let header = run_export(&source, Detail::Overview, &with).unwrap().header;
+    assert_eq!((header.contents.media, header.contents.media_files), (2, 1));
+    let names = entry_names(&with);
+    for name in [
+        "media/theme.mp3",
+        "media/theme.en.vtt",
+        "media/theme.en.txt",
+    ] {
+        assert!(names.contains_key(name), "{name}");
+    }
+    let mut archive = ZipArchive::new(fs::File::open(&with).unwrap()).unwrap();
+    assert_eq!(
+        archive.by_name("media/theme.mp3").unwrap().compression(),
+        CompressionMethod::Stored
+    );
+    let maps = dir.0.join("imported");
+    run_import(&with, &maps).unwrap();
+    let files = files_under(&maps.join(ID));
+    assert_eq!(files["media/theme.mp3"], b"not audio");
+    assert_eq!(files["media/theme.en.txt"], b"The bell rings.");
+    assert!(files.contains_key("media.json"));
+    // Videos are untouched by the choice.
+    assert_eq!(
+        (header.contents.videos, header.contents.video_files),
+        (0, 0)
+    );
+}
+
+#[test]
+fn from_version_14_passes_over_parts_it_does_not_know() {
+    let dir = TempDir::new("packfile-later-parts");
+    let (header, entries) = good_file(&dir.0);
+    let mut later = entries.clone();
+    later.push(("maps3d/extra.bin".to_owned(), b"x".to_vec()));
+    later.push(("pictures/not-listed.png".to_owned(), b"x".to_vec()));
+    // Before version 14 such an entry is no part of a pack.
+    let error = import_error(&dir.0, "before", &header, &later);
+    assert!(error.contains("not part of a pack"), "{error}");
+    // From version 14, with a later minor version, it is passed over.
+    let mut newer = header.clone();
+    newer["version"] = json!(atlas_pack::VERSION_SKIPS_UNKNOWN);
+    newer["minor"] = json!(2);
+    newer["laterField"] = json!({"x": 1});
+    let file = dir.0.join("later.atlaspack");
+    let borrowed: Vec<(&str, &[u8])> = later
+        .iter()
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    write_file(&file, &newer, &borrowed);
+    let maps = dir.0.join("maps-later");
+    run_import(&file, &maps).unwrap();
+    let files = files_under(&maps.join(ID));
+    assert!(files.contains_key("manifest.json"));
+    assert!(!files.contains_key("maps3d/extra.bin"));
+    assert!(!files.contains_key("pictures/not-listed.png"));
+    // Read where it lies, it opens, and the part is not served.
+    let checked = crate::packfile::inplace::PackFile::new(
+        file.clone(),
+        crate::packfile::inplace::Pool::shared(),
+    )
+    .check();
+    assert!(checked.is_ok(), "{:?}", checked.err());
+    // What has no place in any pack is still refused.
+    for (i, bad) in [
+        "../outside.json",
+        ".atlas/lock",
+        "tiles/.hidden/0.png",
+        "import/index.json",
+        "mine/other.json",
+        "preview/other.jpg",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut spoiled = entries.clone();
+        spoiled.push(((*bad).to_owned(), b"x".to_vec()));
+        let error = import_error(&dir.0, &format!("later-{i}"), &newer, &spoiled);
+        assert!(
+            error.contains("not part of a pack")
+                || error.contains("outside the pack")
+                || error.contains("out of its place"),
+            "{bad}: {error}"
+        );
+    }
+    // Twice, in another case, is refused too.
+    let mut twice = later.clone();
+    twice.push(("Maps3D/extra.bin".to_owned(), b"x".to_vec()));
+    let error = import_error(&dir.0, "later-twice", &newer, &twice);
+    assert!(error.contains("twice"), "{error}");
 }
 
 // ---------------------------------------------------------------------------

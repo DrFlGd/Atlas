@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "locations.schema.json",
+  "title": "Atlas locations.json",
+  "description": "locations.json of an Atlas pack folder. Written strictly; see docs/file-formats.md.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:loc:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "mapId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:map:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "layerId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:layer:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "x": {
+        "type": "number"
+      },
+      "y": {
+        "type": "number"
+      },
+      "categoryId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:cat:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "regionId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*:region:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "entityIds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*:entity:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+        }
+      },
+      "guideId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*:guide:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "since": {
+        "type": "string",
+        "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$"
+      },
+      "flagId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "photos": {
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "picture": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*:picture:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+            },
+            "spoiler": {
+              "type": "boolean"
+            }
+          },
+          "required": ["picture"],
+          "additionalProperties": false
+        }
+      },
+      "height": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "id",
+      "mapId",
+      "layerId",
+      "x",
+      "y",
+      "categoryId",
+      "regionId",
+      "name",
+      "entityIds",
+      "guideId",
+      "since"
+    ],
+    "additionalProperties": false
+  }
+}

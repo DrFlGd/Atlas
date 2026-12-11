@@ -58,6 +58,10 @@ interface PackShell {
   typePictures: { pictures: number; bytes: number } | null;
   /** Whether each export was asked to include them. */
   exportsIcons: boolean[];
+  /** Audio files (media other than videos) whose file is here: count and bytes. */
+  media: { files: number; bytes: number } | null;
+  /** Whether each export was asked to include them ("Include audio"). */
+  exportsMedia: boolean[];
   /** The pictures to pass on whose file is here, offered at full size or smaller: count and bytes. */
   pictures: { pictures: number; bytes: number } | null;
   /** Whether each export was asked to make the pictures smaller. */
@@ -85,6 +89,8 @@ function installPackShell() {
     exportsPhotos: [],
     typePictures: null,
     exportsIcons: [],
+    media: null,
+    exportsMedia: [],
     pictures: null,
     exportsSmaller: [],
     importMine: null,
@@ -326,6 +332,7 @@ function installPackShell() {
           ...(shell.ownUse
             ? { ownUsePictures: shell.ownUse.pictures, ownUsePictureBytes: shell.ownUse.bytes }
             : {}),
+          ...(shell.media ? { media: shell.media.files, mediaBytes: shell.media.bytes } : {}),
           ...(shell.typePictures
             ? {
                 typePictures: shell.typePictures.pictures,
@@ -344,6 +351,7 @@ function installPackShell() {
         shell.exportsMine.push(withMine);
         shell.exportsPhotos.push(args.includePhotos === true);
         shell.exportsIcons.push(args.includeTypePictures === true);
+        shell.exportsMedia.push(args.includeMedia === true);
         const smaller = args.smallerPictures === true;
         shell.exportsSmaller.push(smaller);
         if (args.id === 'isle-wiki') {
@@ -764,6 +772,35 @@ test('offers the map’s icons in a pack file, off until ticked, and only when t
   await dialog.getByTestId('export-start').click();
   await expect(dialog.getByTestId('export-result')).toContainText('Saved demo-standard.atlaspack');
   expect((await packShell(page)).exportsIcons).toEqual([false, true]);
+  expect(errors).toEqual([]);
+});
+
+test('offers audio files in a pack file, off until ticked, and only when there are any', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await openLibraryGame(page, 'demo');
+  const dialog = page.getByTestId('pack-file-dialog');
+  await libraryMore(page, 'export-pack');
+  await expect(dialog.getByTestId('export-start')).toBeEnabled();
+  await expect(dialog.getByTestId('export-with-media')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await setShell(page, { media: { files: 3, bytes: 4_200_000 } });
+  await libraryMore(page, 'export-pack');
+  const media = dialog.getByTestId('export-with-media');
+  await expect(media).toHaveAccessibleName('Include audio');
+  await expect(media).toHaveAccessibleDescription(/The 3 audio files kept on this computer/);
+  await expect(media).not.toBeChecked();
+  await dialog.getByTestId('export-start').click();
+  await expect(dialog.getByTestId('export-result')).toContainText('Saved demo-standard.atlaspack');
+  await dialog.getByRole('button', { name: 'Done' }).click();
+
+  await libraryMore(page, 'export-pack');
+  await media.check();
+  await dialog.getByTestId('export-start').click();
+  await expect(dialog.getByTestId('export-result')).toContainText('Saved demo-standard.atlaspack');
+  expect((await packShell(page)).exportsMedia).toEqual([false, true]);
   expect(errors).toEqual([]);
 });
 

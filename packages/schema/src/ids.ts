@@ -25,6 +25,10 @@ export const ID_KINDS = {
   route: 'route',
   // Video guides: the videos their pages show (see `videos.json`).
   video: 'video',
+  // Media other than videos (audio now; see `media.json` and `media.ts`).
+  // One kind for every type of media, so a type added later needs no new
+  // kind of id.
+  media: 'media',
 } as const;
 
 export type IdKind = (typeof ID_KINDS)[keyof typeof ID_KINDS];
@@ -46,6 +50,20 @@ export const gameIdSchema = z
 export const anyIdSchema = z
   .string()
   .regex(ANY_ID_PATTERN, 'must look like <gameId>:<kind>:<localId>');
+
+/**
+ * Any content id as a reader takes it: the kind may also be one this app
+ * does not know (`[a-z][a-z0-9-]*`), so a pack or a file that names a kind
+ * of content added later (a link to it, another name of it, progress on
+ * it) is still read. What the id names is then simply not found. Writers
+ * use {@link anyIdSchema}.
+ */
+export const ANY_ID_READ_PATTERN = new RegExp(
+  `^(${GAME_ID_SOURCE}):([a-z][a-z0-9-]{0,39}):(${LOCAL_ID_SOURCE})$`,
+);
+export const anyIdReadSchema = z
+  .string()
+  .regex(ANY_ID_READ_PATTERN, 'must look like <gameId>:<kind>:<localId>');
 
 /** A content id that must be of one specific kind, e.g. `idOf('loc')`. */
 export function idOf(kind: IdKind) {

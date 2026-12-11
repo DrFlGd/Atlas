@@ -65,6 +65,7 @@ A rules file has one of three shapes: a site file (this section), a reader's def
 | --------- | ------ | ------------------------------ | ------------------------------------------------------------------------------ |
 | `format`  | yes    | the text `atlas-site-rules`    | Says what the file is                                                          |
 | `version` | yes    | the number `1`                 | The version of this format                                                     |
+| `minor`   | no     | a whole number, 0 or more      | The minor version of the format the file needs (see "Versions of the format")  |
 | `site`    | yes    | object                         | The site as a whole (next table)                                               |
 | `parts`   | yes    | list of 1 to 6 objects         | One entry per map, wiki or guide                                               |
 | `find`    | no     | object                         | How a game is found on the site by its name (see "Finding a game by its name") |
@@ -104,6 +105,8 @@ Every address in a file is either a full `https://` address on one of `site.host
 Here `example-engine` stands for the name of a built-in reader of your Importer.
 
 **Strict by design.** A field this guide does not name, a value of the wrong form, or a version the Importer does not know makes it refuse the whole file and say which field is wrong. Nothing is guessed and nothing is half used.
+
+**Versions of the format.** This guide describes version 1.0 of the format: every field of version 1 up to Atlas 1.0. `version` changes only for a change an older Importer could not read right, which no change has needed so far. A field added to the format later raises the minor version instead, and a file that uses such a field says so with `minor`: `"minor": 2` for a field of version 1.2. An Importer that reads up to an older minor version refuses such a file with one sentence, that a newer version of the app reads it, rather than a problem for each field it does not know; a file is still checked strictly at every minor version, so a limit an Importer does not know is never skipped. Leave `minor` out of a file that uses only the fields of 1.0 (it then counts as 0). A reader's defaults and a refusal take `minor` too. The minor versions so far: 0, every field of this guide.
 
 ## Parts
 

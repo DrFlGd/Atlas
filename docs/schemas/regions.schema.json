@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "regions.schema.json",
+  "title": "Atlas regions.json",
+  "description": "regions.json of an Atlas pack folder. Written strictly; see docs/file-formats.md.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:region:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "mapId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:map:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "parentId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*:region:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "polygon": {
+        "minItems": 3,
+        "type": "array",
+        "items": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "center": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "items": false,
+        "minItems": 2,
+        "maxItems": 2
+      }
+    },
+    "required": ["id", "mapId", "parentId", "name"],
+    "additionalProperties": false
+  }
+}

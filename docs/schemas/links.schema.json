@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "links.schema.json",
+  "title": "Atlas links.json",
+  "description": "links.json of an Atlas pack folder. Written strictly; see docs/file-formats.md.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:link:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "fromId": {
+        "type": "string",
+        "pattern": "^([a-z0-9][a-z0-9-]*):(map|layer|region|catgroup|cat|loc|entity|checklist|checkitem|guide|link|preset|section|picture|route|video|media):([A-Za-z0-9][A-Za-z0-9_.-]*)$"
+      },
+      "toId": {
+        "type": "string",
+        "pattern": "^([a-z0-9][a-z0-9-]*):(map|layer|region|catgroup|cat|loc|entity|checklist|checkitem|guide|link|preset|section|picture|route|video|media):([A-Za-z0-9][A-Za-z0-9_.-]*)$"
+      },
+      "kind": {
+        "type": "string",
+        "minLength": 1
+      },
+      "label": {
+        "type": "string"
+      }
+    },
+    "required": ["id", "fromId", "toId", "kind"],
+    "additionalProperties": false
+  }
+}
