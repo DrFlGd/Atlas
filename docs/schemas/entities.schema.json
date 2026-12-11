@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "entities.schema.json",
+  "title": "Atlas entities.json",
+  "description": "entities.json of an Atlas pack folder. Written strictly; see docs/file-formats.md.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:entity:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "kind": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": {
+        "type": "string"
+      }
+    },
+    "required": ["id", "name", "kind"],
+    "additionalProperties": false
+  }
+}

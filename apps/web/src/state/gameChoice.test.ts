@@ -10,6 +10,7 @@ import {
   choicePageKey,
   choicePageKeys,
   pageAnswers,
+  pageNote,
   chosenPages,
   filterGames,
   keptCatalogue,
@@ -407,5 +408,26 @@ describe('a list of games', () => {
     expect(keptCatalogue(second, site, `${SITE}/harbours`)).toEqual(second);
     expect(keptCatalogue(second, site)).toBeNull();
     expect(keptCatalogue(second, { ...site, catalogues: () => [] }, `${SITE}/harbours`)).toBeNull();
+  });
+});
+
+describe('pageNote', () => {
+  const recorded = (mapId: string | null) =>
+    choiceGame({
+      key: 'game',
+      title: 'Game',
+      importer: { id: 'any', matches: () => true },
+      packId: 'game',
+      listed: [],
+      recorded: [{ url: `${SITE}/game/page`, mapId }],
+    }).pages[0]!;
+
+  it('says a map its game page no longer lists, and a page its contents no longer list', () => {
+    expect(pageNote(recorded('map-1')).text).toBe(
+      'Already added (will be refreshed); its game page no longer lists it',
+    );
+    expect(pageNote(recorded(null)).text).toBe(
+      'Already added (will be refreshed); its contents no longer list it',
+    );
   });
 });

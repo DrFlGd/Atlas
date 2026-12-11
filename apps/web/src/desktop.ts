@@ -1271,6 +1271,13 @@ export interface PackFileOptions {
   videos?: number;
   videoBytes?: number;
   /**
+   * The media other than videos (audio, `media.json`) whose file is here,
+   * which "Include audio" would add, and the bytes of their files, timed
+   * text and transcripts. None or 0 when the pack has none.
+   */
+  media?: number;
+  mediaBytes?: number;
+  /**
    * The files of the wiki's own look (its `look.json` and the pictures and
    * fonts it needs), which "Include the wiki's own look" would add, and
    * their bytes. None or 0 when the pack has no look.
@@ -2485,8 +2492,9 @@ export interface DesktopBridge {
      * `includeTypePictures` the pictures of the pack's types (the map's
      * icons), which a file otherwise leaves out; with `includeVideos` the
      * files of the pack's videos, which a file otherwise leaves out (each
-     * video is then a tile that opens it on the web). Null when the dialog
-     * was closed.
+     * video is then a tile that opens it on the web); with `includeMedia`
+     * ("Include audio") the files of its other media (`media.json`), which
+     * a file otherwise lists without them. Null when the dialog was closed.
      */
     export(
       packId: string,
@@ -2498,6 +2506,7 @@ export interface DesktopBridge {
       includeTypePictures?: boolean,
       includeVideos?: boolean,
       includeLook?: boolean,
+      includeMedia?: boolean,
       /**
        * The day it is written, as `YYYY-MM-DD` on this computer: the name
        * offered is then `<Game> - <Site> - <day>.atlaspack`.
@@ -2998,6 +3007,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
         includeTypePictures,
         includeVideos,
         includeLook,
+        includeMedia,
         day,
       ) =>
         call('packfile_export', {
@@ -3010,6 +3020,7 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           smallerPictures: smallerPictures ?? false,
           includeVideos: includeVideos ?? false,
           includeLook: includeLook ?? false,
+          includeMedia: includeMedia ?? false,
           ...(day ? { day } : {}),
         }),
       exportToPacks: (id, detail, day, includeVideos) =>

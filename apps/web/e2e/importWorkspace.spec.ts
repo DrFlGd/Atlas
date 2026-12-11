@@ -165,6 +165,30 @@ async function addQuay(page: Page) {
   await expect(view(page)).toHaveAttribute('data-pack', /harbour/);
 }
 
+/**
+ * The choices of the form's selects that do not fit in their select, as
+ * "field: words": a select shows its choice on one line, cut at its edge.
+ */
+const cutChoices = (page: Page) =>
+  page.getByTestId('rules-form-setting').evaluateAll((settings) => {
+    const measure = document.createElement('canvas').getContext('2d')!;
+    const cut: string[] = [];
+    for (const setting of settings) {
+      const select = setting.querySelector('select');
+      if (!select) continue;
+      const style = getComputedStyle(select);
+      measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const room =
+        select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      for (const option of select.options) {
+        if (measure.measureText(option.text).width > room) {
+          cut.push(`${(setting as HTMLElement).dataset.field ?? ''}: ${option.text}`);
+        }
+      }
+    }
+    return cut;
+  });
+
 /** The width of each setting's control in the form, by its field. */
 const controlWidths = (page: Page) =>
   page.getByTestId('rules-form-setting').evaluateAll((settings) =>
@@ -214,6 +238,8 @@ test('Site settings gives every setting room for its control, at a laptop’s wi
     for (const { field, width: wide } of await controlWidths(page)) {
       expect(wide, `${field} at ${width}`).toBeGreaterThan(140);
     }
+    // Every choice of a select shows whole, not cut at its edge.
+    expect(await cutChoices(page), `choices cut at ${width}`).toEqual([]);
   }
 
   // Too narrow for names beside the controls: each name goes above its control, at full width.
@@ -225,6 +251,7 @@ test('Site settings gives every setting room for its control, at a laptop’s wi
   for (const { field, width: wide } of await controlWidths(page)) {
     expect(wide, `${field} at 1040`).toBeGreaterThan(140);
   }
+  expect(await cutChoices(page), 'choices cut at 1040').toEqual([]);
   expect(realErrors(errors)).toEqual([]);
 });
 
@@ -295,6 +322,11 @@ test('More on an import opens its menu there: the Import workspace stays, and Es
     'Choose the pages to refresh or add.',
     { timeout: 30_000 },
   );
+  // The steps say the address was read: the address box shows which one.
+  await expect(page.getByTestId('add-stages').locator('li').first()).toContainText(
+    'Done: the address was read.',
+  );
+  await expect(page.getByTestId('add-map-url')).toHaveValue(/^https:\/\/harbour\.example\.net\//);
   expect(realErrors(errors)).toEqual([]);
 });
 
@@ -313,6 +345,16 @@ test('while steps of adding are shown, the other ways say to press Done first; a
   const from = page.getByTestId('add-limits-from');
   await page.getByTestId('add-map-url').fill('https://harbour.example.net/wiki/Quay');
   await expect(from).toHaveText('From the rules file for Harbour Wiki.');
+  // Its link says where it goes: the file in Site rules (nothing of the site is imported yet,
+  // so there is no import with a Site settings tab to go to).
+  const rules = page.getByTestId('add-site-settings');
+  await expect(rules).toHaveText('Open in Site rules');
+  await rules.click();
+  await expect(page.getByTestId('import-workspace')).toHaveAttribute('data-pane', 'siterules');
+  await expect(page.locator('[data-testid="site-row"][data-focused="true"]')).toContainText(
+    'harbour.example.net',
+  );
+  await openAdd(page);
   // A map site read one window at a time: "1 window", not "1 windows".
   await page.getByTestId('add-map-url').fill(url('test-valley', 'east-field'));
   await expect(page.getByTestId('add-limit-at-once')).toHaveText(/^1\s*window at a time$/);
@@ -333,8 +375,17 @@ test('while steps of adding are shown, the other ways say to press Done first; a
     await expect(tab).toBeDisabled();
     await expect(tab).toHaveAttribute('title', 'Press Done first to add another way');
   }
-  // Done leaves the steps; back on Add, every way can be chosen again.
+  // Done leaves the steps, for the map's import. Its Overview and its Pictures agree: this
+  // stand-in shell lists no layer with a remote source, so it has no map images to download.
   await flow.getByTestId('library-flow-close').click();
+  await expect(view(page)).toHaveAttribute('data-tab', 'overview');
+  await expect(view(page).getByTestId('import-kind')).toHaveText('Maps');
+  await expect(page.getByTestId('import-stages').locator('[data-stage="pictures"]')).toContainText(
+    'None to download',
+  );
+  await page.getByTestId('import-tab-pictures').click();
+  await expect(page.getByTestId('import-no-pictures')).toBeVisible();
+  // Back on Add, every way can be chosen again.
   await openAdd(page);
   await expect(several).toBeEnabled();
   await several.click();

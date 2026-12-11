@@ -51,7 +51,7 @@ pub const MAX_ANSWERS: usize = 50_000;
 pub const MAX_HOSTS: usize = 40;
 pub const MAX_HIDE: usize = 20;
 /// The index is read only up to this size.
-const MAX_INDEX_BYTES: u64 = 32 << 20;
+pub const MAX_INDEX_BYTES: u64 = 32 << 20;
 /// An address longer than this is not kept.
 pub const MAX_URL_CHARS: usize = 4096;
 /// A type longer than this is not kept as it is.

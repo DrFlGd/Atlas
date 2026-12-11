@@ -433,6 +433,7 @@ function SettingRow({
             max={control.max}
             disabled={noWays}
             set={set}
+            unset={control.unset}
           />
         </>
       );
@@ -642,7 +643,7 @@ function Label({
  * The pause, in seconds, or another number (`whole`, such as a width in
  * pixels): what the person types is kept as typed while it is not a number
  * yet, and written to the file once it is one; empty takes it out of the
- * file, and what `unset` says holds (for the pause, the app's own minimum).
+ * file, and what `unset` says holds.
  */
 function NumberInput({
   id,
@@ -655,7 +656,7 @@ function NumberInput({
   set,
   whole = false,
   unit = 'seconds',
-  unset = 'Not set: the app’s own minimum',
+  unset,
 }: {
   id: string;
   describedBy: string | undefined;
@@ -669,7 +670,7 @@ function NumberInput({
   whole?: boolean;
   /** What the number counts, and what holds without one. */
   unit?: string;
-  unset?: string;
+  unset: string;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? (typeof value === 'number' ? String(value) : '');

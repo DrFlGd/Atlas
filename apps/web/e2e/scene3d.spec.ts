@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { collectErrors, mapStatus, openMap, storedSetting } from './helpers';
+import { collectErrors, mapStatus, openMap, sceneAtRest, storedSetting } from './helpers';
 import { choosePlace, mapSettled } from './touch';
 
 /**
@@ -28,14 +28,20 @@ async function openKeep(page: Page): Promise<void> {
   });
 }
 
-/** The dots in the view once it is at rest, after `move` (which moves it). */
+/**
+ * The dots in the view once it has come to rest after the flight `move`
+ * starts (going to a location, framing an area, a view button). The view
+ * reports itself at rest whenever it stops drawing, and one report can come
+ * after `move` was asked for but before its flight began (a part of the
+ * model loaded meanwhile), while on a slow machine the flight's own report
+ * can come more than a second later. So the report waited for is one made
+ * after the flight, with no move since (`sceneAtRest`).
+ */
 async function dotsAfter(page: Page, move: () => Promise<void>) {
   const status = page.getByTestId('scene-status');
-  await status.evaluate((element) => {
-    delete (element as HTMLElement).dataset.onScreen;
-  });
+  const before = Number((await status.getAttribute('data-moves')) ?? '0');
   await move();
-  await expect(status).toHaveAttribute('data-on-screen', /\[/, { timeout: 15_000 });
+  await sceneAtRest(page, before);
   const json = await status.getAttribute('data-on-screen');
   return JSON.parse(json ?? '[]') as { id: string; x: number; y: number }[];
 }
@@ -128,11 +134,9 @@ test('a search result on a 3D map opens the 3D view at the location', async ({ p
   await expect(page.getByTestId('scene-view')).toBeVisible();
   const status = page.getByTestId('scene-status');
   await expect(status).toHaveAttribute('data-selected', 'demo:loc:keep-waystone-west');
-  // The view flies to it: once at rest, its dot is near the middle.
-  await expect(status).toHaveAttribute('data-on-screen', /keep-waystone-west/, {
-    timeout: 20_000,
-  });
-  await page.waitForTimeout(1500);
+  // The view flies to it: once at rest after the flight, its dot is near the middle.
+  await sceneAtRest(page, 0);
+  await expect(status).toHaveAttribute('data-on-screen', /keep-waystone-west/);
   const box = (await page.getByTestId('scene-view').boundingBox())!;
   const dots = JSON.parse((await status.getAttribute('data-on-screen')) ?? '[]') as {
     id: string;
@@ -468,17 +472,11 @@ test('with a controller: the D-pad holds a location, A goes to it, B goes back',
 test('a row of Progress frames its area, as its title does', async ({ page }) => {
   const errors = collectErrors(page);
   await openKeep(page);
-  const status = page.getByTestId('scene-status');
-  /** The cave's dots once the view is at rest after `move`. */
-  const caveDots = async (move: () => Promise<void>) => {
-    const dots = await dotsAfter(page, move);
-    await page.waitForTimeout(1200);
-    const json = await status.getAttribute('data-on-screen');
-    return (JSON.parse(json ?? '[]') as { id: string; x: number; y: number }[])
+  /** The cave's dots once the view is at rest after the flight `move` starts. */
+  const caveDots = async (move: () => Promise<void>) =>
+    (await dotsAfter(page, move))
       .filter((dot) => dot.id.includes(':keep-cave-'))
-      .sort((a, b) => a.id.localeCompare(b.id))
-      .concat(dots.slice(0, 0));
-  };
+      .sort((a, b) => a.id.localeCompare(b.id));
   // The title pressed, from where the view starts.
   const byTitle = await caveDots(() =>
     page.getByTestId('scene-title').filter({ hasText: 'Glimmer Caves' }).click(),

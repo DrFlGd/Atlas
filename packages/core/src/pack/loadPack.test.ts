@@ -477,4 +477,68 @@ describe('loadPack: a game with no map', () => {
     expect(asked(inPlace.requested)).toEqual([`${BASE}videos.json`]);
     expect(read.data.videos![0]!.pageLinks).toEqual([address]);
   });
+
+  it('reads a pack written by a newer tool: unknown fields, a video it cannot read, media', async () => {
+    const pack = makeGuidesFixturePack();
+    const video = {
+      id: 'pages:video:crossing',
+      title: 'Crossing',
+      notKept: 'notAsked',
+      source: {
+        url: 'https://clips.example.org/watch/crossing',
+        site: 'Clips',
+        readAt: '2026-11-30',
+      },
+    };
+    // A video of a form this app does not know (a file it does not play),
+    // and a field it does not know on one it does.
+    const newer = {
+      ...video,
+      id: 'pages:video:lantern',
+      file: 'videos/lantern.webm',
+      notKept: undefined,
+    };
+    const manifest = files()['manifest.json'] as object;
+    const served = servePack({
+      ...files(),
+      'manifest.json': {
+        ...manifest,
+        media: true,
+        laterPart: { anything: 1 },
+        // Other names of content of a kind this app does not read.
+        idMigrations: { 'pages:clip:old': 'pages:media:lantern-theme' },
+      },
+      // Links to content of kinds this app does not read.
+      'links.json': [
+        {
+          id: 'pages:link:a',
+          fromId: pack.guides[0]!.id,
+          toId: 'pages:media:lantern-theme',
+          kind: 'audio',
+        },
+        {
+          id: 'pages:link:b',
+          fromId: 'pages:podcast:one',
+          toId: pack.guides[0]!.id,
+          kind: 'about',
+        },
+      ],
+      'guides.json': pack.guides.map((guide, i) =>
+        i === 0 ? { ...guide, video: video.id } : i === 1 ? { ...guide, video: newer.id } : guide,
+      ),
+      'videos.json': [{ ...video, sharpness: 'high' }, newer],
+    });
+    const read = await loadPack(BASE, { fetch: served.fetchFn });
+    expect(read.data.manifest.media).toBe(true);
+    expect(read.data.manifest).not.toHaveProperty('laterPart');
+    expect(read.data.manifest.idMigrations).toEqual({});
+    expect(read.data.links).toEqual([]);
+    expect(read.data.videos!.map((v) => v.id)).toEqual([video.id]);
+    expect(read.data.videos![0]).not.toHaveProperty('sharpness');
+    // The page of the video left out is shown as its text.
+    expect(read.data.guides[0]!.video).toBe(video.id);
+    expect(read.data.guides[1]).not.toHaveProperty('video');
+    // No player reads media yet: media.json is never asked for.
+    expect(served.requested.some((url) => url.endsWith('media.json'))).toBe(false);
+  });
 });

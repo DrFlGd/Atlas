@@ -125,8 +125,18 @@ export interface SceneEvents {
   status(status: SceneStatus): void;
   /** The view cannot go on (the context was lost for good). */
   failed(): void;
-  /** The view has come to rest after moving or changing. */
-  settled?(): void;
+  /**
+   * The view has come to rest after moving or changing, with no flight
+   * going on, after `moves` moves (see `moved`).
+   */
+  settled?(moves: number): void;
+  /**
+   * The view was set moving: a flight (going to a location, framing an
+   * area, a view button), a drag or the wheel, a controller's stick. The
+   * how-manieth move, from 1. A move glides on a moment after it, so the
+   * view is at rest after it once `settled` says as many moves.
+   */
+  moved?(moves: number): void;
   /** A frame was drawn: the camera or what is shown may have changed. */
   frame?(): void;
   /**
@@ -785,6 +795,8 @@ export class SceneEngine {
     camera: new THREE.Plane(new THREE.Vector3(0, 0, 1), 0),
   };
   private flight: Flight | null = null;
+  /** The moves started, for `moved` and `settled`. */
+  private moves = 0;
   private frameId = 0;
   private dirty = true;
   private planDue = 0;
@@ -954,6 +966,7 @@ export class SceneEngine {
     // Any move by hand (a drag, the wheel, a key) stops a flight.
     const onStart = () => {
       this.flight = null;
+      this.countMove();
     };
     this.controls.addEventListener('change', onChange);
     this.controls.addEventListener('start', onStart);
@@ -1137,6 +1150,7 @@ export class SceneEngine {
   /** Moves by screen pixels and zooms by levels (1 is twice as near). */
   nudge(dx: number, dy: number, dz: number): void {
     this.flight = null;
+    this.countMove();
     if (dx !== 0 || dy !== 0) this.controls.pan(-dx, -dy);
     if (dz !== 0) this.controls.dollyIn(2 ** -dz);
     this.dirty = true;
@@ -1145,6 +1159,7 @@ export class SceneEngine {
   /** Turns round the point looked at, and tilts, in radians (as dragging with the right button). */
   turn(yaw: number, pitch: number): void {
     this.flight = null;
+    this.countMove();
     if (yaw !== 0) this.controls.rotateLeft(yaw);
     if (pitch !== 0) this.controls.rotateUp(pitch);
     this.dirty = true;
@@ -1364,7 +1379,7 @@ export class SceneEngine {
       this.stream();
     }
     if (!this.dirty) {
-      if (this.lastFrame > 0 && !this.flight) this.options.events.settled?.();
+      if (this.lastFrame > 0 && !this.flight) this.options.events.settled?.(this.moves);
       this.lastFrame = 0;
       return;
     }
@@ -1432,7 +1447,13 @@ export class SceneEngine {
     this.dirty = true;
   }
 
+  private countMove(): void {
+    this.moves++;
+    this.options.events.moved?.(this.moves);
+  }
+
   private fly(to: ViewPose, ms: number): void {
+    this.countMove();
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduce) {
       this.flight = null;

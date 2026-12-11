@@ -1,5 +1,7 @@
 import { cleanRoutes } from '../routes/routes';
 import {
+  ID_KINDS,
+  parseId,
   COLLECTION_NAMES,
   MANIFEST_FILE,
   MAP_COLLECTIONS,
@@ -90,6 +92,44 @@ function withoutLostPictures(
   return categories.map((category) => {
     if (category.picture === undefined || known.has(category.picture)) return category;
     const { picture: _lost, ...rest } = category;
+    return rest;
+  });
+}
+
+/**
+ * The kinds of content this app reads into a pack: every kind of id but
+ * media (`media.json`, which no part of the app reads yet). A link or
+ * another name of content of any other kind (one a newer tool added) is
+ * read leniently: left out, so the pack still opens.
+ */
+const READ_KINDS: ReadonlySet<string> = new Set(
+  Object.values(ID_KINDS).filter((kind) => kind !== ID_KINDS.media),
+);
+
+const isReadKind = (id: string): boolean => READ_KINDS.has(parseId(id)?.kind ?? '');
+
+function withoutUnreadMigrations(manifest: PackManifest): PackManifest {
+  const entries = Object.entries(manifest.idMigrations);
+  const kept = entries.filter(([from, to]) => isReadKind(from) && isReadKind(to));
+  return kept.length === entries.length
+    ? manifest
+    : { ...manifest, idMigrations: Object.fromEntries(kept) };
+}
+
+/**
+ * The guides without a video that names no video of the pack: a video of
+ * `videos.json` that could not be read is left out (see `PACK_COLLECTIONS`),
+ * and its page is then shown as its text, as an app before videos shows it.
+ */
+function withoutLostVideos(
+  guides: PackData['guides'],
+  videos: PackData['videos'],
+): PackData['guides'] {
+  if (!guides.some((guide) => guide.video !== undefined)) return guides;
+  const known = new Set((videos ?? []).map((video) => video.id));
+  return guides.map((guide) => {
+    if (guide.video === undefined || known.has(guide.video)) return guide;
+    const { video: _lost, ...rest } = guide;
     return rest;
   });
 }
@@ -209,9 +249,11 @@ export async function loadPack(
   const collections = Object.fromEntries(entries) as { [K in CollectionName]: PackData[K] };
   const wikiLook = await look;
   const data: PackData = cleanRoutes({
-    manifest: withoutLostHomePage(manifest, collections.guides),
+    manifest: withoutUnreadMigrations(withoutLostHomePage(manifest, collections.guides)),
     ...collections,
+    links: collections.links.filter((link) => isReadKind(link.fromId) && isReadKind(link.toId)),
     categories: withoutLostPictures(collections.categories, collections.pictures),
+    guides: withoutLostVideos(collections.guides, collections.videos),
     ...(wikiLook ? { look: wikiLook } : {}),
   });
 

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "routes.schema.json",
+  "title": "Atlas routes.json",
+  "description": "routes.json of an Atlas pack folder. Written strictly; see docs/file-formats.md.",
+  "maxItems": 1000,
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:route:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "description": {
+        "type": "string",
+        "maxLength": 5000
+      },
+      "type": {
+        "type": "string",
+        "enum": ["walkthrough", "collection", "build"]
+      },
+      "color": {
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$"
+      },
+      "order": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "steps": {
+        "maxItems": 2000,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 20000
+            },
+            "locationId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*:loc:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+            },
+            "mapId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*:map:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+            },
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "via": {
+              "minItems": 1,
+              "maxItems": 500,
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          },
+          "required": ["id", "title", "mapId", "x", "y"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["id", "title", "steps"],
+    "additionalProperties": false
+  }
+}

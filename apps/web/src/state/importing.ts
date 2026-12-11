@@ -5549,6 +5549,9 @@ export async function updateGame(packId: string): Promise<void> {
     });
     return;
   }
+  // The address box shows the address read, as when it was typed: the steps say it was read.
+  const address = games[0]?.address;
+  if (address) setDraft(address);
   await startUpdate(games);
 }
 

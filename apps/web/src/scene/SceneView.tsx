@@ -160,10 +160,16 @@ export default function SceneView({ touch }: { touch?: TouchMapOptions | undefin
           frame: () => {
             frameRef.current?.();
           },
-          // Where the dots are once the view is at rest: for tests and diagnostics.
-          settled: () => {
+          // For tests and diagnostics: the moves so far, so that a test waits for the view at
+          // rest after the move it made, not at a rest that came before that move began.
+          moved: (moves) => {
+            if (statusRef.current) statusRef.current.dataset.moves = String(moves);
+          },
+          // Where the dots are once the view is at rest, and after how many moves.
+          settled: (moves) => {
             const element = statusRef.current;
             if (!element) return;
+            element.dataset.restAfter = String(moves);
             const seen = view.onScreen();
             element.dataset.onScreen = JSON.stringify(
               seen.ids.slice(0, 200).map((id, i) => ({

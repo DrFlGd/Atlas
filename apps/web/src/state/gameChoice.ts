@@ -81,6 +81,27 @@ export interface RecordedPage {
   mapId: string | null;
 }
 
+/**
+ * The state of a page in the choice, in words. A map is listed by its
+ * game's page; a page of a wiki or guide by the site's contents.
+ */
+export function pageNote(page: ChoicePage): { text: string; tone: 'new' | 'added' | 'off' } {
+  if (!page.supported) return { text: 'Not supported yet', tone: 'off' };
+  if (page.added) {
+    return {
+      text: page.unlisted
+        ? `Already added (will be refreshed); ${
+            page.kind === MAP_KIND
+              ? 'its game page no longer lists it'
+              : 'its contents no longer list it'
+          }`
+        : 'Already added (will be refreshed)',
+      tone: 'added',
+    };
+  }
+  return { text: 'New', tone: 'new' };
+}
+
 /** "the-lands-between" → "The lands between", for a page known only by its address. */
 export function titleFromAddress(url: string): string {
   let segment: string;

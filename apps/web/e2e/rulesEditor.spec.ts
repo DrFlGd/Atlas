@@ -5,7 +5,7 @@ import { expect, test } from './layout';
 import { DOWNLOADS_BUILD, mock, pickSavedPage, pickSiteFile, realErrors, setUp } from './fakeShell';
 
 /**
- * The rules file editor, opened from Settings, "Sites": the file as JSON on
+ * The rules file editor, opened from Site rules: the file as JSON on
  * one side and what the reader makes of an example page on the other,
  * against the stand-in shell of `fakeShell.ts` and the made-up "Other
  * wikis" importer, which tries a file read by rules on a saved page. Every

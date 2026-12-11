@@ -511,6 +511,7 @@ pub(crate) fn write_made_with(
         type_pictures: true,
         smaller_pictures: false,
         videos: false,
+        media: false,
         look: false,
         group: crate::gamegroups::carried(&maps, id).ok().flatten(),
     };

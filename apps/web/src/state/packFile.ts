@@ -149,6 +149,8 @@ export async function exportPackFile(
   withVideos = false,
   /** "Include the wiki's own look": the pack's `look.json` and its pictures and fonts go in the file. */
   withLook = false,
+  /** "Include audio": the files of the pack's media other than videos (`media.json`) go in the file. */
+  withMedia = false,
 ): Promise<PackFileExported | null> {
   const progress = withProgress
     ? `${JSON.stringify(await exportProgress({ scope: 'all' }), null, 2)}\n`
@@ -173,6 +175,7 @@ export async function exportPackFile(
     withTypePictures,
     withVideos,
     withLook,
+    withMedia,
     localDay(),
   );
 }

@@ -25,7 +25,7 @@ import { desktop } from '../desktop';
 import { notify, provideNotedLocations } from './actions';
 import type { SaveState } from './ownLists';
 import { addOwnPictureSource, sweepOwnPicturesLater } from './ownPictures';
-import { progressStore } from './services';
+import { progressStore, saveWaits } from './services';
 import { useAtlas, type LoadedGame } from './store';
 
 /**
@@ -316,7 +316,15 @@ const SAVE_DELAY_MS = 500;
 let timer: number | undefined;
 let writing: Promise<void> = Promise.resolve();
 let dirty = false;
+
 let keepCopyNext = false;
+
+/** Says no change waits to be saved once the writes asked for are done, unless more came meanwhile. */
+function waitUntilWritten(): void {
+  void writing.then(() => {
+    if (timer === undefined) saveWaits('ownNotes', false);
+  });
+}
 
 function scheduleSave(): void {
   dirty = true;
@@ -324,15 +332,22 @@ function scheduleSave(): void {
   timer = window.setTimeout(() => {
     void flushOwnNotes();
   }, SAVE_DELAY_MS);
+  saveWaits('ownNotes', true);
 }
 
 /** Saves what has changed now, after any save under way. */
 export function flushOwnNotes(): Promise<void> {
   window.clearTimeout(timer);
   timer = undefined;
-  if (!dirty) return writing;
+  if (!dirty) {
+    waitUntilWritten();
+    return writing;
+  }
   const { gameId, own } = get();
-  if (!gameId || !canChangeOwnNotes()) return writing;
+  if (!gameId || !canChangeOwnNotes()) {
+    waitUntilWritten();
+    return writing;
+  }
   dirty = false;
   let text: string;
   try {
@@ -340,6 +355,7 @@ export function flushOwnNotes(): Promise<void> {
   } catch (error) {
     set({ save: 'failed', saveError: 'Your notes could not be saved: they are not valid.' });
     console.error(error);
+    waitUntilWritten();
     return writing;
   }
   const keepCopy = keepCopyNext ? new Date().toISOString() : undefined;
@@ -359,6 +375,7 @@ export function flushOwnNotes(): Promise<void> {
         notify(`Your notes could not be saved: ${message}`, 'error');
       },
     );
+  waitUntilWritten();
   return writing;
 }
 

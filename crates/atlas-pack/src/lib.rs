@@ -136,7 +136,77 @@ pub const FORMAT: &str = "atlas-pack-file";
 /// The newest version of the format this crate reads. A file is written at
 /// the lowest version that can hold what it carries, so an older app reads
 /// every file it can, and refuses a newer one with a message.
-pub const VERSION: u32 = 13;
+///
+/// Version 14 is the format of Atlas 1.0. From it, `version` changes only
+/// for a change an older reader could not read right; an addition a
+/// reader may pass over (a new part of a pack, a new field) keeps
+/// version 14 and raises [`Header::minor`] instead, and a reader of
+/// version 14 passes over what it does not know (see
+/// [`VERSION_SKIPS_UNKNOWN`]).
+pub const VERSION: u32 = 14;
+/// The newest minor version of [`VERSION`] this crate knows: what a file
+/// of that version may carry that this crate reads. A file of a later
+/// minor version is still read; this crate passes over what it does not
+/// know of it.
+pub const MINOR: u32 = 0;
+/// From this version, a reader passes over an entry it does not know (one
+/// that no list of the file names to it), as long as its name is a safe
+/// one: it neither writes nor serves it. Before it, such an entry made the
+/// file one that is not taken. So a part added to the format later, which
+/// a reader may do without, needs no new version.
+pub const VERSION_SKIPS_UNKNOWN: u32 = 14;
+/// A file with media other than videos (`media.json`, and the files of the
+/// media it carries in `media/`): audio now, other types later. Only such a
+/// file is written in it: every other file stays at the version of what
+/// else it carries, so an app made before it reads it, and refuses a file
+/// with media as a file in a newer format.
+pub const VERSION_WITH_MEDIA: u32 = 14;
+/// The list of a pack's media other than videos.
+pub const MEDIA_FILE: &str = "media.json";
+/// Where a pack keeps the files of its media, their timed text (`.vtt`)
+/// and their transcripts (`.txt`).
+pub const MEDIA_DIR: &str = "media/";
+/// A media file larger than this is not one.
+pub const MAX_MEDIA_BYTES: u64 = 16 << 30;
+/// A timed text or transcript file of a media file larger than this is
+/// not one.
+pub const MAX_MEDIA_TEXT_BYTES: u64 = 16 << 20;
+/// The file name extensions a media file may have: those of the audio
+/// formats a pack keeps (`m4a`, `mp3`, `ogg`, `opus`, `flac`, `wav`).
+pub const MEDIA_EXTENSIONS: [&str; 6] = ["m4a", "mp3", "ogg", "opus", "flac", "wav"];
+
+/// Whether a name is that of a media file (`media/<name>.<extension>`, one
+/// of [`MEDIA_EXTENSIONS`]), of its timed text (`media/<name>.vtt`) or of
+/// its transcript (`media/<name>.txt`), as `media.json` names them: 1 to
+/// 121 letters, digits, `_`, `.` and `-`, starting with a letter or a
+/// digit.
+pub fn is_media_file_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(MEDIA_DIR) else {
+        return false;
+    };
+    let Some((stem, extension)) = rest.rsplit_once('.') else {
+        return false;
+    };
+    (MEDIA_EXTENSIONS.contains(&extension) || matches!(extension, "vtt" | "txt"))
+        && plain_stem(stem)
+}
+
+/// Whether a media name is that of timed text or a transcript.
+pub fn is_media_text_name(name: &str) -> bool {
+    is_media_file_name(name) && (name.ends_with(".vtt") || name.ends_with(".txt"))
+}
+
+/// 1 to 121 letters, digits, `_`, `.` and `-`, starting with a letter or a
+/// digit.
+fn plain_stem(stem: &str) -> bool {
+    stem.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
+        && stem.len() <= 121
+        && stem
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
 /// A file with a wiki's own look (`look.json`, and the pictures and fonts
 /// it names in `look/`), which the person ticked "Include the wiki's own
 /// look" for. Only such a file is written in it: every other file stays at
@@ -374,6 +444,13 @@ pub struct AppInfo {
 pub struct Header {
     pub format: String,
     pub version: u32,
+    /// The minor version of `version` the file uses: which additions made
+    /// after that version it may carry (see [`MINOR`]). Informational: a
+    /// reader never refuses a file for it, and passes over what it does
+    /// not know. Absent (0) in a file without such additions, and in every
+    /// file made before it.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub minor: u32,
     pub pack_id: String,
     pub title: String,
     /// The game, as it is shown with other games.
@@ -428,6 +505,10 @@ pub struct Header {
 
 fn is_false(value: &bool) -> bool {
     !value
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
 }
 
 impl Header {
@@ -537,8 +618,10 @@ pub enum SourceKind {
     WebPages,
     /// The pack comes with the app that wrote the file.
     App,
-    /// Nothing is recorded.
+    /// Nothing is recorded, or a word this crate does not know (from a
+    /// newer file).
     #[default]
+    #[serde(other)]
     Unknown,
 }
 
@@ -669,6 +752,15 @@ pub struct Counts {
     /// absent when there are none, and in a file made before it.
     #[serde(skip_serializing_if = "is_zero")]
     pub video_files: u64,
+    /// Entries the file's `media.json` lists, of every type (from version
+    /// 14): audio now. Optional: absent when there are none, and in a file
+    /// made before it.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub media: u64,
+    /// Of those, the ones whose file is inside this file (written with
+    /// "Include audio"). Optional: absent when there are none.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub media_files: u64,
 }
 
 /// One map of the pack.

@@ -4,7 +4,7 @@ This guide tells an agent how to write one JSON file that adds a map, wiki or gu
 
 ## Read this first
 
-A site rules file is one JSON file that describes one site to the Atlas Importer: what it holds (a map, a wiki, a guide, or several of these), which addresses are its pages, where the content sits in a page, how the pages may be read, and which licence to record. The owner adds the file in the Importer under Settings, "Sites", "Add a rules file…". No new release of the software is needed.
+A site rules file is one JSON file that describes one site to the Atlas Importer: what it holds (a map, a wiki, a guide, or several of these), which addresses are its pages, where the content sits in a page, how the pages may be read, and which licence to record. The owner adds the file in the Importer under "Site rules", "Add a rules file…". No new release of the software is needed.
 
 **Your task.** You are given a site, and usually a few of its pages saved by the owner. You hand back two things:
 
@@ -15,7 +15,7 @@ A site rules file is one JSON file that describes one site to the Atlas Importer
 
 **Words used here.** A _part_ is one map, wiki or guide of a site. A _reader_ is the piece of the Importer that reads a part. A _location_ is a point on a map, and each location has a _type_ (item, enemy, boss and so on). A _session_ is one run of reading pages.
 
-**State of this version.** The format, its JSON Schema and the check of a file's form are part of the Importer. The parts read by a built-in reader are read as this guide says, and so are the wiki and guide parts read by `rules`, the general reader. So are the map parts read by `rules`, whose data is read by the Importer itself. "Try on a saved page" under Settings, "Sites" tries a file on one page the owner saved, or a map part on a data file the owner saved: a file whose site one of the Importer's own readers reads can be tried as well as one read by `rules`, if the Importer can try it. The `layout` section of a wiki or guide part came later than the rest of version 1, without a new version: an Importer from before it refuses a file that has one, naming the field. The section "Checking the layout" came later still, and changes nothing in the format. `mapLinks` of a wiki or guide part (see "Links to a location of a map") came later, also without a new version: an Importer from before it refuses a file that has it, naming the field. So did `menu` and `pagesInOrder` of a wiki or guide part (see "The menu of a wiki"), then `keepOff` and `permission` of `reading` (see "Addresses the app keeps off, and a permission from the site"), then the map part of pictures listed on a page, with its piece `{system}`, and the list of its page's games (see "Maps that are whole pictures listed on a page"), and last `maps.picture.pattern`, the units `square` and `y` of `position`, and `games` and `gamePage` of a map part (see "The site's list of games, and each game's maps"). Later came `colours` and `tabs` of `layout` (see "The layout of the pages"), `sections` of `menu` (see "The menu of a wiki") and a list of selectors as `article.credit`: an Importer from before them refuses such a file, naming the field. Later still came `{system}` in a wiki or guide part and a host written `{game}.` in `site.hosts` (see "One file for every game of a site" and "One host for each game"), and `except` of a refusal (see "A site that is not read"): an Importer from before them refuses such a file, naming the field. Later still came `find`, how a game is found by its name (see "Finding a game by its name"), also without a new version: an Importer from before it refuses a file that has it, naming the field. So did `answers` of `reading` (see "When the site answers with an error"). Later still came `contents`, `videos` and `toolLinks` of `article` (see "`article`"): an Importer from before them refuses a file that has one, naming the field. Later still came `also` and `scripts` of `contents` (see "`contents`"): an Importer from before them refuses a file that has one, naming the field. Later still came `groups` of a section of `menu.sections` (see "The menu of a wiki"): an Importer from before it refuses a file that has it, naming the field. Where this guide and the released Importer differ, the guide that ships with that Importer wins (Settings, "Sites", "Save the guide…").
+**State of this version.** The format, its JSON Schema and the check of a file's form are part of the Importer. The parts read by a built-in reader are read as this guide says, and so are the wiki and guide parts read by `rules`, the general reader. So are the map parts read by `rules`, whose data is read by the Importer itself. "Try on a saved page" under "Site rules" tries a file on one page the owner saved, or a map part on a data file the owner saved: a file whose site one of the Importer's own readers reads can be tried as well as one read by `rules`, if the Importer can try it. The `layout` section of a wiki or guide part came later than the rest of version 1, without a new version: an Importer from before it refuses a file that has one, naming the field. The section "Checking the layout" came later still, and changes nothing in the format. `mapLinks` of a wiki or guide part (see "Links to a location of a map") came later, also without a new version: an Importer from before it refuses a file that has it, naming the field. So did `menu` and `pagesInOrder` of a wiki or guide part (see "The menu of a wiki"), then `keepOff` and `permission` of `reading` (see "Addresses the app keeps off, and a permission from the site"), then the map part of pictures listed on a page, with its piece `{system}`, and the list of its page's games (see "Maps that are whole pictures listed on a page"), and last `maps.picture.pattern`, the units `square` and `y` of `position`, and `games` and `gamePage` of a map part (see "The site's list of games, and each game's maps"). Later came `colours` and `tabs` of `layout` (see "The layout of the pages"), `sections` of `menu` (see "The menu of a wiki") and a list of selectors as `article.credit`: an Importer from before them refuses such a file, naming the field. Later still came `{system}` in a wiki or guide part and a host written `{game}.` in `site.hosts` (see "One file for every game of a site" and "One host for each game"), and `except` of a refusal (see "A site that is not read"): an Importer from before them refuses such a file, naming the field. Later still came `find`, how a game is found by its name (see "Finding a game by its name"), also without a new version: an Importer from before it refuses a file that has it, naming the field. So did `answers` of `reading` (see "When the site answers with an error"). Later still came `contents`, `videos` and `toolLinks` of `article` (see "`article`"): an Importer from before them refuses a file that has one, naming the field. Later still came `also` and `scripts` of `contents` (see "`contents`"): an Importer from before them refuses a file that has one, naming the field. Later still came `groups` of a section of `menu.sections` (see "The menu of a wiki"): an Importer from before it refuses a file that has it, naming the field. Where this guide and the released Importer differ, the guide that ships with that Importer wins ("Site rules", "Save the guide…").
 
 **Who decides.** The owner checks every file by hand before switching it on. A file states the site's limits: which pages, which ways of reading, which pause, which licence, or that the site is not read at all. The files that come with the Importer state the limits the owner has accepted so far, and a file of the owner's that is switched on wins over them for its site. Some things are no site's to decide and no file can change them: the app's honest name `Atlas/<version>`, stopping when a site keeps asking to slow down, never answering a check that asks whether the reader is a person, and never using a window's cookies. When the app reads by itself it follows the site's live `robots.txt`. A file can only add to that (`reading.keepOff`), except where the site itself told the owner that the app may read some addresses by itself: a file of the owner's then records who said so, when, and which addresses (`reading.permission`).
 
@@ -47,7 +47,7 @@ You write a description of a site. You do not download the site. These rules hol
 Eight steps, in this order. Most sites need steps 1 to 3 and a file of ten lines.
 
 1. **Name the parts.** Decide what the site holds: a wiki (pages that link to each other), a guide (pages in a set order, such as a walkthrough), a map (locations on a picture), or several. One file holds all parts of one site, and they become one game in Atlas.
-2. **Look for a built-in reader.** Many wikis run on an engine the Importer already reads. The readers and the signs of each engine are in the last section of the guide your Importer saves (Settings, "Sites", "Save the guide…"); this public copy names none. Where your Importer comes with a tutorial, its Site rules screen shows it ("Rules file tutorial"): a step-by-step way in, with its messages and examples of the sites it reads. With a built-in reader the part needs its type and its reader, and you can skip to step 6.
+2. **Look for a built-in reader.** Many wikis run on an engine the Importer already reads. The readers and the signs of each engine are in the last section of the guide your Importer saves ("Site rules", "Save the guide…"); this public copy names none. Where your Importer comes with a tutorial, its Site rules screen shows it ("Rules file tutorial"): a step-by-step way in, with its messages and examples of the sites it reads. With a built-in reader the part needs its type and its reader, and you can skip to step 6.
 3. **Read `robots.txt` and the terms.** They decide which ways of reading you offer (see `reading`).
 4. **Find the list of pages.** In order of preference: a sitemap, a menu that lists every page, or the links from the start page.
 5. **Find the content in a page.** On three saved pages of different forms, find the one element that holds the article and nothing else, the title, and what inside the article is not content (menus, edit links, comment forms, advertising).
@@ -65,6 +65,7 @@ A rules file has one of three shapes: a site file (this section), a reader's def
 | --------- | ------ | ------------------------------ | ------------------------------------------------------------------------------ |
 | `format`  | yes    | the text `atlas-site-rules`    | Says what the file is                                                          |
 | `version` | yes    | the number `1`                 | The version of this format                                                     |
+| `minor`   | no     | a whole number, 0 or more      | The minor version of the format the file needs (see "Versions of the format")  |
 | `site`    | yes    | object                         | The site as a whole (next table)                                               |
 | `parts`   | yes    | list of 1 to 6 objects         | One entry per map, wiki or guide                                               |
 | `find`    | no     | object                         | How a game is found on the site by its name (see "Finding a game by its name") |
@@ -104,6 +105,8 @@ Every address in a file is either a full `https://` address on one of `site.host
 Here `example-engine` stands for the name of a built-in reader of your Importer.
 
 **Strict by design.** A field this guide does not name, a value of the wrong form, or a version the Importer does not know makes it refuse the whole file and say which field is wrong. Nothing is guessed and nothing is half used.
+
+**Versions of the format.** This guide describes version 1.0 of the format: every field of version 1 up to Atlas 1.0. `version` changes only for a change an older Importer could not read right, which no change has needed so far. A field added to the format later raises the minor version instead, and a file that uses such a field says so with `minor`: `"minor": 2` for a field of version 1.2. An Importer that reads up to an older minor version refuses such a file with one sentence, that a newer version of the app reads it, rather than a problem for each field it does not know; a file is still checked strictly at every minor version, so a limit an Importer does not know is never skipped. Leave `minor` out of a file that uses only the fields of 1.0 (it then counts as 0). A reader's defaults and a refusal take `minor` too. The minor versions so far: 0, every field of this guide.
 
 ## Parts
 
@@ -281,11 +284,11 @@ Write a list when the site asks programs to stay off some addresses that `robots
 | `on`     | a date such as `2026-11-16`                              | The day it was given                          |
 | `allows` | list of 1 to 50 beginnings of addresses, as in `keepOff` | The addresses it covers                       |
 
-When the app reads the site by itself, an address `allows` covers is read even where the site's live `robots.txt` does not allow it. Every other address still follows `robots.txt`, and when `robots.txt` does not allow one, the app says that the permission does not cover it. `keepOff` wins over a permission, and an entry that is in both lists, or covers one of the other, is a problem the check names. Nothing else changes: the app's honest name, its pause, stopping at the first refusal, never answering a check that asks whether the reader is a person, and never using a window's cookies.
+When the app reads the site by itself, an address `allows` covers is read even where the site's live `robots.txt` does not allow it. Every other address still follows `robots.txt`, and when `robots.txt` does not allow one, the app says that the permission does not cover it. `keepOff` wins over a permission, and an entry that is in both lists, or covers one of the other, is a problem the check names. Nothing else changes: the app's honest name, its pause, what it does when the site answers with an error (see "When the site answers with an error"), never answering a check that asks whether the reader is a person, and never using a window's cookies.
 
 The Importer names a permission among what a file of the owner's widens before it is switched on, with who gave it, when and which addresses, and so it names an address a file of the Importer keeps the app off that the owner's file no longer does.
 
-**The ways always come from a file, never from the app's code.** A part that has no `reading` takes the ways of its reader's default file. That default file ships with the Importer, is listed under Settings, "Sites", and is written in this same format, so the owner can read it and put a file of their own in its place. The sites built into the Importer state their ways in their own files in the same manner.
+**The ways always come from a file, never from the app's code.** A part that has no `reading` takes the ways of its reader's default file. That default file ships with the Importer, is listed under "Site rules", and is written in this same format, so the owner can read it and put a file of their own in its place. The sites built into the Importer state their ways in their own files in the same manner.
 
 ### `pictures`
 
@@ -361,7 +364,7 @@ A second shape of the same format gives the defaults of one built-in reader: the
   "version": 1,
   "readerDefaults": {
     "reader": "example-engine",
-    "reading": { "ways": ["fetch", "window", "browse"], "pause": 3 },
+    "reading": { "ways": ["fetch", "window", "browse"], "pauseMs": 3000 },
     "notice": "This app does not know these sites. When their pages do not state a licence, each site is marked licence to check.",
     "pictures": { "hosts": ["files.example.net"] },
     "licence": { "ask": true }
@@ -410,7 +413,7 @@ The examples "New rules file…" starts from hold made-up values for all three, 
     "remove": [".edit-link", "form", "aside.related"],
     "path": "nav[aria-label='Breadcrumb'] a"
   },
-  "reading": { "ways": ["fetch", "window", "browse"], "pause": 2 }
+  "reading": { "ways": ["fetch", "window", "browse"], "pauseMs": 2000 }
 }
 ```
 
@@ -524,7 +527,7 @@ A site that holds guides for many games, each under its own path, needs one file
       "order": { "from": "menu" },
       "game": { "name": "header .game-name", "nameEnd": " Walkthrough" },
       "article": { "content": "main article", "title": "main h1", "credit": ".last-changed" },
-      "reading": { "ways": ["fetch", "window", "browse"], "pause": 3 }
+      "reading": { "ways": ["fetch", "window", "browse"], "pauseMs": 3000 }
     },
     {
       "type": "guide",
@@ -539,7 +542,7 @@ A site that holds guides for many games, each under its own path, needs one file
         "chapters": "h2",
         "credit": ".byline"
       },
-      "reading": { "ways": ["fetch", "window", "browse"], "pause": 3 }
+      "reading": { "ways": ["fetch", "window", "browse"], "pauseMs": 3000 }
     }
   ]
 }
@@ -574,7 +577,7 @@ Some sites give each game a host of its own under one domain, such as `lantern-q
       "contents": { "from": "menu", "links": "nav.wiki-menu a" },
       "game": { "name": ".breadcrumbs a", "nameEnd": " Wiki" },
       "article": { "content": "#article-text", "title": "h1" },
-      "reading": { "ways": ["window", "browse"], "pause": 5 }
+      "reading": { "ways": ["window", "browse"], "pauseMs": 5000 }
     }
   ]
 }
@@ -657,7 +660,7 @@ Such pages are private: they hold the site's own words and pictures. Never commi
 
 **Two ways to check.**
 
-1. **In the Importer, by the owner.** Under Settings, "Sites", the rules file editor (see "Check the file") tries the file on the example page the owner picks, whichever reader reads the site. Its right side shows the page as Atlas would import it, at the file's page width, with no picture loaded, and the owner compares it with the saved page open in a browser. This check needs nothing but the Importer, and it comes last for every file. A page saved as one file with its style sheets inside it is laid out by the app first, so the right side shows it read by position, as a page read in the app's window is. A page saved in another form shows the layout its HTML states, and the editor says which of the two it did. Tell the owner which pages to try and what they should see.
+1. **In the Importer, by the owner.** Under "Site rules", the rules file editor (see "Check the file") tries the file on the example page the owner picks, whichever reader reads the site. Its right side shows the page as Atlas would import it, at the file's page width, with no picture loaded, and the owner compares it with the saved page open in a browser. This check needs nothing but the Importer, and it comes last for every file. A page saved as one file with its style sheets inside it is laid out by the app first, so the right side shows it read by position, as a page read in the app's window is. A page saved in another form shows the layout its HTML states, and the editor says which of the two it did. Tell the owner which pages to try and what they should see.
 2. **With a comparison tool, by an agent that has one.** A tool that lays each saved page out twice, as the site shows it and as Atlas shows it, and compares where the blocks stand, checks many pages at once and says in words what differs. When the last section of the guide your Importer saves names such a tool, use it as that section says. It helps you find and explain a difference; the owner's check in the editor still comes after it.
 
 **The working loop.**
@@ -793,7 +796,7 @@ The pages a file's sections name are the site's own menu, so a session reads all
 
 `pagesInOrder` of a wiki or guide part (and of a reader's defaults), `true` or `false`, says whether the part's pages are one guide read in order, as its table of contents orders them. The Importer then tells Atlas so with the game. Leave it out for a wiki.
 
-**How to check the menu.** A file that takes blocks of the home page (`both` or `main`) is tried on the saved home page (Settings, "Sites", "Try on a saved page"): the trial's notes give the sections of the menu that the page gives, in order, each with its pages (an importer that reads wikis puts them there). Every block you meant to keep must be there with its pages, and no block of news or of the wiki's own affairs. With the side menu alone, the notes say that the home page gives none. A game read before the file had `menu` gains it when the owner builds it again from its saved pages (nothing is downloaded for that), or reads one more of its pages.
+**How to check the menu.** A file that takes blocks of the home page (`both` or `main`) is tried on the saved home page ("Site rules", "Try on a saved page"): the trial's notes give the sections of the menu that the page gives, in order, each with its pages (an importer that reads wikis puts them there). Every block you meant to keep must be there with its pages, and no block of news or of the wiki's own affairs. With the side menu alone, the notes say that the home page gives none. A game read before the file had `menu` gains it when the owner builds it again from its saved pages (nothing is downloaded for that), or reads one more of its pages.
 
 ## Links to a location of a map
 
@@ -957,7 +960,7 @@ A part with `"reader": "rules"` and the type `map` describes a map whose data th
     }
   },
   "position": { "units": "pixels", "origin": "top-left" },
-  "reading": { "ways": ["fetch"], "pause": 2 }
+  "reading": { "ways": ["fetch"], "pauseMs": 2000 }
 }
 ```
 
@@ -1029,7 +1032,7 @@ Many map pages load their data with a script and keep it in the page, not in one
     }
   },
   "position": { "units": "pixels" },
-  "reading": { "ways": ["window"], "pause": 4 }
+  "reading": { "ways": ["window"], "pauseMs": 4000 }
 }
 ```
 
@@ -1112,7 +1115,7 @@ Every other data path of the part then begins with one of those names: `board.ch
       },
       "position": { "units": "degrees", "area": "located" },
       "pictures": { "hosts": ["tiles.example.com", "shots.example.com"] },
-      "reading": { "ways": ["window"], "pause": 5 }
+      "reading": { "ways": ["window"], "pauseMs": 5000 }
     }
   ]
 }
@@ -1215,7 +1218,7 @@ A map site with one map page for each game and map often has a page that lists a
       },
       "reading": {
         "ways": ["window"],
-        "pause": 5
+        "pauseMs": 5000
       }
     }
   ]
@@ -1478,7 +1481,7 @@ This part reads a made-up map page whose routes are in the value `trailBox.list`
   },
   "position": { "units": "pixels" },
   "pictures": { "hosts": ["tiles.example.com"] },
-  "reading": { "ways": ["window"], "pause": 5 }
+  "reading": { "ways": ["window"], "pauseMs": 5000 }
 }
 ```
 
@@ -1527,7 +1530,7 @@ This part reads a made-up map page whose element `script#chart-data` holds the c
   },
   "position": { "units": "square", "y": "up" },
   "pictures": { "hosts": ["tiles.example.com"] },
-  "reading": { "ways": ["window"], "pause": 5 }
+  "reading": { "ways": ["window"], "pauseMs": 5000 }
 }
 ```
 
@@ -1554,7 +1557,7 @@ The licence block of a map part is recorded with the game as the source of its d
 
 ## Maps that are whole pictures listed on a page
 
-Some map sites keep each map as one whole picture, and list a game's pictures in a table on one page: one row a map, with a link to its picture, its name, its size and who made it. A map part read by `rules` of this second form holds `list` in place of `data`, `maps`, `types`, `locations` and `position`. Each picture becomes one map of the game, with no locations, types or areas: the owner adds their own in Atlas. The Importer asks for the list page, and then for each picture, by itself and one at a time, after the site's `robots.txt`, with the pause, under the app's own name, and it stops at the first refusal. It cuts each picture into map images with levels further out, as "New game" does with a picture the owner picks, so a picture is read once and never again at a later read of the game.
+Some map sites keep each map as one whole picture, and list a game's pictures in a table on one page: one row a map, with a link to its picture, its name, its size and who made it. A map part read by `rules` of this second form holds `list` in place of `data`, `maps`, `types`, `locations` and `position`. Each picture becomes one map of the game, with no locations, types or areas: the owner adds their own in Atlas. The Importer asks for the list page, and then for each picture, by itself and one at a time, after the site's `robots.txt`, with the pause, under the app's own name. A picture the site answers with an error for is left out or ends the session, as "When the site answers with an error" says. It cuts each picture into map images with levels further out, as "New game" does with a picture the owner picks, so a picture is read once and never again at a later read of the game.
 
 ```json
 {
@@ -1581,7 +1584,7 @@ Some map sites keep each map as one whole picture, and list a game's pictures in
         "credit": "td:nth-child(5)",
         "notice": "tr.heading > td:nth-child(2)"
       },
-      "reading": { "ways": ["fetch"], "pause": 3 },
+      "reading": { "ways": ["fetch"], "pauseMs": 3000 },
       "licence": { "ask": true }
     }
   ]
@@ -1632,7 +1635,7 @@ The selectors of `list` count the cells of a row (`td:nth-child(3)`), which "Sel
 
 ## Maps that are 3D models
 
-Some map sites keep each map of a game as a 3D model, a glTF binary file (`.glb`), with the map's locations, types and floors in a data file of its own beside it. A map part read by `rules` of this third form holds `models` in place of `data`, `maps`, `types`, `locations` and `position`. Each map of `models.maps` is read by itself: the Importer asks for its data file, reads its locations, types and floors from it, then asks for its model, by itself and one file at a time, after the site's `robots.txt`, with the pause, under the app's own name, stopping at the first refusal. The desktop app that downloads builds the model as the Map Maker does: it lines the model up with the game's world, cuts it into cells with levels of detail, and draws it from straight above, one picture for each floor, so the map can be read in 2D too. Each location stands at its 3D position, on the floor its height is in. A build without downloads, or a phone, says plainly that the map is read only in the desktop app.
+Some map sites keep each map of a game as a 3D model, a glTF binary file (`.glb`), with the map's locations, types and floors in a data file of its own beside it. A map part read by `rules` of this third form holds `models` in place of `data`, `maps`, `types`, `locations` and `position`. Each map of `models.maps` is read by itself: the Importer asks for its data file, reads its locations, types and floors from it, then asks for its model, by itself and one file at a time, after the site's `robots.txt`, with the pause, under the app's own name. A file the site answers with an error for leaves its map out or ends the session, as "When the site answers with an error" says. The desktop app that downloads builds the model as the Map Maker does: it lines the model up with the game's world, cuts it into cells with levels of detail, and draws it from straight above, one picture for each floor, so the map can be read in 2D too. Each location stands at its 3D position, on the floor its height is in. A build without downloads, or a phone, says plainly that the map is read only in the desktop app.
 
 ```json
 {
@@ -1651,7 +1654,7 @@ Some map sites keep each map of a game as a 3D model, a glTF binary file (`.glb`
       "type": "map",
       "reader": "rules",
       "start": "/worlds/{map}/data.json",
-      "reading": { "ways": ["fetch"], "pause": 5 },
+      "reading": { "ways": ["fetch"], "pauseMs": 5000 },
       "models": {
         "maps": [
           { "id": "harbour", "name": "Harbour" },
@@ -1873,7 +1876,7 @@ Any other file may list one to six ways, in the order it prefers them. A way is 
       "contents": { "from": "menu", "links": "nav.guide-menu a" },
       "order": { "from": "menu" },
       "article": { "content": "main article", "title": "main h1" },
-      "reading": { "ways": ["fetch", "window", "browse"], "pause": 3 }
+      "reading": { "ways": ["fetch", "window", "browse"], "pauseMs": 3000 }
     }
   ],
   "find": {
@@ -1962,7 +1965,7 @@ With the example above, "Lantern Quest: Harbour's Edge" is written `lantern-ques
   "version": 1,
   "readerDefaults": {
     "reader": "example-engine",
-    "reading": { "ways": ["fetch", "window", "browse"], "pause": 3 }
+    "reading": { "ways": ["fetch", "window", "browse"], "pauseMs": 3000 }
   },
   "find": {
     "name": "Example Wikis",
@@ -2033,7 +2036,7 @@ There are no conditions and no arithmetic. Data that needs either is a sign that
 
 A file is checked three times: its form, its selectors against saved pages, and one real page in the Importer. You do the first two. The owner does the third.
 
-**1. The form.** The file must be valid JSON and hold only the fields of this guide, each in its stated form. The format comes with a JSON Schema, `atlas-site-rules.schema.json` (Settings, "Sites", "Save the schema…"), and any schema checker tells you the field that is wrong. The Importer checks the form again when the owner adds the file, and names each field that is wrong in plain words. Some rules need the whole file and are checked by the Importer only, such as addresses on the site's hosts and the fields one form of a part needs.
+**1. The form.** The file must be valid JSON and hold only the fields of this guide, each in its stated form. The format comes with a JSON Schema, `atlas-site-rules.schema.json` ("Site rules", "Save the schema…"), and any schema checker tells you the field that is wrong. The Importer checks the form again when the owner adds the file, and names each field that is wrong in plain words. Some rules need the whole file and are checked by the Importer only, such as addresses on the site's hosts and the fields one form of a part needs.
 
 **2. The saved pages.** Try the file on every saved page you have: with "Try on a saved page" in the Importer when you have it, or with any HTML reader. No network is needed. A file passes when all of this holds:
 
@@ -2052,7 +2055,7 @@ A file is checked three times: its form, its selectors against saved pages, and 
 
 **A map part** is tried on its data instead: the owner presses "Try on a saved page…" and picks the data file saved from the site as a `.json` file (for `"from": "page"`, the saved map page, or the element's JSON saved as a `.json` file). For `"from": "values"`, a saved page holds the values only when every one of them is an element of the page (`{ "element": … }`): the owner may then pick the saved map page itself, and the trial reads the JSON of those elements from it as the window reader would, with its bounds, without loading the page. For values of any other form, a saved page does not hold them: the owner opens the map page in a browser, waits until the map has loaded, pastes the console line the editor gives ("Copy the console line") in the browser's console, and picks the `.json` file it saves. That line is made from the file's own checked paths by the same reader the app runs in its window, so the file holds exactly what the app would take, and nothing else. The Importer first lists what the map page needs: the host, the address (the part's `start`) and the map's data, each done or missing. The Importer shows the maps it found (how many, their names and sizes, and which are floors of one group), the types (how many, the first few, and which of them can be ticked as found, with a word when the file does not say), the locations of each map (how many, and how many have a description, a link to a page and a picture), the first few locations with their positions, whether every position falls inside its map, the address of one image of each map as the template makes it, every data path that matched nothing, and every value of `types.found` that names no type in the data. Nothing is kept and nothing is downloaded. Tell the owner in your report what they should see.
 
-**The editor.** Under Settings, "Sites", "New rules file…" starts a file from an example of a wiki, a guide or a map, "Edit…" opens a file of the owner's, and "Edit a copy…" opens a copy of a shipped file, which does not change. The editor shows the file as JSON beside what the reader makes of the saved pages the owner picks, and tries the file again after each change: the page as Atlas would show it (no picture is loaded), its pictures, the contents with their groups, the next page or the chapters, and each selector or data path that matched nothing, which leads to its field. Each problem of the file's form is listed under the text at its line. The pages are kept only while the file is open. For a map part read in the window, "Copy the console line" copies the line that saves the page's values, made from the file as it stands; it is offered only while the file has no problem. A file saved from the editor is kept as "Add a rules file…" keeps one: switched off until the owner switches it on.
+**The editor.** Under "Site rules", "New rules file…" starts a file from an example of a wiki, a guide or a map, "Edit…" opens a file of the owner's, and "Edit a copy…" opens a copy of a shipped file, which does not change. The editor shows the file as JSON beside what the reader makes of the saved pages the owner picks, and tries the file again after each change: the page as Atlas would show it (no picture is loaded), its pictures, the contents with their groups, the next page or the chapters, and each selector or data path that matched nothing, which leads to its field. Each problem of the file's form is listed under the text at its line. The pages are kept only while the file is open. For a map part read in the window, "Copy the console line" copies the line that saves the page's values, made from the file as it stands; it is offered only while the file has no problem. A file saved from the editor is kept as "Add a rules file…" keeps one: switched off until the owner switches it on.
 
 **Not there yet.** A checker that tries a file on a whole folder of saved pages, and trying a live page from that screen, are not part of this version. Nor is trying `games` or `gamePage` of a map part on a saved page: count the games and maps they keep on the saved list page and one saved game page by hand, and put the counts in your report. Until then, try the pages one at a time, and say in your report how they were checked.
 
@@ -2142,7 +2145,7 @@ This file adds a made-up site with three parts read by the general reader: a wal
         "title": "main h1",
         "remove": [".edit-link", "nav.guide-menu", "nav.pager"]
       },
-      "reading": { "ways": ["fetch", "window", "browse"], "pause": 2 }
+      "reading": { "ways": ["fetch", "window", "browse"], "pauseMs": 2000 }
     },
     {
       "type": "wiki",
@@ -2169,7 +2172,7 @@ This file adds a made-up site with three parts read by the general reader: a wal
         "full": "link",
         "skip": ["img.avatar"]
       },
-      "reading": { "ways": ["fetch", "window", "browse"], "pause": 2 }
+      "reading": { "ways": ["fetch", "window", "browse"], "pauseMs": 2000 }
     },
     {
       "type": "map",
@@ -2200,7 +2203,7 @@ This file adds a made-up site with three parts read by the general reader: a wal
         }
       },
       "position": { "units": "pixels" },
-      "reading": { "ways": ["fetch"], "pause": 2 }
+      "reading": { "ways": ["fetch"], "pauseMs": 2000 }
     }
   ],
   "notes": "The guide stands first, so that its pages are not taken by the wiki part. The map's data is one file, read by itself."
@@ -2220,4 +2223,4 @@ This file adds a made-up site with three parts read by the general reader: a wal
 7. The report names what the file does not cover and the page the owner should try first.
 8. The file and the report go to the owner and nowhere public.
 
-**Later changes to a file.** When a site changes and a file reads nothing, correct the selectors and keep `site.id`. The owner replaces the file in Settings, "Sites", and builds the game again from its saved pages, with nothing downloaded again where the pages are still kept.
+**Later changes to a file.** When a site changes and a file reads nothing, correct the selectors and keep `site.id`. The owner replaces the file in "Site rules", and builds the game again from its saved pages, with nothing downloaded again where the pages are still kept.

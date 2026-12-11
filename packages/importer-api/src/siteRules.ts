@@ -87,8 +87,22 @@ import type { SiteRulesWidening } from './siteTrial';
 
 /** The value of `format` in every site rules file. */
 export const SITE_RULES_FORMAT = 'atlas-site-rules';
-/** The one version of the format this app reads. */
+/**
+ * The one version of the format this app reads. It changes only for a
+ * change an older app could not read right; a field added to the format
+ * raises {@link SITE_RULES_MINOR} instead.
+ */
 export const SITE_RULES_VERSION = 1;
+/**
+ * The newest minor version of the format this app reads: version 1.0 is
+ * every field of version 1 up to Atlas 1.0. A file that uses a field added
+ * later says so with `"minor"` (its minor version), so an app that does
+ * not know that field refuses the file with one sentence that a newer app
+ * reads it, rather than a problem for each field it does not know. A file
+ * without `minor` is 1.0. A file is checked strictly at every minor
+ * version: a limit an app does not know is never skipped.
+ */
+export const SITE_RULES_MINOR = 0;
 /** A site rules file larger than this (as UTF-8) is refused. */
 export const MAX_SITE_RULES_BYTES = 64 * 1024;
 /** The end of every site rules file's name. */
@@ -1971,10 +1985,14 @@ function siteSchemaWith<L extends z.ZodType>(licence: L) {
   });
 }
 
+/** The minor version of the format a file uses (see {@link SITE_RULES_MINOR}). */
+const minorSchema = z.int().min(0).max(999);
+
 function siteFileSchemaWith<L extends z.ZodType, P extends z.ZodType>(licence: L, part: P) {
   return z.strictObject({
     format: z.literal(SITE_RULES_FORMAT),
     version: z.literal(SITE_RULES_VERSION),
+    minor: minorSchema.optional(),
     site: siteSchemaWith(licence),
     parts: z.array(part).min(1).max(MAX_SITE_PARTS),
     find: findSchema.optional(),
@@ -1986,6 +2004,7 @@ function readerDefaultsFileSchemaWith<L extends z.ZodType>(licence: L) {
   return z.strictObject({
     format: z.literal(SITE_RULES_FORMAT),
     version: z.literal(SITE_RULES_VERSION),
+    minor: minorSchema.optional(),
     readerDefaults: z.strictObject({
       reader: builtInReader,
       reading: readingDefaultsSchema,
@@ -2017,6 +2036,7 @@ const underDomain = (name: string, domain: string) =>
 const refusalFileSchema = z.strictObject({
   format: z.literal(SITE_RULES_FORMAT),
   version: z.literal(SITE_RULES_VERSION),
+  minor: minorSchema.optional(),
   refusal: z
     .strictObject({
       id: z
@@ -2151,7 +2171,7 @@ export function siteRulesJsonSchema(): Record<string, unknown> {
     $id: 'atlas-site-rules.schema.json',
     title: 'Atlas site rules file',
     description:
-      'One site (site and parts), the defaults of one reader (readerDefaults) or a site that is not read (refusal), format version 1. See atlas-site-rules.md.',
+      'One site (site and parts), the defaults of one reader (readerDefaults) or a site that is not read (refusal), format version 1 (minor version in "minor", 0 when absent). See atlas-site-rules.md.',
     ...Object.fromEntries(Object.entries(schema).filter(([key]) => key !== '$schema')),
   };
 }
@@ -3616,6 +3636,13 @@ function formatProblem(value: Record<string, unknown>): SiteRulesProblem | null 
         typeof value.version === 'number'
           ? `is ${value.version}, and this app reads version ${SITE_RULES_VERSION} of the format only`
           : `must be the number ${SITE_RULES_VERSION}`,
+    };
+  }
+  const minor = value.minor;
+  if (typeof minor === 'number' && Number.isInteger(minor) && minor > SITE_RULES_MINOR) {
+    return {
+      field: 'minor',
+      message: `is ${minor}: this file uses version ${SITE_RULES_VERSION}.${minor} of the format, and this app reads up to ${SITE_RULES_VERSION}.${SITE_RULES_MINOR}. A newer version of the app reads it`,
     };
   }
   return null;

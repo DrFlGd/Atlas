@@ -707,8 +707,9 @@ impl Table {
                 | Kind::Guidebook
                 | Kind::GuidebookText
                 | Kind::Video
+                | Kind::Media
                 | Kind::Look => Serve::Bytes,
-                Kind::Mine(_) | Kind::MinePicture | Kind::Preview => Serve::No,
+                Kind::Mine(_) | Kind::MinePicture | Kind::Preview | Kind::Unknown => Serve::No,
             };
         }
         Ok(table)

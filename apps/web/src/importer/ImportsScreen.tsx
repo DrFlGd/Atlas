@@ -4,11 +4,15 @@ import { downloadsOffered } from '../features';
 import { followDownloads } from '../state/downloadsView';
 import { KIND_LABEL, loadAllGameFacts } from '../state/gameFacts';
 import { loadJobs } from '../state/importJobs';
-import { IMPORT_FILTERS, matchesImportFilter, type ImportFilter } from '../state/importsView';
+import {
+  IMPORT_FILTERS,
+  liveWord,
+  matchesImportFilter,
+  type ImportFilter,
+} from '../state/importsView';
 import { openImport, showImportPane, useLibrary } from '../state/libraryView';
 import { useAtlas } from '../state/store';
 import { ImportView } from './ImportView';
-import { STATE_WORDS } from './shown';
 import { Chip, Ring, StateDot } from './ui';
 import { useImports, type ImportRow } from './useImports';
 
@@ -170,7 +174,7 @@ function ImportListRow({ row, current }: { row: ImportRow; current: boolean }) {
           <span className="imports-row-site">{pack.imported?.importerTitle ?? ''}</span>
           <span className="imports-row-state" data-testid="import-row-state">
             <StateDot state={live.state} />
-            <span className="visually-hidden">{STATE_WORDS[live.state]}: </span>
+            <span className="visually-hidden">{liveWord(live)}: </span>
             {live.line}
           </span>
         </span>

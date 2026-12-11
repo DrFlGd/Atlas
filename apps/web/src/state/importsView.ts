@@ -1,6 +1,6 @@
 import { pageKey } from '@atlas/importer-api';
 import type { DownloadSnapshot, JobEntry, ListedPack } from '../desktop';
-import type { ShownState } from '../importer/shown';
+import { STATE_WORDS, type ShownState } from '../importer/shown';
 import type { ImportJob } from './importJobs';
 import type { RunState } from './importRun';
 import { waitingForPerson } from './importRun';
@@ -37,6 +37,12 @@ export interface ImportFacts {
 
 export interface ImportLive {
   state: ShownState;
+  /**
+   * Its chip's word where the state's own would say something untrue:
+   * "Paused" for a job or download paused, "Not finished" for pages left
+   * unread with nothing waiting to read them.
+   */
+  word?: string;
   /** One line on where it stands. */
   line: string;
   /** How far it is, from 0 to 1; null when there is nothing to measure. */
@@ -121,6 +127,7 @@ export function importLive(facts: ImportFacts, now = new Date()): ImportLive {
   if (job?.status === 'paused') {
     return {
       state: 'waiting',
+      word: 'Paused',
       line: `Paused at ${count(job.done)} of ${count(job.total)}`,
       share: pageShare ?? jobShare,
     };
@@ -132,6 +139,7 @@ export function importLive(facts: ImportFacts, now = new Date()): ImportLive {
   if (held) {
     return {
       state: 'waiting',
+      ...(held.job.state === 'paused' ? { word: 'Paused' } : {}),
       line:
         held.job.state === 'paused'
           ? `Download of ${held.noun} paused`
@@ -160,14 +168,21 @@ export function importLive(facts: ImportFacts, now = new Date()): ImportLive {
       share: pageShare,
     };
   }
+  // Nothing reads them and nothing waits to: not "Waiting" beside "Nothing is being read".
   if (facts.pages && facts.pages.read < facts.pages.total) {
     return {
       state: 'waiting',
+      word: 'Not finished',
       line: `${count(facts.pages.read)} of ${pages(facts.pages.total)} read`,
       share: pageShare,
     };
   }
   return { state: 'finished', line: finishedWhen(facts.readAt, now), share: 1 };
+}
+
+/** The word of an import's chip: its own, or its state's. */
+export function liveWord(live: Pick<ImportLive, 'state' | 'word'>): string {
+  return live.word ?? STATE_WORDS[live.state];
 }
 
 /** The filters of the list of imports. */

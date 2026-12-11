@@ -320,7 +320,8 @@ export function keptOff(limits: SiteLimits | null | undefined, address: string):
  *   it (`permission` says whether the file records one at all).
  *
  * Only the reading by itself asks this; nothing here changes who the app
- * says it is, its pause, or stopping at the first refusal.
+ * says it is, its pause, or what it does when the site answers with an
+ * error (`reading.answers`).
  */
 export function fetchVerdict(
   robots: RobotsRules,

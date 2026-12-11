@@ -1,8 +1,8 @@
 //! Whole pictures of maps for an importer (`ImportContext.wholePicture` of
 //! the importer contract): a site that keeps each map as one picture. The
 //! web app asks for the picture as it asks for every page it reads by
-//! itself (the site's rules file, `robots.txt`, the pause and stopping at
-//! the first refusal are its, see `importing.ts`); this module makes the
+//! itself (the site's rules file, `robots.txt`, the pause and what an
+//! error answer does are its, see `importing.ts`); this module makes the
 //! one request ([`fetch_picture`], as `pagefetch.rs` does: the app's own
 //! name, no cookies, redirects on the same site only), keeps the picture in
 //! a hidden folder of the maps folder, and cuts it into map images with the

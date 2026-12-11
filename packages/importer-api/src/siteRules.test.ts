@@ -167,6 +167,39 @@ describe('the JSON Schema', () => {
   });
 });
 
+describe('versions of the format', () => {
+  it('reads a file of 1.0 with or without minor, and refuses a newer minor in one sentence', () => {
+    expect(checkSiteRules({ ...SMALLEST, minor: 0 }).ok).toBe(true);
+    const newer = checkSiteRules({
+      ...SMALLEST,
+      minor: 3,
+      parts: [{ ...SMALLEST.parts[0], laterField: true }],
+    });
+    expect(newer).toEqual({
+      ok: false,
+      problems: [
+        {
+          field: 'minor',
+          message:
+            'is 3: this file uses version 1.3 of the format, and this app reads up to 1.0. A newer version of the app reads it',
+        },
+      ],
+    });
+    // Without minor, a field this app does not know is still refused, never skipped.
+    const unknown = checkSiteRules({
+      ...SMALLEST,
+      parts: [{ ...SMALLEST.parts[0], laterField: true }],
+    });
+    expect(unknown.ok).toBe(false);
+    expect(checkSiteRules({ ...SMALLEST, minor: -1 }).ok).toBe(false);
+    expect(checkSiteRules({ ...SMALLEST, minor: 'one' }).ok).toBe(false);
+    expect(checkSiteRules({ ...SMALLEST, version: 2 })).toMatchObject({
+      ok: false,
+      problems: [{ field: 'version' }],
+    });
+  });
+});
+
 describe('checking a file', () => {
   it('takes the smallest file, and knows it by its site id', () => {
     const result = checkSiteRules(SMALLEST);

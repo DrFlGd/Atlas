@@ -87,8 +87,41 @@ describe('parseExport', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain('unknown profile stranger');
 
+    // A row it cannot read is left out, not the whole file.
     const badId = { ...file, progress: [{ ...file.progress[0], targetId: 'not an id' }] };
-    expect(parseExport(JSON.stringify(badId)).ok).toBe(false);
+    const read = parseExport(JSON.stringify(badId));
+    expect(read.ok && read.skipped).toBe(1);
+    expect(read.ok && read.file.progress).toEqual([]);
+  });
+
+  it('reads an export from a newer app: unknown fields, states and kinds of content', () => {
+    const file = buildExport(localState(), { scope: 'profile', profileId: 'main' }, NOW);
+    const row = file.progress[0]!;
+    const newer = {
+      ...file,
+      device: 'Made-up Deck',
+      progress: [
+        { ...row, heardTo: 30 },
+        // Progress on media, a kind of content this app reads no progress of yet.
+        { ...row, targetId: 'demo:media:bell-theme' },
+        // Progress on a kind of content added later: kept and passed on.
+        { ...row, targetId: 'demo:podcast:one' },
+        // A state added later: left out.
+        { ...row, targetId: 'demo:loc:0002', state: 'heard' },
+      ],
+      presets: [...file.presets, { id: 'later', gameId: 'demo' }],
+    };
+    const read = parseExport(JSON.stringify(newer));
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.skipped).toBe(2);
+    expect(read.file).not.toHaveProperty('device');
+    expect(read.file.progress.map((r) => r.targetId)).toEqual([
+      row.targetId,
+      'demo:media:bell-theme',
+      'demo:podcast:one',
+    ]);
+    expect(read.file.progress[0]).not.toHaveProperty('heardTo');
   });
 });
 

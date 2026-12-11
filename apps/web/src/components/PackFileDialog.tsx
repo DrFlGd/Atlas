@@ -314,6 +314,9 @@ function ExportView({
   const iconsId = useId();
   const [withVideos, setWithVideos] = useState(false);
   const videosId = useId();
+  // Audio and other media: off until asked for, as the videos are.
+  const [withMedia, setWithMedia] = useState(false);
+  const mediaId = useId();
   // The wiki's own look: off until asked for, as the map's icons are.
   const [withLook, setWithLook] = useState(false);
   const lookId = useId();
@@ -368,6 +371,7 @@ function ExportView({
   const ownUse = options?.ownUsePictures ?? 0;
   const icons = options?.typePictures ?? 0;
   const videos = options?.videos ?? 0;
+  const media = options?.media ?? 0;
   const lookFiles = options?.lookFiles ?? 0;
   // The pictures the file would carry, and their bytes at full size.
   const carried = (options?.pictures ?? 0) + (withPhotos ? ownUse : 0) + (withIcons ? icons : 0);
@@ -393,6 +397,7 @@ function ExportView({
       withIcons && icons > 0,
       withVideos && videos > 0,
       withLook && lookFiles > 0,
+      withMedia && media > 0,
     )
       .then(setResult, (reason: unknown) => {
         setError(errorText(reason));
@@ -493,6 +498,31 @@ function ExportView({
             {videos === 1 ? 'The video' : `The ${videos} videos`} kept on this computer, about{' '}
             {formatBytes(options.videoBytes ?? 0)} in all. Without them, each video is a tile that
             opens it on the web. Share videos only where their makers allow it.
+          </span>
+        </span>
+      </label>
+    ) : null;
+  // Shown only for a game with audio files here, which no reader keeps yet.
+  const mediaBox =
+    options && kind && media > 0 ? (
+      <label className="checkbox-row pack-file-check">
+        <input
+          type="checkbox"
+          data-testid="export-with-media"
+          aria-labelledby={`${mediaId}-name`}
+          aria-describedby={`${mediaId}-hint`}
+          checked={withMedia}
+          disabled={running}
+          onChange={(event) => {
+            setWithMedia(event.target.checked);
+          }}
+        />
+        <span>
+          <span id={`${mediaId}-name`}>Include audio</span>
+          <span id={`${mediaId}-hint`} className="muted small pack-file-hint">
+            {media === 1 ? 'The audio file' : `The ${media} audio files`} kept on this computer,
+            about {formatBytes(options.mediaBytes ?? 0)} in all. Without them, the file lists them
+            only. Share audio only where its makers allow it.
           </span>
         </span>
       </label>
@@ -655,6 +685,7 @@ function ExportView({
           {iconsBox}
           {lookBox}
           {videosBox}
+          {mediaBox}
           {sizeOffered ? (
             <fieldset
               className="detail-options pack-file-pictures"

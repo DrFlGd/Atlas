@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "checklistItems.schema.json",
+  "title": "Atlas checklistItems.json",
+  "description": "checklistItems.json of an Atlas pack folder. Written strictly; see docs/file-formats.md.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:checkitem:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "checklistId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:checklist:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1
+      },
+      "order": {
+        "type": "integer",
+        "minimum": -9007199254740991,
+        "maximum": 9007199254740991
+      },
+      "locationIds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*:loc:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+        }
+      },
+      "entityIds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*:entity:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+        }
+      },
+      "section": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "note": {
+        "type": "string"
+      },
+      "optional": {
+        "type": "boolean"
+      },
+      "photos": {
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "picture": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*:picture:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+            },
+            "spoiler": {
+              "type": "boolean"
+            }
+          },
+          "required": ["picture"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["id", "checklistId", "name", "order", "locationIds", "entityIds"],
+    "additionalProperties": false
+  }
+}

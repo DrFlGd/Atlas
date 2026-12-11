@@ -22,6 +22,19 @@ import { routesReadSchema, routesWriteSchema } from './routes';
 import { readWikiLook, wikiLookSchema } from './wikiLook';
 
 /**
+ * A list read entry by entry: each entry that `schema` reads, in order; one
+ * it cannot read is left out. Anything but a list is still refused.
+ */
+function readableEntries<T extends z.ZodType>(schema: T) {
+  return z.array(z.unknown()).transform((items) =>
+    items.flatMap((item): z.output<T>[] => {
+      const read = schema.safeParse(item);
+      return read.success ? [read.data] : [];
+    }),
+  );
+}
+
+/**
  * Every collection a pack can hold, the JSON file it lives in (relative to the
  * pack root) and whether the file must be present. Optional files that are
  * missing load as empty collections.
@@ -122,12 +135,14 @@ export const PACK_COLLECTIONS = {
     readSchema: z.array(read.pictureSchema),
   },
   // Videos: the pages of a video guide and clips shown in any page (see
-  // `videoSchema`). Written only when the pack has one.
+  // `videoSchema`). Written only when the pack has one. Read entry by
+  // entry: a video that cannot be read (one of a newer form) is left out,
+  // and the others are read, so one entry never makes the pack unreadable.
   videos: {
     file: 'videos.json',
     required: false,
     schema: z.array(videoSchema),
-    readSchema: z.array(read.videoSchema),
+    readSchema: readableEntries(read.videoSchema),
   },
   // Routes: ordered paths on the maps, with a short guide at each step
   // (see `routes.ts`). Written only when the pack has one.
