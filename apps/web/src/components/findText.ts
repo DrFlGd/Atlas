@@ -4,7 +4,7 @@ import { localDate } from './packFileText';
 
 /**
  * The words of finding a game by its name (`state/findSources.ts`), shared
- * by the steps of adding and Settings, Sites.
+ * by the steps of adding and Site rules.
  */
 
 /** What a source is, in one word. */
@@ -54,7 +54,7 @@ export function keptText(site: Pick<FindSite, 'holds'>, kept: KeptList): string 
   return `Its list was read on ${localDate(kept.readAt)}: ${listCountText(site, kept.entries.length)}.`;
 }
 
-/** How a site is found, in sentences, for Settings, Sites. */
+/** How a site is found, in sentences, for Site rules. */
 export function howFoundText(site: FindSite, kept: KeptList | undefined): string[] {
   const out: string[] = [];
   if (site.fixed.length > 0) {

@@ -2,7 +2,7 @@
 //! importer contract): a site that keeps each map as a 3D model. The web
 //! app asks for the model, or each of its pieces in order, as it asks for
 //! every page it reads by itself (the site's rules file, `robots.txt`, the
-//! pause and stopping at the first refusal are its, see `importing.ts`);
+//! pause and what an error answer does are its, see `importing.ts`);
 //! this module makes each request ([`fetch_model_part`], as `pagefetch.rs`
 //! does: the app's own name, no cookies, redirects on the same site only),
 //! keeps what came in a hidden folder of the maps folder, joins pieces

@@ -63,7 +63,7 @@ import { AddedFile } from './SiteSwitchOn';
 
 /**
  * The rules file editor (see `state/rulesEditor.ts`): a modal window over
- * Settings, "Sites", with the file as JSON on the left and, on the right,
+ * Site rules, with the file as JSON on the left and, on the right,
  * what the reader makes of an example page with the file as it stands. Side
  * by side where there is room, one above the other where there is not.
  *
@@ -1569,7 +1569,8 @@ const NEED_STATES: Record<SiteTrialNeed['state'], string> = {
 /**
  * What the page needs before the file reads it, in the order the importer
  * checks them, each with its state and what to change; a need that names
- * its field leads to it.
+ * its field leads to it, also one that is done with something to improve
+ * (a title that matched nothing, with the page's <title> in its place).
  */
 function TrialNeeds({
   needs,
@@ -1598,7 +1599,7 @@ function TrialNeeds({
             <span className="rules-need-state">{NEED_STATES[need.state]}</span>
             <span className="rules-need-name">{need.name}</span>
             <span className="rules-need-says">{need.says}</span>
-            {need.field && need.state === 'missing' ? (
+            {need.field && need.state !== 'unchecked' ? (
               <button
                 type="button"
                 className="link-button rules-need-go"
