@@ -185,6 +185,17 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.42.1
+
+          - **Offline site inside the reader:** the offline copy of a site now opens in the reader's page area instead of a separate window, with the same walls (nothing reaches the internet; pages not in the copy open in your browser). Back or any other look closes it.
+          - **Offline site from every view:** the game home and section lists (such as Resources) offer it too. Where the copy holds no page for the view, the choice is greyed out with the reason.
+          - **Every page of a site's menu is read:** pages that the site's own menu lists (such as class overviews) are read from any step, and a rules file can group a section's pages under the menu's headings (menu.sections groups).
+          - An offline copy keeps each site host with its www. form too, so builds and planners loaded from www. addresses work offline.
+          - **The pages' videos:** a downloaded video is now kept with the game (it failed with "not allowed by ACL"). A video that is not kept shows yt-dlp's own words in the activity log and in Downloads.
+          - Each offline session writes one activity-log line counting the addresses it refused, by host.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.42.0
 
           ### Importer jobs and sessions

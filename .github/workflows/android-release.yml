@@ -192,6 +192,10 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.42.1
+
+          - Section lists of guides group their pages under the menu's headings where the site's rules file names them.
+
           ## New in 0.42.0
 
           - **One list, "Wikis and guides for <game>",** opens as a sheet from the Guides chip, the game home and the game switcher. Each is named by its site, with its address, its type (Wiki, Guide, Video guide), its page count and the page you last read.
