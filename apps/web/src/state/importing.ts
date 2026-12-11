@@ -126,7 +126,7 @@ import {
   type PageOutcome,
   type RunState,
 } from './importRun';
-import { pagesToFollow, type FollowLinks } from './followLinks';
+import { followsFrom, followsMenuFrom, pagesToFollow, type FollowLinks } from './followLinks';
 import { gameFull, saveWhenFree } from './gameBusy';
 import { waitFor } from './shellWait';
 import { keepSavedPack, takeSavedPack } from './savedPacks';
@@ -299,6 +299,8 @@ export type ImportPhase =
       guideId?: string;
       /** The pages of the same site it links to, when the importer gave them. */
       links?: string[];
+      /** Of `links`, the pages the site's own menu lists (see `ImportSuccess.menuLinks`). */
+      menuLinks?: string[];
       /** Other pages the importer wrote again, with the pages each links to. */
       writtenAgain?: WrittenAgain[];
       /** The address the page was read from, when that is another name of it. */
@@ -2918,7 +2920,7 @@ async function runPages(
           if (importer.fetch && outcome.kind === 'done') {
             // The game shown takes in the page now and then during a long go.
             packWritten(outcome.packId, { duringGo: true });
-            const { links = [], writtenAgain = [], pageAddress } = outcome;
+            const { links = [], menuLinks = [], writtenAgain = [], pageAddress } = outcome;
             // Read under another name of it: that name is in the go now too.
             if (pageAddress) inGo.add(pageKey(pageAddress));
             void noteWikiRead(importer.id, url, links, pageAddress).then(() =>
@@ -2926,7 +2928,7 @@ async function runPages(
             );
             // The pages it links to join this go, when the person chose that.
             if (following && links.length > 0) {
-              await followFrom(index, url, importer, links, outcome.packId);
+              await followFrom(index, url, importer, links, outcome.packId, menuLinks);
             }
           } else if (importer.fetch && outcome.kind === 'failed') {
             void noteWikiFailed(importer.id, url, outcome.message);
@@ -3036,6 +3038,8 @@ async function runPages(
     importer: AtlasImporter,
     links: readonly string[],
     packId: string,
+    /** Of `links`, the pages the site's own menu lists: read from a page at any step. */
+    menuLinks: readonly string[] = [],
   ): Promise<void> {
     const notes = await loadWikiNotes(importer.id).catch(() => null);
     const depth = depths[index] ?? 0;
@@ -3050,7 +3054,13 @@ async function runPages(
         `the page ${url} has ${limits.linksPerPage} links or more; the site’s rules file lets a session take ${limits.linksPerPage} of one page (pages.limits.linksPerPage)`,
       );
     }
-    if (limits.linksAway !== undefined && depth >= limits.linksAway) {
+    const chosen = follow?.get(importer.id) ?? 'ticked';
+    // The pages of the site's own menu, found on a page past the first step (the menu a
+    // page's script holds): read as if a page ticked linked to them, unless only the
+    // pages ticked are read. Pages found on them are followed as from any page of that step.
+    const menuOnly = menuLinks.length > 0 && followsMenuFrom(chosen, depth, limits.linksAway);
+    const away = limits.linksAway !== undefined && depth >= limits.linksAway;
+    if (away && !menuOnly) {
       if (links.length > 0) {
         noteLimit(
           importer.id,
@@ -3060,17 +3070,20 @@ async function runPages(
       }
       return;
     }
-    const found = pagesToFollow({
-      follow: follow?.get(importer.id) ?? 'ticked',
-      depth,
-      links,
+    const asked = {
       importer,
       inGo,
       read: inGame,
       leftOut: new Set(notes?.leftOut ?? []),
       ...(notes ? { otherNames: notes.otherNames } : {}),
-    });
-    let add = found.add;
+    };
+    const byLinks = away ? [] : pagesToFollow({ ...asked, follow: chosen, depth, links }).add;
+    // Past the step its links are followed from, a page still leads to the menu's pages.
+    const byMenu =
+      menuOnly && (away || !followsFrom(chosen, depth))
+        ? pagesToFollow({ ...asked, follow: chosen, depth: 0, links: menuLinks }).add
+        : [];
+    let add = [...byLinks, ...byMenu];
     if (limits.pagesPerSession !== undefined) {
       const room = Math.max(0, limits.pagesPerSession - pages.length);
       if (add.length > room) {
@@ -3099,7 +3112,8 @@ async function runPages(
           : {}),
       });
       sites.push(await readingOf(importer, found));
-      depths.push(depth + 1);
+      // A page of the site's menu found past the first step is read as one step from a page ticked.
+      depths.push(byMenu.includes(found) ? 1 : depth + 1);
       inGo.add(pageKey(found));
     }
     run.add(add.map((found) => ({ url: found, foundOn: url })));
@@ -3882,6 +3896,7 @@ async function convertPage(
       mapId: outcome.mapId ?? null,
       ...(outcome.guideId ? { guideId: outcome.guideId } : {}),
       ...(outcome.links ? { links: outcome.links } : {}),
+      ...(outcome.menuLinks ? { menuLinks: outcome.menuLinks } : {}),
       ...(outcome.writtenAgain ? { writtenAgain: outcome.writtenAgain } : {}),
       ...(outcome.pageAddress ? { pageAddress: outcome.pageAddress } : {}),
       title: outcome.summary.game,

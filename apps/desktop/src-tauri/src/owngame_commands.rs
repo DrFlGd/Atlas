@@ -17,7 +17,7 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::{AppHandle, Runtime, State, WebviewWindow};
+use tauri::{AppHandle, Runtime, State, Webview};
 
 use crate::{
     activity::{self, Area},
@@ -149,7 +149,7 @@ pub struct PickedPicture {
 /// large it is and whether it can be used. `None` when the dialog is closed.
 #[tauri::command]
 pub async fn map_picture_pick<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
 ) -> Result<Option<PickedPicture>, String> {
     desktop_only()?;
     #[cfg(target_os = "android")]

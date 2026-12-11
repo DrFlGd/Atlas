@@ -91,6 +91,10 @@ const set = useReader.setState;
 export const currentPlace = (state: ReaderState = get()): ReaderPlace =>
   state.visits[state.at]?.place ?? TOP.place;
 
+/** Which visit is shown (its `serial`): a view that belongs to one visit, as the offline site does, ends with it. */
+export const currentVisit = (state: ReaderState = get()): number =>
+  state.visits[state.at]?.serial ?? -1;
+
 /** The way down the menu to the row the place shown was opened from, if it was (see the top of this file). */
 export const currentMenuWay = (state: ReaderState = get()): readonly string[] | undefined =>
   state.visits[state.at]?.menuWay;

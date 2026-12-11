@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState } from 'react';
+import { UiIcon } from '../components/icons';
+import { notify } from '../state/actions';
+import {
+  coveredByApp,
+  inOrder,
+  leaveOfflineSite,
+  offlineShell,
+  placeOf,
+  type OfflineShown,
+} from '../state/offlineView';
+
+/** How often the area's place is looked at again, for moves no observer hears of (a bar sliding in). */
+const LOOK_AGAIN_MS = 400;
+
+/** What the line above the view says in full, when pointed at. */
+const ABOUT =
+  'Saved with the game. Nothing reaches the internet. Links to pages that were not saved open in your browser.';
+
+/** The host of an address, for the line above the view. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * "Offline site" in the reader's page area: a line that says what is shown,
+ * with the way back to the app's look, and the area the shell's view stands
+ * over (see `offlineView.ts`). The view opens when the area is on screen,
+ * follows it as it moves and changes size, is hidden while a menu or dialog
+ * of the app stands over it, and closes when the area goes.
+ */
+export function OfflineSiteArea({
+  shown,
+  backTo,
+}: {
+  shown: OfflineShown;
+  /** The look the reader shows again on Back, as the menu names it. */
+  backTo: string;
+}) {
+  const area = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<'opening' | 'open' | 'failed'>('opening');
+  const { packId, url } = shown;
+
+  useEffect(() => {
+    const shell = offlineShell();
+    const element = area.current;
+    if (!shell || !element) return;
+    let alive = true;
+    let opened = false;
+    let last = '';
+    const measure = () => {
+      if (!alive) return;
+      const box = element.getBoundingClientRect();
+      const visible = document.visibilityState !== 'hidden' && !coveredByApp(box);
+      const place = placeOf(box, window.devicePixelRatio || 1, visible);
+      if (!place) return;
+      const key = JSON.stringify(place);
+      if (key === last) return;
+      last = key;
+      if (!opened) {
+        opened = true;
+        void inOrder(() => shell.open(packId, url, place)).then(
+          () => {
+            if (alive) setState('open');
+          },
+          (error: unknown) => {
+            if (!alive) return;
+            setState('failed');
+            notify(
+              `The offline site could not be opened: ${error instanceof Error ? error.message : String(error)}`,
+              'error',
+            );
+            leaveOfflineSite();
+          },
+        );
+      } else {
+        void inOrder(() => shell.place(place)).catch(() => undefined);
+      }
+    };
+    const resized = new ResizeObserver(measure);
+    resized.observe(element);
+    resized.observe(document.documentElement);
+    // A menu or dialog of the app that opens or closes.
+    const changed = new MutationObserver(measure);
+    changed.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['open', 'hidden', 'aria-expanded', 'aria-modal', 'role'],
+    });
+    window.addEventListener('resize', measure);
+    document.addEventListener('visibilitychange', measure);
+    const timer = window.setInterval(measure, LOOK_AGAIN_MS);
+    measure();
+    return () => {
+      alive = false;
+      resized.disconnect();
+      changed.disconnect();
+      window.removeEventListener('resize', measure);
+      document.removeEventListener('visibilitychange', measure);
+      window.clearInterval(timer);
+      if (opened) void inOrder(() => shell.close()).catch(() => undefined);
+    };
+  }, [packId, url]);
+
+  return (
+    <div className="guides-offline" data-testid="guides-offline">
+      <div className="guides-offline-line">
+        <UiIcon name="look" size={18} />
+        <span className="guides-offline-words" title={ABOUT}>
+          <strong>Offline site</strong> · {hostOf(url)}
+          <span className="muted"> Saved with the game. Nothing reaches the internet.</span>
+        </span>
+        <button
+          type="button"
+          className="touch-button"
+          data-testid="guides-offline-back"
+          onClick={leaveOfflineSite}
+        >
+          <UiIcon name="back" size={18} />
+          Back to {backTo}
+        </button>
+      </div>
+      <div
+        ref={area}
+        className="guides-offline-area"
+        data-testid="guides-offline-area"
+        data-state={state}
+      >
+        {state === 'opening' ? <p className="muted">Opening the offline site…</p> : null}
+      </div>
+    </div>
+  );
+}

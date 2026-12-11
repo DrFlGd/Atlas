@@ -29,7 +29,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{ipc::Response, Manager as _, Runtime, State, WebviewWindow};
+use tauri::{ipc::Response, Manager as _, Runtime, State, Webview};
 
 use crate::{
     activity::{self, Area},
@@ -563,7 +563,7 @@ pub async fn saves_default_folder(
 /// Asks for a saves folder; `None` when the person closes the dialog.
 #[tauri::command]
 pub async fn saves_choose_folder<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     saves: SavesState<'_>,
     game: String,
 ) -> Result<Option<SaveFolder>, String> {
@@ -593,7 +593,7 @@ pub async fn saves_choose_folder<R: Runtime>(
 /// Asks for one save file; `None` when the person closes the dialog.
 #[tauri::command]
 pub async fn saves_choose_file<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     saves: SavesState<'_>,
     game: String,
 ) -> Result<Option<SaveEntry>, String> {

@@ -294,6 +294,35 @@ describe('a page that became a guide', () => {
     );
   });
 
+  it('keeps the pages of the site’s menu among the links, apart', () => {
+    const page = 'https://wiki.example.org/wiki/Start';
+    const outcome = checkOutcome(
+      {
+        ...success,
+        guideId: 'pages:guide:start',
+        links: ['https://wiki.example.org/wiki/Bells', 'https://wiki.example.org/wiki/Lanterns'],
+        // One not in the links, one of another site: left out.
+        menuLinks: [
+          'https://wiki.example.org/wiki/Lanterns#Top',
+          'https://wiki.example.org/wiki/Wicks',
+          'https://elsewhere.example.com/wiki/Lanterns',
+        ],
+      },
+      page,
+    );
+    expect(outcome.ok && outcome.menuLinks).toEqual(['https://wiki.example.org/wiki/Lanterns']);
+    const none = checkOutcome(
+      {
+        ...success,
+        guideId: 'pages:guide:start',
+        links: ['https://wiki.example.org/wiki/Bells'],
+        menuLinks: ['https://wiki.example.org/wiki/Wicks'],
+      },
+      page,
+    );
+    expect(none.ok && 'menuLinks' in none).toBe(false);
+  });
+
   it('keeps the links of the other pages it wrote again, entry by entry', () => {
     const page = 'https://wiki.example.org/wiki/Start';
     const outcome = checkOutcome(

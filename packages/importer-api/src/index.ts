@@ -1502,6 +1502,18 @@ export interface ImportSuccess {
    */
   links?: string[];
   /**
+   * Optional, of `links`: the pages the site's own menu lists (a site's
+   * rules file names its sections, `menu.sections`) that the page holds,
+   * in its text or where its rules file looks besides (`contents.also`,
+   * `contents.scripts`). A go that follows links reads these from a page
+   * read at any step, not only from a page ticked, as the pages of the
+   * site's menu belong to the game whichever page names them; a go that
+   * reads only the pages ticked lists them, as any link. Each must also be
+   * in `links`; others are left out. Apps that do not know this field
+   * treat them as any link.
+   */
+  menuLinks?: string[];
+  /**
    * Optional, like `links`: the other pages kept with the pack that this
    * call wrote again from their saved data (after the importer changed how
    * it writes pages, say), each with the pages of the same site it links
@@ -2458,6 +2470,10 @@ const outcomeSchema = z.discriminatedUnion('ok', [
       .array(z.string().max(MAX_ADDRESS_CHARS))
       .max(MAX_PAGE_LINKS * 4)
       .optional(),
+    menuLinks: z
+      .array(z.string().max(MAX_ADDRESS_CHARS))
+      .max(MAX_PAGE_LINKS * 4)
+      .optional(),
     // Checked entry by entry, and entries that are not in shape are left out.
     writtenAgain: z.unknown().optional(),
     // Kept only on the site of the page read (`ownAddress`).
@@ -2634,6 +2650,7 @@ export function checkOutcome(value: unknown, pageUrl?: string): ImportOutcome {
   }
   const {
     links: given,
+    menuLinks: menuGiven,
     writtenAgain: again,
     pictureFiles: files,
     pageAddress: arrived,
@@ -2648,6 +2665,11 @@ export function checkOutcome(value: unknown, pageUrl?: string): ImportOutcome {
   const pageAddress = ownAddress(arrived, pageUrl);
   // Links are kept as links of the page where it is.
   const links = pageLinks(given, pageAddress ?? pageUrl);
+  // The pages of the site's menu, of the links kept.
+  const linked = new Set(links.map(pageKey));
+  const menuLinks = pageLinks(menuGiven, pageAddress ?? pageUrl).filter((url) =>
+    linked.has(pageKey(url)),
+  );
   const writtenAgain = writtenAgainLinks(again, pageUrl);
   const pictureFiles = pictureFilesOf(files, pack.data);
   const cutPictures = cutPicturesOf(cuts, pack.data);
@@ -2659,6 +2681,7 @@ export function checkOutcome(value: unknown, pageUrl?: string): ImportOutcome {
     ...(site ? { site } : {}),
     ...(pageAddress ? { pageAddress } : {}),
     ...(links.length > 0 ? { links } : {}),
+    ...(menuLinks.length > 0 ? { menuLinks } : {}),
     ...(writtenAgain.length > 0 ? { writtenAgain } : {}),
     ...(pictureFiles.length > 0 ? { pictureFiles } : {}),
     ...(pageVideos.length > 0 ? { pageVideos } : {}),

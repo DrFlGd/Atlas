@@ -170,8 +170,13 @@ export interface SiteInfo {
   linksPerPage?: number;
 }
 
-/** Hosts, tool pages and selectors {@link SiteOffline} holds at most. */
-export const MAX_OFFLINE_SITE_HOSTS = 21;
+/**
+ * Hosts, tool pages and selectors {@link SiteOffline} holds at most. The
+ * hosts are those of a rules file and each with or without `www.` (a host
+ * of a file includes it), as many as the shell keeps (`MAX_HOSTS` of the
+ * desktop shell's `offline/store.rs`).
+ */
+export const MAX_OFFLINE_SITE_HOSTS = 40;
 export const MAX_OFFLINE_SITE_TOOLS = 10;
 export const MAX_OFFLINE_SITE_HIDE = 20;
 

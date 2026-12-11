@@ -24,6 +24,8 @@ pub mod activity;
 // others and its place, starting with the system, and the start options of
 // another program (the app without downloads).
 pub mod background;
+#[cfg(test)]
+mod command_lists;
 mod commands;
 mod downloads;
 pub mod gamefiles;
@@ -249,7 +251,10 @@ macro_rules! viewer_commands {
             steam::steam_set,
             steam::steam_restart,
             commands::offline_site_facts,
+            commands::offline_site_held,
             commands::offline_site_open,
+            commands::offline_site_place,
+            commands::offline_site_close,
             $($more)*
         ]
     };
@@ -811,7 +816,8 @@ fn create_main_window(app: &App, start: WindowStart) -> tauri::Result<()> {
     #[cfg(not(target_os = "android"))]
     {
         let focus_app = app.handle().clone();
-        let events_window = window.clone();
+        // As a window: it holds a second webview while it shows an offline site.
+        let events_window = window.as_ref().window();
         window.on_window_event(move |event| {
             if let tauri::WindowEvent::Focused(focused) = event {
                 receive::focus_changed(&focus_app, *focused);
@@ -824,11 +830,17 @@ fn create_main_window(app: &App, start: WindowStart) -> tauri::Result<()> {
             }
             background::shell::window_event(&focus_app, &events_window, event);
         });
-        background::shell::start(app.handle(), &window, start.0, start.1);
+        background::shell::start(app.handle(), &events_window_of(&window), start.0, start.1);
     }
     #[cfg(target_os = "android")]
     drop(window);
     Ok(())
+}
+
+/// The window of the app's window and webview.
+#[cfg(not(target_os = "android"))]
+fn events_window_of(window: &tauri::WebviewWindow) -> tauri::Window {
+    window.as_ref().window()
 }
 
 /// Opens a web link the page tried to follow in the system browser. Other

@@ -46,7 +46,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{ipc::Response, Manager as _, Runtime, State, WebviewWindow};
+use tauri::{ipc::Response, Manager as _, Runtime, State, Webview};
 
 use crate::{
     activity::{self, Area},
@@ -1006,7 +1006,7 @@ pub async fn game_folder_get(
 /// remembered.
 #[tauri::command]
 pub async fn game_folder_choose<R: Runtime>(
-    window: WebviewWindow<R>,
+    window: Webview<R>,
     files: GameFilesState<'_>,
     game: String,
 ) -> Result<Option<GameFolder>, String> {

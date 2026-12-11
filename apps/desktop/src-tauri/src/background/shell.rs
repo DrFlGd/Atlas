@@ -17,8 +17,8 @@ use auto_launch::{AutoLaunch, AutoLaunchBuilder, WindowsEnableMode};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindowBuilder,
+    Window, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{
     Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent, ShortcutState,
@@ -129,8 +129,14 @@ fn background<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<Background>> {
         .map(|state| Arc::clone(&state))
 }
 
-fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+/// The app's window. As a window, not a `WebviewWindow`: it holds a second
+/// webview while it shows an offline site (see `offline/play.rs`).
+fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<Window<R>> {
+    #[cfg(windows)]
+    return app.get_window(MAIN_WINDOW);
+    #[cfg(not(windows))]
     app.get_webview_window(MAIN_WINDOW)
+        .map(|window| window.as_ref().window())
 }
 
 /// The hotkey plugin, with what a press does. Only where the settings are
@@ -215,7 +221,7 @@ pub fn build_window<'a, R: Runtime, M: Manager<R>>(
 /// asked, and turns on what the settings say.
 pub fn start<R: Runtime>(
     app: &AppHandle<R>,
-    window: &WebviewWindow<R>,
+    window: &Window<R>,
     first: FirstWindow,
     place: Option<WindowPlace>,
 ) {
@@ -290,11 +296,7 @@ pub fn hides_on_close<R: Runtime>(app: &AppHandle<R>) -> bool {
     })
 }
 
-pub fn window_event<R: Runtime>(
-    app: &AppHandle<R>,
-    window: &WebviewWindow<R>,
-    event: &WindowEvent,
-) {
+pub fn window_event<R: Runtime>(app: &AppHandle<R>, window: &Window<R>, event: &WindowEvent) {
     let Some(background) = background(app) else {
         return;
     };
@@ -322,7 +324,7 @@ pub fn window_event<R: Runtime>(
 
 /// Maximises the window once it is on screen, when it was maximised when
 /// Atlas ended last and started without coming to the front.
-fn maximize_if_due<R: Runtime>(background: &Background, window: &WebviewWindow<R>) {
+fn maximize_if_due<R: Runtime>(background: &Background, window: &Window<R>) {
     if !background.now().maximize_when_shown || !window_now(window).on_screen() {
         return;
     }
@@ -331,7 +333,7 @@ fn maximize_if_due<R: Runtime>(background: &Background, window: &WebviewWindow<R
 }
 
 /// Notes where the window is, when it is neither maximised nor minimised.
-fn note_place<R: Runtime>(background: &Background, window: &WebviewWindow<R>) {
+fn note_place<R: Runtime>(background: &Background, window: &Window<R>) {
     let minimized = window.is_minimized().unwrap_or(true);
     let maximized = window.is_maximized().unwrap_or(false);
     if minimized || !window.is_visible().unwrap_or(false) {
@@ -356,7 +358,7 @@ fn note_place<R: Runtime>(background: &Background, window: &WebviewWindow<R>) {
     }
 }
 
-fn window_now<R: Runtime>(window: &WebviewWindow<R>) -> WindowNow {
+fn window_now<R: Runtime>(window: &Window<R>) -> WindowNow {
     WindowNow {
         visible: window.is_visible().unwrap_or(false),
         minimized: window.is_minimized().unwrap_or(false),

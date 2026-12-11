@@ -432,7 +432,7 @@ pub mod commands {
 
     use std::{path::PathBuf, sync::Arc};
 
-    use tauri::{ipc::Response, Manager as _, Runtime, State, WebviewWindow};
+    use tauri::{ipc::Response, Manager as _, Runtime, State, Webview};
 
     use super::{FolderEntry, GameFolders, PickedFolder};
     use crate::commands::{blocking, pick_folder_at};
@@ -440,7 +440,7 @@ pub mod commands {
 
     type Folders<'a> = State<'a, Arc<GameFolders>>;
 
-    fn main_only<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+    fn main_only<R: Runtime>(window: &Webview<R>) -> Result<(), String> {
         if window.label() == crate::MAIN_WINDOW {
             Ok(())
         } else {
@@ -451,7 +451,7 @@ pub mod commands {
     /// Asks for a game's folder; `None` when the dialog was closed.
     #[tauri::command]
     pub async fn import_folder_pick<R: Runtime>(
-        window: WebviewWindow<R>,
+        window: Webview<R>,
         folders: Folders<'_>,
     ) -> Result<Option<PickedFolder>, String> {
         main_only(&window)?;
@@ -471,7 +471,7 @@ pub mod commands {
     /// The entries of a folder inside a picked game folder.
     #[tauri::command]
     pub async fn import_folder_list<R: Runtime>(
-        window: WebviewWindow<R>,
+        window: Webview<R>,
         folders: Folders<'_>,
         token: String,
         path: String,
@@ -484,7 +484,7 @@ pub mod commands {
     /// Bytes of a file inside a picked game folder.
     #[tauri::command]
     pub async fn import_folder_read<R: Runtime>(
-        window: WebviewWindow<R>,
+        window: Webview<R>,
         folders: Folders<'_>,
         token: String,
         path: String,
@@ -506,7 +506,7 @@ pub mod commands {
     /// confirmed they own the game).
     #[tauri::command]
     pub async fn import_files_open<R: Runtime>(
-        window: WebviewWindow<R>,
+        window: Webview<R>,
         folders: Folders<'_>,
         library: State<'_, Arc<Library>>,
         importer: String,
@@ -522,7 +522,7 @@ pub mod commands {
     /// it at `path` there, and answers its bytes.
     #[tauri::command]
     pub async fn import_files_download<R: Runtime>(
-        window: WebviewWindow<R>,
+        window: Webview<R>,
         folders: Folders<'_>,
         token: String,
         url: String,
@@ -540,7 +540,7 @@ pub mod commands {
     /// Forgets a picked game folder.
     #[tauri::command]
     pub async fn import_folder_close<R: Runtime>(
-        window: WebviewWindow<R>,
+        window: Webview<R>,
         folders: Folders<'_>,
         token: String,
     ) -> Result<(), String> {
@@ -555,7 +555,7 @@ pub mod commands {
     /// build's name, for `import_build_scene`.
     #[tauri::command]
     pub async fn import_keep_model<R: Runtime>(
-        window: WebviewWindow<R>,
+        window: Webview<R>,
         library: State<'_, Arc<Library>>,
         request: tauri::ipc::Request<'_>,
     ) -> Result<String, String> {

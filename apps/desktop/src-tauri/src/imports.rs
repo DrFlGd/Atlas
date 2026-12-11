@@ -2159,7 +2159,7 @@ pub const CLOSE_ASKED: &str = "close-asked";
 #[cfg(desktop)]
 pub fn ask_before_close<R: Runtime>(
     app: &AppHandle<R>,
-    window: &WebviewWindow<R>,
+    window: &tauri::Window<R>,
     api: &tauri::CloseRequestApi,
 ) -> bool {
     use tauri::Emitter;

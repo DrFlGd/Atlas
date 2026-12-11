@@ -913,6 +913,29 @@ export interface OfflineFacts {
   holds: boolean;
 }
 
+/** The first of some pages a game's offline copy of its site holds (`OfflineHeld` in the shell). */
+export interface OfflineHeld {
+  supported: boolean;
+  kept: boolean;
+  /** The first of the pages asked about that the copy holds; null when it holds none. */
+  url: string | null;
+}
+
+/**
+ * Where the "Offline site" view stands (`Place` in the shell): the
+ * reader's page area, in the web app's pixels from the top left of the
+ * window, with `devicePixelRatio` as `scale`; `shown` false while a menu
+ * or dialog of the app stands over it.
+ */
+export interface OfflinePlace {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale: number;
+  shown: boolean;
+}
+
 /** What the shell found when it looked at the import window. */
 export type PollResult =
   /**
@@ -2099,12 +2122,20 @@ export interface DesktopBridge {
     report(report: ImportReport): Promise<void>;
   };
   /**
-   * "Offline site": a game's offline copy of its site, in a closed window
-   * where nothing reaches the internet (Windows only).
+   * "Offline site": a game's offline copy of its site, shown in a view of
+   * its own over the reader's page area, where nothing reaches the
+   * internet (Windows only).
    */
   offlineSite: {
     facts(packId: string, url: string): Promise<OfflineFacts>;
-    open(packId: string, url: string): Promise<void>;
+    /** The first of `urls` the copy holds (the shell looks at 2000 at most). */
+    held(packId: string, urls: readonly string[]): Promise<OfflineHeld>;
+    /** Opens the view on `url` at `place`, in place of one open before. */
+    open(packId: string, url: string, place: OfflinePlace): Promise<void>;
+    /** Moves the view to `place`, or hides it. */
+    place(place: OfflinePlace): Promise<void>;
+    /** Closes the view; whether one was open. */
+    close(): Promise<boolean>;
   };
   activityLog: {
     read(): Promise<RecentLog>;
@@ -2763,7 +2794,10 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
     },
     offlineSite: {
       facts: (packId, url) => call('offline_site_facts', { packId, url }),
-      open: (packId, url) => call('offline_site_open', { packId, url }),
+      held: (packId, urls) => call('offline_site_held', { packId, urls }),
+      open: (packId, url, place) => call('offline_site_open', { packId, url, place }),
+      place: (place) => call('offline_site_place', { place }),
+      close: () => call('offline_site_close'),
     },
     activityLog: {
       read: () => call('activity_log_read'),
@@ -3186,18 +3220,23 @@ export async function offlineSiteHolds(
 }
 
 /**
- * Opens the page at `url` in the "Offline site" window of game `packId`:
- * its offline copy of the site, scripts included, with nothing reaching
- * the internet. For any part of the app to call, such as a link to a
- * build's planner page that the copy holds; check with
- * {@link offlineSiteHolds} first. Rejects with why when it cannot open it
- * (not on Windows, no copy, a page the copy does not hold).
+ * The first of `urls` that the offline copy of game `packId` holds, and
+ * whether the game keeps a copy this app shows here (the desktop app on
+ * Windows): for offering "Offline site" on a view of Atlas's own that
+ * stands for those pages (a game's home, a section's list of pages). Null
+ * where the app shows no copy (another system, no copy, the shell cannot
+ * say).
  */
-export function openOfflineSite(
+export async function offlineSiteFirstHeld(
   packId: string,
-  url: string,
+  urls: readonly string[],
   bridge: DesktopBridge | null = desktop,
-): Promise<void> {
-  if (!bridge) return Promise.reject(new Error('Offline sites open in the desktop app only.'));
-  return bridge.offlineSite.open(packId, url);
+): Promise<{ url: string | null } | null> {
+  if (!bridge || urls.length === 0) return null;
+  try {
+    const held = await bridge.offlineSite.held(packId, urls);
+    return held.supported && held.kept ? { url: held.url } : null;
+  } catch {
+    return null;
+  }
 }

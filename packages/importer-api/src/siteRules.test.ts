@@ -2100,6 +2100,15 @@ describe('the menu section of a wiki or guide part', () => {
               sections: [
                 { title: 'Getting started', page: '/{game}/getting-started' },
                 { title: 'Builds', page: '/{game}/builds', pages: ['/{game}/builds/*'] },
+                // The headings of the section's drop-down, the columns of a large menu.
+                {
+                  title: 'Resources',
+                  pages: ['/{game}/resources/*'],
+                  groups: [
+                    { title: 'Class overview', pages: ['/{game}/resources/*-overview'] },
+                    { title: 'Lamps', pages: ['/{game}/resources/lamp-*'] },
+                  ],
+                },
               ],
             },
           },
@@ -2158,6 +2167,50 @@ describe('the menu section of a wiki or guide part', () => {
     expect(
       fields(file({ ...RULES_WIKI, menu: { sections: [{ title: 'A', pages: ['/{game}/a/*'] }] } })),
     ).toEqual(['parts[0].menu.sections[0].pages[0]']);
+    // Groups: of a section's pages, each with a title of its own, its pieces the start's.
+    expect(
+      said(
+        file({
+          ...RULES_WIKI,
+          menu: {
+            sections: [
+              {
+                title: 'Resources',
+                page: '/resources',
+                groups: [
+                  { title: 'Classes', pages: ['/resources/*-overview'] },
+                  { title: ' classes ', pages: ['/resources/class-*'] },
+                ],
+              },
+            ],
+          },
+        }),
+      ),
+    ).toEqual([
+      'Part 1, menu.sections, entry 1.groups, entry 2.title: is the title of an earlier group of the section: each group has a title of its own.',
+      'Part 1, menu.sections, entry 1.groups: needs the section\'s "pages": a group shows pages of the section.',
+    ]);
+    expect(
+      fields(
+        file({
+          ...RULES_WIKI,
+          menu: {
+            sections: [
+              {
+                title: 'A',
+                pages: ['/a/*'],
+                groups: [{ title: 'B', pages: ['/{game}/a/b-*'] }],
+              },
+            ],
+          },
+        }),
+      ),
+    ).toEqual(['parts[0].menu.sections[0].groups[0].pages[0]']);
+    expect(
+      fields(
+        file({ ...RULES_WIKI, menu: { sections: [{ title: 'A', pages: ['/a/*'], groups: [] }] } }),
+      ),
+    ).toEqual(['parts[0].menu.sections[0].groups']);
     expect(fields(file({ ...wiki, menu: { sections: [] } }))).toEqual(['parts[0].menu.sections']);
     expect(fields(file({ ...wiki, pagesInOrder: 'yes' }))).toEqual(['parts[0].pagesInOrder']);
     expect(

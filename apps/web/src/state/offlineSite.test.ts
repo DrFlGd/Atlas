@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AtlasImporter } from '@atlas/importer-api';
-import { createBridge, offlineSiteHolds, openOfflineSite } from '../desktop';
+import { createBridge, offlineSiteFirstHeld, offlineSiteHolds } from '../desktop';
 import { keepOffline, offlineAskOf, toolsDue } from './offlineSite';
 
 /** An importer of a made-up site whose rules file asks for an offline copy. */
@@ -39,12 +39,16 @@ describe('an offline copy of a site', () => {
     expect(toolsDue(3, 'lq', importer(undefined), 'https://builds.example.org/lq')).toEqual([]);
   });
 
-  it('asks the shell to open the window, keep a copy and say what it holds', async () => {
+  it('asks the shell to open the window, keep a copy, say what it holds and show it in the reader', async () => {
     const calls: [string, unknown][] = [];
     const bridge = createBridge((command, args) => {
       calls.push([command, args]);
       return Promise.resolve(
-        command === 'offline_site_facts' ? { supported: true, kept: true, holds: true } : null,
+        command === 'offline_site_facts'
+          ? { supported: true, kept: true, holds: true }
+          : command === 'offline_site_held'
+            ? { supported: true, kept: true, url: 'https://builds.example.org/lq/notes' }
+            : null,
       );
     });
     await bridge.importWindow.open(
@@ -57,7 +61,17 @@ describe('an offline copy of a site', () => {
     );
     await keepOffline(bridge, 'lq', 2);
     expect(await offlineSiteHolds('lq', 'https://builds.example.org/lq', bridge)).toBe(true);
-    await openOfflineSite('lq', 'https://builds.example.org/lq', bridge);
+    expect(
+      await offlineSiteFirstHeld(
+        'lq',
+        ['https://builds.example.org/lq/gone', 'https://builds.example.org/lq/notes'],
+        bridge,
+      ),
+    ).toEqual({ url: 'https://builds.example.org/lq/notes' });
+    const place = { x: 240, y: 56, width: 800, height: 600, scale: 1.5, shown: true };
+    await bridge.offlineSite.open('lq', 'https://builds.example.org/lq', place);
+    await bridge.offlineSite.place({ ...place, shown: false });
+    await bridge.offlineSite.close();
     expect(calls).toEqual([
       [
         'import_open',
@@ -71,7 +85,16 @@ describe('an offline copy of a site', () => {
       ],
       ['import_keep_offline', { packId: 'lq', slot: 2 }],
       ['offline_site_facts', { packId: 'lq', url: 'https://builds.example.org/lq' }],
-      ['offline_site_open', { packId: 'lq', url: 'https://builds.example.org/lq' }],
+      [
+        'offline_site_held',
+        {
+          packId: 'lq',
+          urls: ['https://builds.example.org/lq/gone', 'https://builds.example.org/lq/notes'],
+        },
+      ],
+      ['offline_site_open', { packId: 'lq', url: 'https://builds.example.org/lq', place }],
+      ['offline_site_place', { place: { ...place, shown: false } }],
+      ['offline_site_close', undefined],
     ]);
   });
 
@@ -83,8 +106,14 @@ describe('an offline copy of a site', () => {
     const failing = createBridge(() => Promise.reject(new Error('no')));
     expect(await offlineSiteHolds('lq', 'https://builds.example.org/lq', failing)).toBe(false);
     expect(await offlineSiteHolds('lq', 'https://builds.example.org/lq', null)).toBe(false);
-    await expect(openOfflineSite('lq', 'https://builds.example.org/lq', null)).rejects.toThrow(
-      /desktop app/u,
-    );
+    expect(await offlineSiteFirstHeld('lq', ['https://builds.example.org/lq'], null)).toBeNull();
+    // No copy kept: nothing to offer. A copy that holds none of them: offered, with no address.
+    const none = createBridge(() => Promise.resolve({ supported: true, kept: false, url: null }));
+    expect(await offlineSiteFirstHeld('lq', ['https://builds.example.org/lq'], none)).toBeNull();
+    const held = createBridge(() => Promise.resolve({ supported: true, kept: true, url: null }));
+    expect(await offlineSiteFirstHeld('lq', ['https://builds.example.org/lq'], held)).toEqual({
+      url: null,
+    });
+    expect(await offlineSiteFirstHeld('lq', [], held)).toBeNull();
   });
 });

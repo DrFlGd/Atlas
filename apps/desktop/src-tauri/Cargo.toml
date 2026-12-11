@@ -124,6 +124,12 @@ tauri-plugin-updater = { version = "2.14.1", default-features = false, features 
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+# "Offline site" (src/offline/play.rs): the offline copy of a site is shown
+# in a second webview of the app's window, over the reader's page area:
+# Tauri's webviews of one window (`Window::add_child`) are behind its
+# `unstable` feature. Only on Windows, the one system that shows offline
+# copies; the app's other windows are built as before elsewhere.
+tauri = { version = "2.12.5", features = ["unstable"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 # "Offline site" (src/offline/): answering every request of its window from
 # a game's offline copy of a site, and, in a build with downloads, keeping
