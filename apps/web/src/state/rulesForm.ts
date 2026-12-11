@@ -205,19 +205,19 @@ export function parsed(text: string): unknown {
 
 const MENU_FROM_WORDS: Record<MenuFrom, string> = {
   side: 'The side menu only',
-  both: 'The main part of the home page, then the side menu',
-  main: 'The main part of the home page only',
+  both: 'The home page, then the side menu',
+  main: 'The home page only',
   top: 'The bar across the top of the pages',
 };
 
 const LAYOUT_READ_WORDS: Record<LayoutRead, string> = {
   seen: 'As the browser shows it',
   stated: 'Only as the page’s HTML states it',
-  off: 'Not at all: every page in one column, in reading order',
+  off: 'Not at all: one column',
 };
 
 const LAYOUT_PICTURES_WORDS: Record<LayoutPictures, string> = {
-  linked: 'Only those that link to a page of the site',
+  linked: 'Only those linking to a page',
   all: 'Every one',
   none: 'None',
 };
@@ -600,7 +600,7 @@ function readingSettings(
       {
         ...at('menu', 'from'),
         label: 'Where the menu comes from',
-        hint: 'With the bar across the top, Atlas shows the menu across the top too (the layout “Menu across the top”).',
+        hint: 'The home page is its main part, without the side menu. With the bar across the top, Atlas shows the menu across the top too (the layout “Menu across the top”).',
         control: {
           type: 'choice',
           options: options(MENU_FROM, MENU_FROM_WORDS),
@@ -647,6 +647,7 @@ function readingSettings(
       {
         ...at('layout', 'read'),
         label: 'How a page’s layout is read',
+        hint: 'Not at all: every page in one column, in reading order.',
         control: {
           type: 'choice',
           options: options(LAYOUT_READS, LAYOUT_READ_WORDS),
@@ -656,6 +657,7 @@ function readingSettings(
       {
         ...at('layout', 'pictures'),
         label: 'Pictures of the home page that are kept',
+        hint: 'Only those linking to a page: the pictures that link to a page of the site.',
         control: {
           type: 'choice',
           options: options(LAYOUT_PICTURES, LAYOUT_PICTURES_WORDS),
