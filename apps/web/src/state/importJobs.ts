@@ -268,11 +268,43 @@ let reading: Promise<void> | null = null;
 /** How many jobs the shell was last told are in the queue (it asks before Atlas closes then). */
 let toldGoing = 0;
 
+/**
+ * True when the saved jobs could not be read: job changes are then not
+ * saved until Atlas starts again, so the saved list is never written over
+ * with an empty one.
+ */
+let unreadable = false;
+
+/** Whether the saved list of jobs could not be read (job changes are not saved then). */
+export function jobsUnreadable(): boolean {
+  return unreadable;
+}
+
+/** Whether a saved value is a list of jobs that cannot be read: there, but not a list. */
+export function unreadableJobs(value: unknown): boolean {
+  return value !== null && value !== undefined && !Array.isArray(value);
+}
+
 export function loadJobs(): Promise<void> {
   reading ??= (async () => {
     const value = await progressStore()
       .getSetting(SETTINGS.importJobs)
-      .catch(() => null);
+      .then(
+        (kept) => {
+          if (unreadableJobs(kept)) unreadable = true;
+          return kept;
+        },
+        () => {
+          unreadable = true;
+          return null;
+        },
+      );
+    if (unreadable) {
+      notify(
+        'The saved jobs could not be read. Changes to jobs are not saved until Atlas starts again, so the saved jobs are not written over.',
+        'error',
+      );
+    }
     // No job runs yet: the shell may still count those of before the app was loaded again.
     toldGoing = 0;
     void desktop?.importWindow.jobsGoing(0).catch(() => undefined);
@@ -327,6 +359,7 @@ export function afterRestart(jobs: readonly ImportJob[]): ImportJob[] {
 
 function write(jobs: ImportJob[]): void {
   set({ jobs });
+  if (unreadable) return;
   progressStore()
     .putSetting(SETTINGS.importJobs, jobs)
     .catch(() => {

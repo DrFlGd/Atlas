@@ -185,6 +185,33 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.43.0
+
+          Getting ready for 1.0: the file formats can grow without breaking, and a round of stability fixes.
+
+          ### File formats
+          - **Pack files are version 14.** An app now skips a part of a pack it does not know and opens the rest, instead of refusing the whole pack. A pack without audio is still written the old way, so older versions keep opening it.
+          - **Audio has a place in packs** (media.json and a media folder: file, type, length, chapters, captions, transcripts, source and licence, and what it belongs to). Nothing reads or plays audio yet. Audio files go into a pack file only when you tick **Include audio**, as videos do.
+          - Links, progress and lists that point to something this version does not know are kept, not refused. One broken video entry no longer stops a game from opening. Progress files skip a row they cannot read instead of refusing the whole file. Settings written by a newer version are kept when this one saves.
+          - Rules files can name the minor version they need; an older Importer refuses a newer one with a clear sentence.
+          - The formats are written down in docs/file-formats.md, with schemas for every file of a pack folder.
+
+          ### Stability
+          - The 3D view and its editor say when the view is at rest after a move, and saves of your own routes, locations and names count until they are written, so nothing is lost on a quick reload.
+          - The offline copy of a site is left as it was when its list cannot be read, instead of being emptied.
+          - The saved jobs are never written over when they cannot be read: changes to jobs wait until Atlas starts again, and Atlas says so.
+
+          ### Importer screens
+          - A job with pages left says **Not finished** (or **Paused**), not Waiting.
+          - Site settings choices are shorter and fit their box; the detail is in the hints.
+          - The Importer window is at least 1,100 pixels wide.
+          - **Open in Site rules** opens the site's row in Site rules.
+          - **Check the site for changes** keeps the address in the box.
+          - A map with nothing to download says **None to download**.
+          - The rules guide and messages match what the app does: no smallest pause, only 429 and 503 stop a session, and the screen is called Site rules.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.42.1
 
           - **Offline site inside the reader:** the offline copy of a site now opens in the reader's page area instead of a separate window, with the same walls (nothing reaches the internet; pages not in the copy open in your browser). Back or any other look closes it.

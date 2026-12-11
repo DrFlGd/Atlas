@@ -192,6 +192,12 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.43.0
+
+          - Pack files are version 14: a part of a pack this version does not know is skipped instead of refusing the whole pack, and packs have a place for audio (nothing plays it yet).
+          - Links, progress and lists that point to something unknown are kept; one broken video entry no longer stops a game from opening; progress files skip a row they cannot read.
+          - The 3D view and saves of your own routes, locations and names are steadier.
+
           ## New in 0.42.1
 
           - Section lists of guides group their pages under the menu's headings where the site's rules file names them.
