@@ -185,6 +185,26 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.44.0
+
+          Fixes and additions from the December 12 list.
+
+          ### Atlas
+          - **Videos** has a section of its own on the rail, after Guides: the game's video guides and the videos its pages show, apart, with stills, search and a filter by site. Press one to play it, with the pages and locations that show it. Videos the pages link to that were not downloaded are listed too, and open in your browser.
+          - **Offline site can pop out** into a window of its own (Windows): press **Pop out**. It keeps its place and size, has Back, Forward, Reload and Close, and **Bring it back** returns it to the reader. Nothing it asks for reaches the internet.
+          - A map says how many locations it has ("4 maps, 3,387 locations"); the notes of locations are no longer counted as guides.
+
+          ### Importer
+          - The screen no longer moves up, leaving a blank band, when a switch is pressed on a scrolled page.
+          - **Downloads** shows one row for every window a job may use, the whole time, in a group you can fold, so the card no longer changes size.
+          - Press a job's title in Downloads to open its import.
+          - An import has a **Videos** tab: every video its pages show, kept or not, with **Download the videos**, **Try again**, and **Download again** at another quality.
+          - A videos job stopped with X offers **Download the rest**.
+          - An import's page no longer reads the whole game again after every page a job saves.
+          - Rules files 1.1 can name every host under a domain (`*.maxroll.gg`) for pictures and the offline site. maxroll's shipped file takes pictures from any maxroll host, so Diablo III's item pictures and older guide pictures are kept. Read Diablo III's pages again to get them.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.43.0
 
           Getting ready for 1.0: the file formats can grow without breaking, and a round of stability fixes.
