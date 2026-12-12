@@ -30,6 +30,12 @@
   inset: 0 0 var(--touch-bar, 64px) 0;
 }
 
+/* A page in it takes its height, so that its own body scrolls: never the frame (see `.touch`). */
+.touch .library-section > .touch-page {
+  box-sizing: border-box;
+  height: 100%;
+}
+
 .library-columns {
   display: grid;
   grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
