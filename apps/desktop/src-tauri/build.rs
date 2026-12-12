@@ -136,6 +136,8 @@ const COMMANDS: &[&str] = &[
     "offline_site_open",
     "offline_site_place",
     "offline_site_close",
+    "offline_site_pop_out",
+    "offline_site_window_close",
 ];
 
 /// The commands of a build with the `downloads` feature: "Download map

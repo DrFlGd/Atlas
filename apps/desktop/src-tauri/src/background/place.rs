@@ -88,8 +88,13 @@ pub fn path(app_data: &Path) -> PathBuf {
 
 /// The place kept, or `None` when there is none that can be used.
 pub fn read(app_data: &Path) -> Option<WindowPlace> {
-    let path = path(app_data);
-    if std::fs::metadata(&path).ok()?.len() > MAX_PLACE_BYTES {
+    read_file(&path(app_data))
+}
+
+/// The place kept in the file at `path` (another window's, such as the
+/// "Offline site" window's), or `None` when there is none that can be used.
+pub fn read_file(path: &Path) -> Option<WindowPlace> {
+    if std::fs::metadata(path).ok()?.len() > MAX_PLACE_BYTES {
         return None;
     }
     read_text(&std::fs::read_to_string(path).ok()?)
@@ -113,6 +118,11 @@ pub fn read_text(text: &str) -> Option<WindowPlace> {
 
 /// Keeps the place, written whole through a part file.
 pub fn write(app_data: &Path, place: &WindowPlace) -> std::io::Result<()> {
+    write_file(&path(app_data), place)
+}
+
+/// Keeps the place in the file at `path`, written whole through a part file.
+pub fn write_file(path: &Path, place: &WindowPlace) -> std::io::Result<()> {
     let text = json!({
         "format": FORMAT,
         "version": VERSION,
@@ -122,9 +132,11 @@ pub fn write(app_data: &Path, place: &WindowPlace) -> std::io::Result<()> {
         "height": place.height,
         "maximized": place.maximized,
     });
-    std::fs::create_dir_all(app_data)?;
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
     write_atomic(
-        &path(app_data),
+        path,
         serde_json::to_string_pretty(&text)
             .unwrap_or_default()
             .as_bytes(),

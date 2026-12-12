@@ -240,7 +240,20 @@ export interface MockShell {
   offline: {
     supported: boolean;
     held: Record<string, string[]>;
-    calls: { command: string; url?: string; place?: Record<string, unknown> }[];
+    calls: {
+      command: string;
+      url?: string;
+      packId?: string;
+      title?: string;
+      place?: Record<string, unknown>;
+    }[];
+    /**
+     * The window of its own (`offline/out.rs`), while it is open: its
+     * serial, game and page (`popOut` and `closeWindow` are in `calls`).
+     */
+    window: { serial: number; packId: string; url: string } | null;
+    /** Counts the windows opened. */
+    serial: number;
   };
   /** The Sites folder: its files by name, and which are switched on (`sites.json`). */
   sites: {
@@ -421,7 +434,7 @@ function installFakeShell({
     jobsGoing: 0,
     reports: [],
     sites: { files: {}, switches: { on: {}, off: [] }, pick: null, page: null, saved: [] },
-    offline: { supported: true, held: {}, calls: [] },
+    offline: { supported: true, held: {}, calls: [], window: null, serial: 0 },
     videos: {
       ready: false,
       inspect: {},
@@ -1225,6 +1238,24 @@ function installFakeShell({
       case 'offline_site_close':
         shell.offline.calls.push({ command: 'close' });
         return true;
+      case 'offline_site_pop_out': {
+        const packId = args.packId as string;
+        const url = args.url as string;
+        shell.offline.calls.push({ command: 'popOut', packId, url, title: args.title as string });
+        if (!shell.offline.held[packId]?.includes(url)) {
+          throw new Error('The offline site does not hold this page.');
+        }
+        // One window for every game: another game's copy takes a new one.
+        if (shell.offline.window?.packId !== packId) shell.offline.serial += 1;
+        shell.offline.window = { serial: shell.offline.serial, packId, url };
+        return shell.offline.serial;
+      }
+      case 'offline_site_window_close': {
+        shell.offline.calls.push({ command: 'closeWindow' });
+        const open = shell.offline.window;
+        shell.offline.window = null;
+        return { closed: open !== null, packId: open?.packId ?? null, url: open?.url ?? null };
+      }
       case 'library_save_import': {
         const request = args.request as {
           packId: string;

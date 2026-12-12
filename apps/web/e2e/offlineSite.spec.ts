@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { mock, realErrors, setUp } from './fakeShell';
+import { emitShellEvent, mock, realErrors, setUp } from './fakeShell';
 import { collectErrors, openAdd, openGuidesSection, openLibraryGame } from './helpers';
 import { expect, test } from './layout';
 
@@ -36,10 +36,10 @@ const SITE = 'https://builds.example.org/lq';
 /** A made-up importer of the made-up build site: its one page gives the game's pages and its menu. */
 const LANTERN_IMPORTER = String.raw`
 const SITE = '${SITE}';
-const page = (local, title, path, order) => ({
+const page = (local, title, path, order, more = '') => ({
   id: 'lq:guide:' + local,
   title,
-  body: 'The made-up page ' + title + ' of Lantern Quest.',
+  body: 'The made-up page ' + title + ' of Lantern Quest.' + more,
   locationIds: [],
   order,
   source: { url: SITE + path, site: 'Lantern builds', license: { name: 'Made up for tests' }, readAt: '2026-12-01' },
@@ -66,6 +66,7 @@ export default {
         attribution: [{ name: 'Lantern builds (made-up test data)' }],
         idMigrations: {},
         homePage: 'lq:guide:home',
+        toolLinks: [{ hosts: ['builds.example.org'], address: '/lq/planner/*' }],
       },
       maps: [], layers: [], regions: [], categoryGroups: [], categories: [], locations: [],
       entities: [], checklists: [], checklistItems: [], links: [], presets: [],
@@ -74,7 +75,7 @@ export default {
         page('starter', 'Starter build', '/builds/starter', 1),
         page('lamps', 'Lamps explained', '/resources/lamps', 2),
         page('keeper', 'Keeper overview', '/resources/keeper-overview', 3),
-        page('wicks', 'Wicks', '/resources/wicks', 4),
+        page('wicks', 'Wicks', '/resources/wicks', 4, '\n\n[Open in planner](' + SITE + '/planner/ab12)'),
       ],
       sections: [
         { id: 'lq:section:builds', title: 'Builds', items: ['lq:guide:starter'] },
@@ -106,22 +107,20 @@ async function openLook(page: Page) {
   return page.getByTestId('guides-look-offline');
 }
 
-test('shows the offline site in the reader’s page area, follows it, and goes back', async ({
-  page,
-}) => {
-  const errors = collectErrors(page);
+/** Adds Lantern Quest from its made-up site, whose copy holds two pages of Resources and its planner, and shows its Guides. */
+async function addLantern(page: Page) {
   await setUp(page, undefined, {
     pages: { [SITE]: '<!doctype html><html><body><h1>Lantern Quest</h1></body></html>' },
     importers: [{ id: 'lantern-builds', title: 'Lantern builds', source: LANTERN_IMPORTER }],
   });
-  // The copy holds two pages of Resources, and not the game's home.
+  // The copy holds two pages of Resources and the planner, and not the game's home.
   await page.evaluate(
     (held) => {
       (
         window as unknown as { __mockShell: { offline: { held: Record<string, string[]> } } }
       ).__mockShell.offline.held.lq = held;
     },
-    [`${SITE}/resources/keeper-overview`, `${SITE}/resources/wicks`],
+    [`${SITE}/resources/keeper-overview`, `${SITE}/resources/wicks`, `${SITE}/planner/ab12`],
   );
   await openAdd(page);
   await page.getByTestId('add-map-url').fill(SITE);
@@ -134,6 +133,13 @@ test('shows the offline site in the reader’s page area, follows it, and goes b
   await openLibraryGame(page, 'lq');
   await page.getByTestId('library-show').click();
   await expect(page.getByTestId('guides-screen')).toBeVisible();
+}
+
+test('shows the offline site in the reader’s page area, follows it, and goes back', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await addLantern(page);
 
   // The game's home: the copy does not hold it, so the choice is there but cannot be chosen.
   let offline = await openLook(page);
@@ -243,6 +249,98 @@ test('shows the offline site in the reader’s page area, follows it, and goes b
   await expect(page.getByTestId('guides-home')).toBeVisible();
   await expect(page.getByTestId('guides-offline')).toHaveCount(0);
   await expect.poll(async () => (await calls(page)).at(-1)?.command).toBe('close');
+
+  expect(realErrors(errors)).toEqual([]);
+});
+
+test('pops the offline site out into a window of its own, sends pages there, and brings it back', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await addLantern(page);
+  const commands = async () => (await calls(page)).map((call) => call.command);
+
+  // In the reader first, then popped out: the shell's window shows it, and the view over the reader closes.
+  await openGuidesSection(page, 'Resources');
+  await (await openLook(page)).click();
+  await expect(page.getByTestId('guides-offline-area')).toBeVisible();
+  await expect.poll(commands).toEqual(['open']);
+  await page.getByTestId('guides-offline-pop-out').click();
+  await expect.poll(commands).toEqual(['open', 'popOut', 'close']);
+  const popped = (await calls(page))[1]!;
+  expect(popped).toMatchObject({
+    packId: 'lq',
+    url: `${SITE}/resources/keeper-overview`,
+    title: 'Lantern Quest',
+  });
+  const out = page.getByTestId('guides-offline-out');
+  await expect(out).toContainText('Shown in its own window');
+  await expect(page.getByTestId('guides-offline-area')).toHaveCount(0);
+  await expect(page.getByTestId('guides-offline-pop-out')).toHaveCount(0);
+  await expect(page.getByTestId('guides-offline-bring-back')).toBeVisible();
+  await shot(page, '4-popped-out');
+
+  // Another page: the reader shows it in the app's look, and the window stays open.
+  await page.getByTestId('guides-back').click();
+  await expect(page.getByTestId('guides-offline')).toHaveCount(0);
+  await page
+    .getByTestId('guides-body')
+    .getByTestId('guides-page-link')
+    .filter({ hasText: 'Wicks' })
+    .first()
+    .click();
+  await expect(page.getByTestId('guides-page').locator('h1')).toHaveText('Wicks');
+  expect((await mock(page)).offline.window).toMatchObject({ packId: 'lq', serial: 1 });
+  expect(await commands()).not.toContain('closeWindow');
+
+  // "Open in planner" goes to the window while it is open; the reader says it is shown there.
+  await page.getByRole('link', { name: 'Open in planner' }).click();
+  await expect
+    .poll(async () => (await calls(page)).at(-1))
+    .toMatchObject({
+      command: 'popOut',
+      url: `${SITE}/planner/ab12`,
+      title: 'Open in planner',
+    });
+  await expect(out).toBeVisible();
+  // So does "Offline site" of the look menu, for this page.
+  await page.getByTestId('guides-back').click();
+  await (await openLook(page)).click();
+  await expect
+    .poll(async () => (await calls(page)).at(-1))
+    .toMatchObject({
+      command: 'popOut',
+      url: `${SITE}/resources/wicks`,
+    });
+  await expect(out).toBeVisible();
+  expect(await commands()).not.toContain('closeWindow');
+  expect((await commands()).filter((command) => command === 'open')).toHaveLength(1);
+
+  // Bring it back: the window closes, and the reader shows the page it was on.
+  await page.getByTestId('guides-offline-bring-back').click();
+  await expect
+    .poll(async () => (await calls(page)).slice(-2))
+    .toMatchObject([
+      { command: 'closeWindow' },
+      { command: 'open', url: `${SITE}/resources/wicks` },
+    ]);
+  await expect(page.getByTestId('guides-offline-area')).toBeVisible();
+  await expect(out).toHaveCount(0);
+
+  // Popped out again, then the window is closed by itself: the reader shows its own page again.
+  await page.getByTestId('guides-offline-pop-out').click();
+  await expect(out).toBeVisible();
+  await expect.poll(async () => (await mock(page)).offline.window?.serial).toBe(2);
+  // A closing of another window (an older one) changes nothing.
+  await emitShellEvent(page, 'offline-site-window-closed', { serial: 7, packId: 'lq', url: null });
+  await expect(out).toBeVisible();
+  await emitShellEvent(page, 'offline-site-window-closed', {
+    serial: 2,
+    packId: 'lq',
+    url: `${SITE}/resources/wicks`,
+  });
+  await expect(page.getByTestId('guides-offline')).toHaveCount(0);
+  await expect(page.getByTestId('guides-page').locator('h1')).toHaveText('Wicks');
 
   expect(realErrors(errors)).toEqual([]);
 });

@@ -328,6 +328,7 @@ export function PageLookMenu({
                   url: offline.url,
                   gameId: game.entry.id,
                   visit: offline.visit,
+                  title: game.pack.manifest.title,
                 });
               }}
             >
