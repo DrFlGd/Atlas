@@ -279,6 +279,15 @@ test('pops the offline site out into a window of its own, sends pages there, and
   await expect(page.getByTestId('guides-offline-pop-out')).toHaveCount(0);
   await expect(page.getByTestId('guides-offline-bring-back')).toBeVisible();
   await shot(page, '4-popped-out');
+  if (process.env.ATLAS_OFFLINE_SITE_SHOTS) {
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+    await shot(page, '4-popped-out-light');
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.theme;
+    });
+  }
 
   // Another page: the reader shows it in the app's look, and the window stays open.
   await page.getByTestId('guides-back').click();
