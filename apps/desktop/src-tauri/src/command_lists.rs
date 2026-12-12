@@ -160,7 +160,8 @@ fn capability_list(capability: &str, key: &str) -> Option<Vec<String>> {
 
 /// The "Offline site" view is a second webview of the app's window
 /// (`offline/play.rs`): a capability that named the window, not the app's
-/// own webview, would grant the view every command too.
+/// own webview, would grant the view every command too. Its window of its
+/// own (`offline/out.rs`) is named by none either.
 #[test]
 fn capabilities_name_the_apps_own_webview_and_never_its_window() {
     for (name, capability) in [
@@ -182,8 +183,9 @@ fn capabilities_name_the_apps_own_webview_and_never_its_window() {
         );
         assert!(
             !capability.contains(&format!("\"{}\"", crate::offline::play::OFFLINE_VIEW))
+                && !capability.contains(&format!("\"{}\"", crate::offline::out::OUT_WINDOW))
                 && !capability.contains("\"remote\""),
-            "{name} must not reach the offline view or a remote page"
+            "{name} must not reach the offline view, its window or a remote page"
         );
     }
 }

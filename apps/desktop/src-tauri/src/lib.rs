@@ -265,6 +265,8 @@ macro_rules! viewer_commands {
             commands::offline_site_open,
             commands::offline_site_place,
             commands::offline_site_close,
+            commands::offline_site_pop_out,
+            commands::offline_site_window_close,
             $($more)*
         ]
     };
@@ -844,6 +846,20 @@ fn create_main_window(app: &App, start: WindowStart) -> tauri::Result<()> {
                 }
             }
             background::shell::window_event(&focus_app, &events_window, event);
+            // The "Offline site" window goes with the app's window: when it
+            // closes, and when it is put away while Atlas keeps running.
+            #[cfg(windows)]
+            match event {
+                tauri::WindowEvent::Destroyed => {
+                    offline::out::close(&focus_app);
+                }
+                tauri::WindowEvent::CloseRequested { .. }
+                    if !events_window.is_visible().unwrap_or(true) =>
+                {
+                    offline::out::close(&focus_app);
+                }
+                _ => {}
+            }
         });
         background::shell::start(app.handle(), &events_window_of(&window), start.0, start.1);
     }

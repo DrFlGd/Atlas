@@ -3331,6 +3331,81 @@ pub async fn offline_site_close<R: Runtime>(app: AppHandle<R>) -> Result<bool, S
     Ok(crate::offline::play::close(&app))
 }
 
+/// Opens the "Offline site" of game `pack_id` at `url` in a window of its
+/// own, or shows that page in the window open (one window for all games);
+/// where the view over the reader shows a page of that game's copy, the
+/// window goes on from there and the view closes (see `offline/out.rs`).
+/// `title` is the page's title until the page gives its own. Answers the
+/// window's serial, which its closing event names. Windows only.
+#[tauri::command]
+pub async fn offline_site_pop_out<R: Runtime>(
+    app: AppHandle<R>,
+    library: LibraryState<'_>,
+    pack_id: String,
+    url: String,
+    title: Option<String>,
+) -> Result<u64, String> {
+    desktop_only()?;
+    if !crate::offline::play::SUPPORTED {
+        return Err(crate::offline::play::NOT_HERE.to_owned());
+    }
+    let Some(dir) = library.pack_folder(&pack_id) else {
+        return Err("The game is not in the Library.".to_owned());
+    };
+    #[cfg(windows)]
+    {
+        let page = page_address(&url);
+        match crate::offline::out::pop_out(
+            &app,
+            &dir,
+            &pack_id,
+            &url,
+            title.as_deref().unwrap_or(""),
+        ) {
+            Ok(serial) => {
+                activity::info(
+                    Area::Import,
+                    format!(
+                        "Opened {page} in the offline site of {}, in its own window: nothing it asks for reaches the internet",
+                        short(&pack_id)
+                    ),
+                );
+                Ok(serial)
+            }
+            Err(error) => {
+                activity::warn(
+                    Area::Import,
+                    format!("Could not open the offline site's window at {page}: {error}"),
+                );
+                Err(error)
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, dir, url, title);
+        Err(crate::offline::play::NOT_HERE.to_owned())
+    }
+}
+
+/// Closes the "Offline site" window, if it is open ("Bring it back"):
+/// the game and the page it showed, for the reader to show it again.
+#[tauri::command]
+pub async fn offline_site_window_close<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<crate::offline::play::BroughtBack, String> {
+    desktop_only()?;
+    #[cfg(windows)]
+    {
+        Ok(crate::offline::out::close(&app))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Ok(crate::offline::play::BroughtBack::default())
+    }
+}
+
 /// Moves the import window, kept for a go, to the go's next page on the
 /// same site, for the importer's page reader. The window is not focused or
 /// brought to the front. Answers `closed` when the person closed it.

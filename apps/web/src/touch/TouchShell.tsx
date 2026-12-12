@@ -20,6 +20,7 @@ import { jumpToNearestUnfound, setProfileDialogOpen, showMap } from '../state/ac
 import { loadBuildPrefs } from '../state/buildPlanner';
 import { setGuideReader } from '../state/checklists';
 import { guidesOf, hasListsSection, hasMap, useGuidesSection } from '../state/guides';
+import { useVideosSection } from '../state/videoBrowser';
 import { numberFormat, useSummary } from '../state/derived';
 import {
   presentMembers,
@@ -55,6 +56,7 @@ import { GuideSwitcher } from './GuideSwitcher';
 import { useFollowRecentGames } from './gameSwitching';
 import { GamesScreen } from './GamesScreen';
 import { GuidesScreen } from './GuidesScreen';
+import { VideosScreen } from './VideosScreen';
 import { withKey } from './keys';
 import { KeysDialog } from './KeysDialog';
 import { TOUCH_PAD_HOST } from './padHost';
@@ -177,6 +179,8 @@ export function TouchShell({
   // Guides read as pages, and a game with no map (guides and lists only).
   // With a map, Guides is also where pages of other games are added (see `useGuidesSection`).
   const pages = useGuidesSection(game);
+  // Videos: where the game shown, or a source of its title, has any (see `videoBrowser.ts`).
+  const videos = useVideosSection(game);
   const mapShown = useAtlas((s) => hasMap(s.game));
   // The list editor picks from the map, so a game with no map has none.
   const room = arrangement.editor && mapShown;
@@ -232,6 +236,7 @@ export function TouchShell({
   // The Library, Settings, a game's home page and the Import workspace cover the map and its panel.
   const page =
     section === 'library' ||
+    section === 'videos' ||
     section === 'settings' ||
     section === 'game' ||
     section === 'games' ||
@@ -247,8 +252,9 @@ export function TouchShell({
     // One or the other; a game with neither stays where it is.
     if (!mapShown && pages && section === 'map') showSection('guides');
     if (!pages && mapShown && section === 'guides') showSection('map');
-  }, [hasLists, section, mapShown, pages]);
-  const sections: Shown = { lists: hasLists, map: mapShown, guides: pages };
+    if (!videos && section === 'videos') showSection(homeSection());
+  }, [hasLists, section, mapShown, pages, videos]);
+  const sections: Shown = { lists: hasLists, map: mapShown, guides: pages, videos };
 
   // A window too small for it ends Edit locations.
   useEffect(() => {
@@ -399,6 +405,7 @@ const PANEL_LABEL: Record<Section | 'search', string> = {
   games: 'Library',
   game: 'Game',
   guides: 'Guides',
+  videos: 'Videos',
   library: 'Library',
   settings: 'Settings',
   import: 'Import',
@@ -416,6 +423,8 @@ function SectionContent({ section }: { section: Section }) {
       return <GameHome />;
     case 'guides':
       return <GuidesScreen wide={false} />;
+    case 'videos':
+      return <VideosScreen />;
     case 'library':
       return <LibraryScreen />;
     case 'settings':
@@ -702,6 +711,7 @@ function useTouchEffects(wide: boolean, room: boolean) {
 const SECTIONS: { id: Section; label: string; icon: UiIconName }[] = [
   { id: 'map', label: 'Map', icon: 'map' },
   { id: 'guides', label: 'Guides', icon: 'book' },
+  { id: 'videos', label: 'Videos', icon: 'video' },
   { id: 'lists', label: 'Lists', icon: 'checklist' },
   { id: 'progress', label: 'Progress', icon: 'bars' },
   { id: 'games', label: 'Library', icon: 'library' },
@@ -771,7 +781,7 @@ function useLibraryHost(library: boolean, workspaces: boolean) {
 }
 
 /** The sections a game may not have, and whether it has them. */
-type Shown = Record<'lists' | 'map' | 'guides', boolean>;
+type Shown = Record<'lists' | 'map' | 'guides' | 'videos', boolean>;
 
 function SectionButtons({
   shown,

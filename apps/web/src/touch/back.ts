@@ -8,6 +8,7 @@ import { closePageEditor, usePageEditor } from './pages/pageEditorState';
 import { canGoBack, readerBack, useReader } from './reader';
 import { closePanel, setPicking, setPreview, stopEditing, useEditor } from './editor/editorState';
 import { closeGuideSwitcher, useGuideSwitcher } from './guideSwitcherState';
+import { closeBrowsedVideo } from '../state/videoBrowser';
 import { revealShift, type Rect } from './ordering';
 import {
   closeSearch,
@@ -30,6 +31,8 @@ export function handleBack(): boolean {
     closeGuideSwitcher();
     return true;
   }
+  // A video open in Videos: back to all of them.
+  if (dialogs.length === 0 && touch.section === 'videos' && closeBrowsedVideo()) return true;
   const wide = touch.arrangement === 'wide';
   const page = atlas.checklistPages.at(-1);
   const editor = useEditor.getState();
