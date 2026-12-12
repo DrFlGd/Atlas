@@ -183,7 +183,7 @@ fn capabilities_name_the_apps_own_webview_and_never_its_window() {
         );
         assert!(
             !capability.contains(&format!("\"{}\"", crate::offline::play::OFFLINE_VIEW))
-                && !capability.contains(&format!("\"{}\"", crate::offline::out::OUT_WINDOW))
+                && !capability.contains(&format!("\"{}\"", "offline-site-window"))
                 && !capability.contains("\"remote\""),
             "{name} must not reach the offline view, its window or a remote page"
         );
