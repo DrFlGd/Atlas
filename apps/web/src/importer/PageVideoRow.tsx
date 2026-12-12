@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { formatBytes } from '../components/downloadFormat';
 import { UiIcon } from '../components/icons';
-import { openImport } from '../state/libraryView';
 import {
   choiceWords,
   forgetPageVideos,
@@ -11,10 +10,12 @@ import {
   pausePageVideos,
   resumePageVideos,
   stopPageVideos,
+  stoppedWithLeft,
   usePageVideos,
   type PageVideoJob,
 } from '../state/pageVideos';
 import { getVideoTools, useVideoImport } from '../state/videoImport';
+import { JobTitle } from './JobTitle';
 import { ProgressBar } from './ui';
 
 /**
@@ -31,6 +32,8 @@ export function PageVideoRow({ job, order }: { job: PageVideoJob; order: number 
   const over = job.items.filter((item) => item.state === 'kept' || item.state === 'notKept').length;
   const share = progress && progress.total > 0 ? Math.min(1, progress.done / progress.total) : 0;
   const notKept = job.items.filter((item) => item.state === 'notKept');
+  // Ended by Stop with videos left: listed until removed, with "Download the rest".
+  const rest = stoppedWithLeft(job);
   return (
     <li
       className={job.state === 'running' ? 'downloads-job' : 'downloads-job downloads-job-waiting'}
@@ -44,7 +47,9 @@ export function PageVideoRow({ job, order }: { job: PageVideoJob; order: number 
             {order}
           </span>
         ) : null}
-        <strong>{job.game}: the pages’ videos</strong>
+        <JobTitle packId={job.packId} tab="videos" testId="page-videos-title">
+          {job.game}: the pages’ videos
+        </JobTitle>
         <span className="muted" data-testid="page-videos-count">
           {jobLine(job)}
         </span>
@@ -57,7 +62,7 @@ export function PageVideoRow({ job, order }: { job: PageVideoJob; order: number 
           <>
             <span className="imp-grow" />
             <span
-              className={job.state === 'stopped' ? 'library-status-problem' : 'muted'}
+              className={job.state === 'stopped' || rest ? 'library-status-problem' : 'muted'}
               data-testid={job.state === 'stopped' ? 'page-videos-reason' : 'page-videos-state'}
             >
               {jobStateWords(job)}
@@ -131,6 +136,20 @@ export function PageVideoRow({ job, order }: { job: PageVideoJob; order: number 
                 Get video tools
               </button>
             ) : null}
+            {rest ? (
+              <button
+                type="button"
+                className="button button-small button-primary"
+                data-testid="page-videos-rest"
+                title="Downloads the videos left, and tries again those not kept"
+                onClick={() => {
+                  resumePageVideos(job.id, true);
+                }}
+              >
+                <UiIcon name="download" size={14} />
+                Download the rest
+              </button>
+            ) : null}
             {job.state === 'stopped' ? (
               <button
                 type="button"
@@ -157,16 +176,20 @@ export function PageVideoRow({ job, order }: { job: PageVideoJob; order: number 
               >
                 <UiIcon name="close" size={16} />
               </button>
-            ) : null}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => {
-                openImport(job.packId);
-              }}
-            >
-              Open the import
-            </button>
+            ) : (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`Take the videos of ${job.game} off the list`}
+                title="Takes it off the list; the videos kept stay. The import’s Videos tab can download the others later"
+                data-testid="page-videos-remove"
+                onClick={() => {
+                  forgetPageVideos(job.id);
+                }}
+              >
+                <UiIcon name="close" size={16} />
+              </button>
+            )}
           </>
         )}
       </div>
@@ -221,7 +244,10 @@ export function PageVideoDone({ job }: { job: PageVideoJob }) {
     <li className="downloads-done-row" data-testid="downloads-page-videos-done" data-job={job.id}>
       <UiIcon name="check" size={16} />
       <span className="imp-grow">
-        <strong>{job.game}</strong> <span className="muted">The pages’ videos</span>
+        <JobTitle packId={job.packId} tab="videos" testId="page-videos-title">
+          {job.game}
+        </JobTitle>{' '}
+        <span className="muted">The pages’ videos</span>
         <span className="downloads-done-line muted">
           {jobLine(job)}
           {bytes > 0 ? `, ${formatBytes(bytes)}` : ''}

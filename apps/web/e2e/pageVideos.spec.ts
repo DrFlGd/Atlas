@@ -1,10 +1,12 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import type { Page, Route } from '@playwright/test';
 import { DOWNLOADS_BUILD, mock, realErrors, setUp } from './fakeShell';
+import { CROSSING_URL, FORD_URL, GLADE_IMPORTER, GUIDE_PAGE } from './gladeImporter';
 import {
   collectErrors,
   openAdd,
   openGuidesSection,
+  openImport,
   openLibraryGame,
   showImportPane,
 } from './helpers';
@@ -30,9 +32,6 @@ test.beforeAll(async () => {
 
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `${SHOTS.replace(/\/$/u, '')}/${name}.png` });
-
-const CROSSING_URL = 'https://clips.example.org/watch/crossing';
-const FORD_URL = 'https://clips.example.org/watch/ford';
 
 /** A made-up MP4 that plays (see `videoGuides.spec.ts`). */
 const PLAYABLE_MP4 = () => readFile(new URL('fixtures/made-up-clip.mp4', import.meta.url));
@@ -257,77 +256,6 @@ test.describe('a page that shows a video the game keeps', () => {
 // ---------------------------------------------------------------------------
 // The Importer: the switch of step 3, the job in Downloads, the page after
 
-const GUIDE_PAGE = 'https://guides.example.net/glade/walk.html';
-
-/**
- * A made-up importer of a made-up guide site, which comes with the site
- * rules file of Clips: its page is one guide page that shows two videos
- * of Clips, as a line "Video:" with a link to each.
- */
-const GLADE_IMPORTER = String.raw`
-const CLIPS = {
-  format: 'atlas-site-rules',
-  version: 1,
-  site: { id: 'clips', name: 'Clips', hosts: ['clips.example.org'] },
-  parts: [
-    {
-      type: 'video',
-      reader: 'video',
-      video: { pause: 1, quality: 1080, subtitles: ['en', 'de'], autoSubtitles: true },
-    },
-  ],
-};
-const VIDEOS = [
-  { url: '${CROSSING_URL}', words: 'Crossing the Thornwood' },
-  { url: '${FORD_URL}', words: 'The ford at night' },
-];
-export default {
-  apiVersion: 1,
-  id: 'glade-guides',
-  title: 'Glade guides',
-  description: 'Reads the made-up guide pages of the glade.',
-  version: '1.0.0',
-  pageVideos: true,
-  matches: (url) => /^https:\/\/guides\.example\.net\/glade\/[a-z]+\.html$/.test(url),
-  fetch: { addresses: (url) => [url] },
-  convert(pageData, context) {
-    const text = pageData?.fetched?.[0]?.status === 200 ? pageData.fetched[0].text : null;
-    if (!text) return { ok: false, message: 'The page could not be read.' };
-    const body = 'Walk from the gate to the ford.\n\n' +
-      VIDEOS.map((video) => '*Video:* [' + video.words + '](' + video.url + ')').join('\n\n');
-    const pack = {
-      manifest: {
-        schemaVersion: 1,
-        gameId: 'glade',
-        title: 'Glade guide',
-        packVersion: '1.0.0',
-        gamePatch: 'example',
-        attribution: [{ name: 'Glade guides (made-up test data)' }],
-        idMigrations: {},
-      },
-      maps: [], layers: [], regions: [], categoryGroups: [], categories: [], locations: [],
-      entities: [], checklists: [], checklistItems: [], links: [], presets: [],
-      guides: [{ id: 'glade:guide:walk', title: 'The walk', body, locationIds: [], order: 0 }],
-    };
-    return {
-      ok: true,
-      packId: 'glade',
-      sourceKey: 'walk',
-      guideId: 'glade:guide:walk',
-      pack,
-      summary: { game: 'Glade guide', map: 'The walk', maps: 0, locations: 0, mapLocations: 0, categories: 0, refreshed: false },
-      ...(context.pageVideos ? { pageVideos: VIDEOS } : {}),
-    };
-  },
-  sites: {
-    files: [{ name: 'clips.atlas-site.json', rules: CLIPS }],
-    readers: [],
-    check: () => [],
-    apply: (files) => files.map(() => []),
-  },
-};
-`;
-
 test.describe('the Importer', () => {
   test.skip(!DOWNLOADS_BUILD, 'only a build with ATLAS_ENABLE_DOWNLOADS=1 downloads videos');
   test.describe.configure({ timeout: 120_000 });
@@ -438,7 +366,7 @@ test.describe('the Importer', () => {
       .map((one) => `${one.outcome}: ${one.message ?? ''}`);
     expect(lines).toEqual([
       'page-videos: Queued 2 videos the pages show, 720p, captions: the maker’s own (en)',
-      'page-videos: Kept “Crossing the Thornwood” from clips.example.org, 21 MB',
+      'page-videos: Kept “Crossing the Thornwood” from clips.example.org at 720p, 21 MB',
       expect.stringMatching(
         /^page-video-not-kept: Not kept “.+” \(clips\.example\.org\): Its maker took this video down\. yt-dlp said: “Clips: this video is not available any more\.” It stays a link\.$/u,
       ),
@@ -480,6 +408,167 @@ test.describe('the Importer', () => {
       FORD_URL,
     );
     await shot(page, '4-page-plays-the-video');
+    expect(realErrors(errors).filter((error) => !/media|video|MEDIA_ERR/iu.test(error))).toEqual(
+      [],
+    );
+  });
+});
+
+/** What the fake video tools answer for the two videos of the glade: `crossing` at `height`, `ford` not kept. */
+async function answerVideos(page: Page, height: number, ms: number): Promise<void> {
+  await page.evaluate(
+    ({ crossing, ford, height, ms }) => {
+      const videos = (
+        window as unknown as {
+          __mockShell: {
+            videos: { ready: boolean; download: Record<string, unknown>; ms: number };
+          };
+        }
+      ).__mockShell.videos;
+      videos.ready = true;
+      videos.ms = ms;
+      videos.download[crossing] = {
+        bytes: height >= 1080 ? 64_000_000 : 21_000_000,
+        info: JSON.stringify({
+          _type: 'video',
+          id: 'crossing',
+          title: 'Crossing the Thornwood',
+          duration: 754,
+          webpage_url: crossing,
+          uploader: 'Made-up Maker',
+          width: Math.round((height * 16) / 9),
+          height,
+        }),
+      };
+      videos.download[ford] = {
+        trouble: 'failed',
+        reason: 'Its maker took this video down.',
+        said: 'Clips: this video is not available any more.',
+      };
+    },
+    { crossing: CROSSING_URL, ford: FORD_URL, height, ms },
+  );
+}
+
+test.describe('the Videos tab of an import', () => {
+  test.skip(!DOWNLOADS_BUILD, 'only a build with ATLAS_ENABLE_DOWNLOADS=1 downloads videos');
+  test.describe.configure({ timeout: 180_000 });
+  test.use({ deviceScaleFactor: 2 });
+
+  test('lists the videos the pages show, downloads them, gets a stopped job going again and changes a video’s quality', async ({
+    page,
+  }) => {
+    const errors = collectErrors(page);
+    await setUp(page, true, {
+      pages: { [GUIDE_PAGE]: '<!doctype html><html><body><h1>The walk</h1></body></html>' },
+      importers: [{ id: 'glade-guides', title: 'Glade guides', source: GLADE_IMPORTER }],
+    });
+    await answerVideos(page, 720, 2500);
+
+    // The page read with "The pages' videos" off: nothing is downloaded.
+    await openAdd(page);
+    await page.getByTestId('add-map-url').fill(GUIDE_PAGE);
+    await expect(
+      page.getByTestId('add-step-after').getByTestId('this-time-pageVideos'),
+    ).not.toBeChecked();
+    await page.getByTestId('add-map-start').click();
+    await expect(page.getByTestId('library-flow')).toHaveAttribute('data-phase', 'done', {
+      timeout: 30_000,
+    });
+    expect((await mock(page)).videos.downloaded).toEqual([]);
+
+    // Its Videos tab lists them from its pages alone, after Pictures.
+    const view = await openImport(page, 'glade', 'videos');
+    const tabs = page.getByRole('tab');
+    await expect(tabs).toContainText(['Overview', 'Pages', 'Pictures', 'Videos', 'Site settings']);
+    await expect(page.getByTestId('import-tab-videos')).toContainText('0 of 2');
+    const counts = view.getByTestId('import-video-counts');
+    await expect(counts).toContainText('Kept 0');
+    await expect(counts).toContainText('Not kept 0');
+    await expect(counts).toContainText('Not downloaded yet 2');
+    const rows = view.getByTestId('import-video');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('Crossing the Thornwood');
+    await expect(rows.nth(0).getByTestId('import-video-facts')).toContainText('clips.example.org');
+    await expect(rows.nth(0)).toHaveAttribute('data-state', 'notYet');
+    await shot(page, '8-videos-tab-none-yet');
+
+    // Download the videos, at a quality chosen there; stopped while the first downloads.
+    await view.getByTestId('import-videos-quality').selectOption('480');
+    await view.getByTestId('import-videos-download').click();
+    await expect(view.getByTestId('import-videos-download')).toBeDisabled();
+    await showImportPane(page, 'downloads');
+    const job = page.getByTestId('downloads-page-videos');
+    await expect(job).toHaveAttribute('data-state', 'running', { timeout: 30_000 });
+    await job.getByTestId('page-videos-stop').click();
+    await job.getByTestId('page-videos-stop-confirm').click();
+    // It stays listed, says how far it got, and can download the rest.
+    await expect(job).toHaveAttribute('data-state', 'done');
+    await expect(job.getByTestId('page-videos-state')).toHaveText('Stopped: 0 of 2 kept');
+    await expect(job.getByTestId('page-videos-rest')).toBeVisible();
+    await shot(page, '9-downloads-stopped');
+    await answerVideos(page, 720, 200);
+    await job.getByTestId('page-videos-rest').click();
+    const done = page.getByTestId('downloads-page-videos-done');
+    await expect(done).toBeVisible({ timeout: 30_000 });
+    await expect(done).toContainText('1 of 2 videos kept, 1 not kept');
+    let shell = await mock(page);
+    // Each at the quality chosen in the tab (the one stopped, if it had started, asked again).
+    expect(shell.videos.downloaded.slice(-2)).toEqual([CROSSING_URL, FORD_URL]);
+    expect(
+      new Set(shell.videos.limits.map((one) => (one as { quality?: number }).quality)),
+    ).toEqual(new Set([480]));
+
+    // Its title opens the import's Videos tab: one kept, at its quality, and one not kept, with why.
+    await done.getByTestId('page-videos-title').click();
+    await expect(view).toHaveAttribute('data-tab', 'videos');
+    await expect(page.getByTestId('import-tab-videos')).toContainText('1 of 2');
+    await expect(rows.nth(0)).toHaveAttribute('data-state', 'kept');
+    await expect(rows.nth(0).getByTestId('import-video-facts')).toContainText('720p, 21 MB');
+    await expect(rows.nth(1)).toHaveAttribute('data-state', 'notKept');
+    await expect(rows.nth(1).getByTestId('import-video-why')).toContainText(
+      'Its maker took this video down.',
+    );
+    await expect(rows.nth(1).getByTestId('import-video-said')).toContainText(
+      'Clips: this video is not available any more.',
+    );
+    await expect(rows.nth(1).getByTestId('import-video-action')).toHaveText('Try again');
+
+    // Another quality for the one kept: downloaded again, in place of the one kept.
+    await answerVideos(page, 1080, 200);
+    await view.getByTestId('import-videos-quality').selectOption('1080');
+    await expect(rows.nth(0).getByTestId('import-video-action')).toHaveText(
+      'Download again at 1080p',
+    );
+    await rows.nth(0).getByTestId('import-video-choose').check();
+    await expect(view.getByTestId('import-videos-again')).toHaveText('Download again at 1080p');
+    await shot(page, '10-videos-tab-change-quality');
+    await view.getByTestId('import-videos-again').click();
+    await expect(rows.nth(0).getByTestId('import-video-facts')).toContainText('1080p, 64 MB', {
+      timeout: 30_000,
+    });
+    await expect(rows.nth(0)).toHaveAttribute('data-state', 'kept');
+    shell = await mock(page);
+    expect(shell.videos.downloaded.at(-1)).toBe(CROSSING_URL);
+    expect((shell.videos.limits.at(-1) as { quality?: number }).quality).toBe(1080);
+    // The files of the one kept before go once the new one is kept; its id stays.
+    expect(shell.videos.removed).toEqual(['videos/crossing.mp4', 'videos/crossing.en.vtt']);
+    const videos = await page.evaluate(
+      async () =>
+        (await (await fetch('http://atlas-pack.localhost/glade/videos.json')).json()) as {
+          id: string;
+          file: string;
+          height: number;
+        }[],
+    );
+    expect(videos).toEqual([
+      expect.objectContaining({
+        id: 'glade:video:crossing',
+        file: 'videos/crossing-2.mp4',
+        height: 1080,
+      }),
+    ]);
+    await shot(page, '11-videos-tab-kept-again');
     expect(realErrors(errors).filter((error) => !/media|video|MEDIA_ERR/iu.test(error))).toEqual(
       [],
     );

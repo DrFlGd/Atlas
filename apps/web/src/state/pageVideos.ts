@@ -104,6 +104,14 @@ export interface PageVideoItem {
   reason?: string;
   /** yt-dlp's own words (its error lines), for a video it could not read. */
   said?: string;
+  /**
+   * Download it again although the game keeps it, and put the new one in
+   * place of the one kept (another quality, asked in the import's Videos
+   * tab): the one kept stays until the new one is kept.
+   */
+  again?: boolean;
+  /** The quality asked for this video, in place of the job's (the import's Videos tab). */
+  quality?: VideoQuality;
 }
 
 export type PageVideoJobState = 'queued' | 'running' | 'paused' | 'stopped' | 'done';
@@ -125,6 +133,11 @@ export interface PageVideoJob {
   said?: string;
   /** The job stopped because the video tools are not on this computer. */
   needsTools?: boolean;
+  /**
+   * Ended by the person's Stop with videos left to download: it stays
+   * listed, and "Download the rest" downloads them (see {@link stopPageVideos}).
+   */
+  stopped?: boolean;
   createdAt: string;
   finishedAt?: string;
 }
@@ -189,8 +202,22 @@ export function jobLine(job: Pick<PageVideoJob, 'items'>): string {
   return `${kept} of ${plural(all, 'video', 'videos')} kept${notKept > 0 ? `, ${notKept} not kept` : ''}`;
 }
 
+/** The videos of a job not downloaded yet. */
+export const videosLeft = (job: Pick<PageVideoJob, 'items'>): number =>
+  job.items.filter((item) => item.state === 'waiting' || item.state === 'downloading').length;
+
+/** A job the person stopped with videos left: listed until removed, with "Download the rest". */
+export const stoppedWithLeft = (job: Pick<PageVideoJob, 'state' | 'stopped' | 'items'>): boolean =>
+  job.state === 'done' && job.stopped === true && videosLeft(job) > 0;
+
 /** A job's state, in a word or two, for its row. */
-export function jobStateWords(job: Pick<PageVideoJob, 'state' | 'reason'>): string {
+export function jobStateWords(
+  job: Pick<PageVideoJob, 'state' | 'reason' | 'stopped' | 'items'>,
+): string {
+  if (stoppedWithLeft(job)) {
+    const kept = job.items.filter((item) => item.state === 'kept').length;
+    return `Stopped: ${kept.toLocaleString('en')} of ${job.items.length.toLocaleString('en')} kept`;
+  }
   switch (job.state) {
     case 'queued':
       return 'Waits its turn';
@@ -371,6 +398,60 @@ export function packWithVideo(
   };
 }
 
+/**
+ * The pack's videos and pictures with a video downloaded again (another
+ * quality) in place of `before`, the one kept for the same address: under
+ * the same id, with every address the pages link to it by, and the files
+ * of the one kept before to remove once the new ones are kept (its file,
+ * its captions, and its picture when the new download brought one).
+ */
+export function replacedParts(
+  pack: Pick<PackData, 'videos' | 'pictures'>,
+  before: Video,
+  parts: { video: Video; picture: Picture | null },
+): { video: Video; videos: Video[]; pictures: Picture[] | null; remove: string[] } {
+  const { poster: _poster, ...fresh } = parts.video;
+  const poster = parts.picture ? parts.picture.id : before.poster;
+  const video: Video = {
+    ...fresh,
+    id: before.id,
+    ...(poster ? { poster } : {}),
+    pageLinks: [...new Set([...(before.pageLinks ?? []), ...(parts.video.pageLinks ?? [])])].slice(
+      0,
+      20,
+    ),
+  };
+  const videos = (pack.videos ?? []).map((one) => (one.id === before.id ? video : one));
+  const others = videos.filter((one) => one.id !== before.id);
+  // The picture of the one kept before goes when the new one brought its own and no other video shows it.
+  const oldPoster =
+    parts.picture && before.poster && !others.some((one) => one.poster === before.poster)
+      ? ((pack.pictures ?? []).find((picture) => picture.id === before.poster) ?? null)
+      : null;
+  const pictures =
+    parts.picture || oldPoster
+      ? [
+          ...(pack.pictures ?? []).filter(
+            (picture) => picture.id !== oldPoster?.id && picture.id !== parts.picture?.id,
+          ),
+          ...(parts.picture ? [parts.picture] : []),
+        ]
+      : null;
+  const named = new Set(
+    [video, ...others].flatMap((one) => [
+      one.file,
+      ...(one.subtitles ?? []).map((subtitle) => subtitle.file),
+    ]),
+  );
+  for (const picture of pictures ?? pack.pictures ?? []) named.add(picture.file);
+  const remove = [
+    before.file,
+    ...(before.subtitles ?? []).map((subtitle) => subtitle.file),
+    oldPoster?.file,
+  ].filter((file): file is string => typeof file === 'string' && !named.has(file));
+  return { video, videos, pictures, remove: [...new Set(remove)] };
+}
+
 /** A video's details from a download, else what the page's link says of it. */
 function infoOfDownload(got: Pick<VideoDownloaded, 'info'>, item: PageVideoItem): VideoInfo {
   try {
@@ -410,7 +491,14 @@ function keptItem(value: unknown): PageVideoItem | null {
     return null;
   }
   if (!ITEM_STATES.has(value.state)) return null;
-  const item = value as unknown as PageVideoItem;
+  const { again, quality, ...rest } = value as unknown as PageVideoItem;
+  const item: PageVideoItem = {
+    ...rest,
+    ...(again === true ? { again } : {}),
+    ...(typeof quality === 'string' && Object.hasOwn(VIDEO_QUALITY_LABELS, quality)
+      ? { quality }
+      : {}),
+  };
   // A video being downloaded when the app closed waits again.
   return item.state === 'downloading' ? { ...item, state: 'waiting' } : item;
 }
@@ -529,11 +617,12 @@ export async function queuePageVideos(
 ): Promise<void> {
   if (!__ATLAS_DOWNLOADS__ || !desktop || links.length === 0) return;
   await loadPageVideoJobs();
-  const open = get().jobs.find((job) => job.packId === packId && job.state !== 'done');
+  const open = openJobOf(packId);
   if (open) {
     const added = newItems(open.items, links);
     if (added.length === 0 && open.state !== 'stopped') return;
-    updateJob(open.id, {
+    replaceJob({
+      ...open,
       items: [...open.items, ...added],
       choice,
       ...(open.state === 'paused' || open.state === 'running' ? {} : { state: 'queued' }),
@@ -546,29 +635,138 @@ export async function queuePageVideos(
     }
   } else {
     const items = newItems([], links);
-    const job: PageVideoJob = {
-      id: `pv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      packId,
-      game,
-      page,
-      choice,
-      items,
-      state: 'queued',
-      createdAt: new Date().toISOString(),
-    };
-    const jobs = [...get().jobs, job];
-    // The oldest jobs that are over make room.
-    while (jobs.length > MAX_PAGE_VIDEO_JOBS) {
-      const over = jobs.findIndex((one) => one.state === 'done');
-      jobs.splice(over >= 0 ? over : 0, 1);
-    }
-    set({ jobs });
-    void keepJobs();
+    addJob(packId, game, page, choice, items);
     log(
       packId,
       `Queued ${plural(items.length, 'video', 'videos')} the pages show, ${choiceWords(choice)}`,
     );
   }
+  void runPageVideos();
+}
+
+/**
+ * The job of a game that has not ended, or that the person stopped with
+ * videos left: a game's videos asked later join it.
+ */
+function openJobOf(packId: string): PageVideoJob | null {
+  return (
+    get().jobs.find(
+      (job) => job.packId === packId && (job.state !== 'done' || stoppedWithLeft(job)),
+    ) ?? null
+  );
+}
+
+/** A job as it is now, in place of the one with its id, back in the queue's run when it was stopped. */
+function replaceJob(job: PageVideoJob): void {
+  const { stopped: _stopped, finishedAt: _at, ...rest } = job;
+  const next: PageVideoJob = job.state === 'done' ? { ...rest, state: 'queued' } : job;
+  set({ jobs: get().jobs.map((one) => (one.id === job.id ? next : one)) });
+  void keepJobs();
+}
+
+/** A new job, last in the list; the oldest jobs that are over make room. */
+function addJob(
+  packId: string,
+  game: string,
+  page: string,
+  choice: PageVideoChoice,
+  items: PageVideoItem[],
+): void {
+  const job: PageVideoJob = {
+    id: `pv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    packId,
+    game,
+    page,
+    choice,
+    items,
+    state: 'queued',
+    createdAt: new Date().toISOString(),
+  };
+  const jobs = [...get().jobs, job];
+  while (jobs.length > MAX_PAGE_VIDEO_JOBS) {
+    const over = jobs.findIndex((one) => one.state === 'done' && !stoppedWithLeft(one));
+    jobs.splice(over >= 0 ? over : 0, 1);
+  }
+  set({ jobs });
+  void keepJobs();
+}
+
+/** A video an import's Videos tab asks for: one not kept yet, or one kept to download again. */
+export interface WantedVideo {
+  url: string;
+  words: string;
+  /** The game keeps it: the new download takes its place once kept. */
+  again?: boolean;
+}
+
+/**
+ * The import's Videos tab: downloads the videos asked, at `quality`, as
+ * the job of the game's videos in Downloads (one at a time, under each
+ * video site's rules file), whether or not the pages' videos were asked
+ * for when the pages were read. A video the game keeps is downloaded
+ * again and takes the place of the one kept once it is kept; if the new
+ * download fails, the one kept stays. The captions are those Settings,
+ * Adding gives.
+ */
+export async function queueImportVideos(
+  packId: string,
+  game: string,
+  page: string,
+  wanted: readonly WantedVideo[],
+  quality: VideoQuality,
+  used: Pick<AddingDefaults, 'videoCaptions' | 'videoCaptionLanguages'> = usedAdding(),
+): Promise<void> {
+  if (!__ATLAS_DOWNLOADS__ || !desktop || wanted.length === 0) return;
+  await loadPageVideoJobs();
+  const open = openJobOf(packId);
+  const asked = (video: WantedVideo): PageVideoItem => ({
+    url: video.url,
+    words: video.words,
+    state: 'waiting',
+    quality,
+    ...(video.again ? { again: true } : {}),
+  });
+  const items = [...(open?.items ?? [])];
+  let count = 0;
+  for (const video of wanted) {
+    const at = items.findIndex((item) => item.url === video.url);
+    if (at >= 0) {
+      // Being downloaded now: it is left as it is.
+      if (items[at]!.state === 'downloading') continue;
+      items[at] = asked(video);
+    } else {
+      if (items.length >= MAX_JOB_VIDEOS) continue;
+      items.push(asked(video));
+    }
+    count++;
+  }
+  if (count === 0) return;
+  if (open) {
+    replaceJob({
+      ...open,
+      items,
+      ...(open.state === 'paused' || open.state === 'running' ? {} : { state: 'queued' }),
+    });
+  } else {
+    addJob(
+      packId,
+      game,
+      page,
+      {
+        quality,
+        captions: used.videoCaptions,
+        captionLanguages: used.videoCaptionLanguages,
+      },
+      items,
+    );
+  }
+  const again = wanted.filter((video) => video.again).length;
+  log(
+    packId,
+    again === wanted.length
+      ? `Queued ${plural(count, 'video', 'videos')} to download again at ${VIDEO_QUALITY_LABELS[quality]}`
+      : `Queued ${plural(count, 'video', 'videos')} the pages show, ${VIDEO_QUALITY_LABELS[quality]}`,
+  );
   void runPageVideos();
 }
 
@@ -589,11 +787,24 @@ export function resumePageVideos(id: string, again = false): void {
   const items = again
     ? job.items.map((item) =>
         item.state === 'notKept'
-          ? { url: item.url, words: item.words, state: 'waiting' as const }
+          ? {
+              url: item.url,
+              words: item.words,
+              state: 'waiting' as const,
+              ...(item.again ? { again: true } : {}),
+              ...(item.quality ? { quality: item.quality } : {}),
+            }
           : item,
       )
     : job.items;
-  const { reason: _reason, said: _said, needsTools: _tools, finishedAt: _at, ...rest } = job;
+  const {
+    reason: _reason,
+    said: _said,
+    needsTools: _tools,
+    finishedAt: _at,
+    stopped: _stopped,
+    ...rest
+  } = job;
   set({
     jobs: get().jobs.map((one) => (one.id === id ? { ...rest, items, state: 'queued' } : one)),
   });
@@ -607,7 +818,17 @@ export function stopPageVideos(id: string): void {
   const job = jobOf(id);
   if (!job || job.state === 'done') return;
   const running = job.state === 'running';
-  updateJob(id, { state: 'done', finishedAt: new Date().toISOString() });
+  // The video being downloaded waits again, with the others left, for "Download the rest".
+  const items = job.items.map((item) =>
+    item.state === 'downloading' ? { ...item, state: 'waiting' as const } : item,
+  );
+  const left = videosLeft({ items }) > 0;
+  updateJob(id, {
+    state: 'done',
+    items,
+    finishedAt: new Date().toISOString(),
+    ...(left ? { stopped: true } : {}),
+  });
   if (running) void desktop?.videos.stop().catch(() => undefined);
   log(job.packId, `Stopped: ${jobLine(job)}; the others stay links`);
 }
@@ -711,8 +932,9 @@ async function runJob(id: string): Promise<void> {
       log(now.packId, `Not kept “${item.words}” (${hostOf(item.url)}): ${reason}`, true);
       continue;
     }
-    // Kept already for the game (another page showed it): nothing is asked of the site.
-    const already = await keptAlready(now.packId, item.url);
+    // Kept already for the game (another page showed it): nothing is asked of the site,
+    // unless the person asked for it again (another quality, from the import's Videos tab).
+    const already = item.again ? null : await keptAlready(now.packId, item.url);
     if (already) {
       updateItem(id, item.url, {
         state: 'kept',
@@ -732,7 +954,8 @@ async function runJob(id: string): Promise<void> {
       if (jobOf(id)?.state !== 'running') continue;
     }
     first = false;
-    await downloadOne(id, item, site, given.limits(site, now.choice), shell);
+    const choice = item.quality ? { ...now.choice, quality: item.quality } : now.choice;
+    await downloadOne(id, item, site, given.limits(site, choice), shell);
   }
   const done = jobOf(id);
   if (done?.state !== 'running') return;
@@ -782,11 +1005,7 @@ async function downloadOne(
       return;
     }
     updateItem(id, item.url, { state: 'notKept', reason: message });
-    log(
-      packId,
-      `Not kept “${item.words}” (${hostOf(item.url)}): ${message} It stays a link.`,
-      true,
-    );
+    log(packId, `Not kept “${item.words}” (${hostOf(item.url)}): ${message}${stays(item)}`, true);
     return;
   } finally {
     window.clearInterval(poll);
@@ -811,7 +1030,7 @@ async function downloadOne(
     });
     log(
       packId,
-      `Not kept “${info.title}” (${hostOf(item.url)}): ${got.problem.reason}${said} It stays a link.`,
+      `Not kept “${info.title}” (${hostOf(item.url)}): ${got.problem.reason}${said}${stays(item)}`,
       true,
     );
     if (got.problem.trouble === 'refused' || got.problem.trouble === 'signIn') {
@@ -827,22 +1046,42 @@ async function downloadOne(
   }
   const automaticAsked = limits.autoSubtitles === true;
   try {
-    const kept = await keepVideo(packId, site, got, info, item.url, automaticAsked);
-    updateItem(id, item.url, {
+    const kept = await keepVideo(packId, site, got, info, item.url, automaticAsked, item.again);
+    const { again: _again, reason: _reason, said: _said, ...rest } = item;
+    replaceItem(id, {
+      ...rest,
       state: 'kept',
       title: kept.title,
       ...(kept.bytes ? { bytes: kept.bytes } : {}),
     });
     log(
       packId,
-      `Kept “${kept.title}” from ${hostOf(item.url)}${kept.bytes ? `, ${sizeWords(kept.bytes)}` : ''}`,
+      `${item.again ? 'Kept again' : 'Kept'} “${kept.title}” from ${hostOf(item.url)}${
+        kept.height ? ` at ${kept.height}p` : ''
+      }${kept.bytes ? `, ${sizeWords(kept.bytes)}` : ''}`,
     );
   } catch (error) {
     void shell.videos.discard([got.staged]).catch(() => undefined);
     const reason = `It was downloaded, but could not be kept with the game: ${errorText(error)}`;
     updateItem(id, item.url, { state: 'notKept', title: info.title, reason });
-    log(packId, `Not kept “${info.title}” (${hostOf(item.url)}): ${reason} It stays a link.`, true);
+    log(packId, `Not kept “${info.title}” (${hostOf(item.url)}): ${reason}${stays(item)}`, true);
   }
+}
+
+/** What becomes of a video not kept: a link, or the one kept before when it was asked again. */
+const stays = (item: Pick<PageVideoItem, 'again'>): string =>
+  item.again ? ' The video kept before stays.' : ' It stays a link.';
+
+/** A video of a job as it is now, in place of the one with its address. */
+function replaceItem(id: string, next: PageVideoItem): void {
+  set({
+    jobs: get().jobs.map((job) =>
+      job.id === id
+        ? { ...job, items: job.items.map((item) => (item.url === next.url ? next : item)) }
+        : job,
+    ),
+  });
+  void keepJobs();
 }
 
 /**
@@ -857,6 +1096,7 @@ async function keepVideo(
   info: VideoInfo,
   url: string,
   automaticAsked: boolean,
+  again = false,
 ): Promise<Video> {
   const shell = desktop;
   if (!shell) throw new Error('This app does not keep videos.');
@@ -866,14 +1106,28 @@ async function keepVideo(
     const listed = useAtlas.getState().library?.packs.find((pack) => pack.id === packId);
     if (!listed) throw new Error('The game is not in the maps folder any more.');
     const pack = (await loadPack(listed.url)).data;
-    const same = (pack.videos ?? []).find(
-      (video) => video.file && video.source.url === info.url && video.pageLinks,
-    );
+    // Asked again (another quality): the new download takes the place of the one kept.
+    const before = again ? keptFor(pack.videos ?? [], url) : null;
+    const same = before
+      ? undefined
+      : (pack.videos ?? []).find(
+          (video) => video.file && video.source.url === info.url && video.pageLinks,
+        );
     let videos: Video[];
     let pictures: Picture[] | null = null;
     let moves: KeptParts['moves'] = [];
+    let removeFiles: string[] = [];
     let video: Video;
-    if (same) {
+    if (before) {
+      const parts = keptParts(pack, site, got, info, url, automaticAsked, new Date().toISOString());
+      if (!parts) throw new Error('yt-dlp kept no MP4 of it that this app plays.');
+      const replaced = replacedParts(pack, before, parts);
+      video = replaced.video;
+      videos = replaced.videos;
+      pictures = replaced.pictures;
+      moves = parts.moves;
+      removeFiles = replaced.remove;
+    } else if (same) {
       // The game has this video already, under another address: the address is added to it.
       video = { ...same, pageLinks: [...(same.pageLinks ?? []), url].slice(0, 20) };
       videos = (pack.videos ?? []).map((one) => (one.id === same.id ? video : one));
@@ -906,6 +1160,7 @@ async function keepVideo(
         ...(pictures ? { [PACK_COLLECTIONS.pictures.file]: text(pictures) } : {}),
       },
       videoFiles: moves,
+      ...(removeFiles.length > 0 ? { removeFiles } : {}),
     });
     notePackSaved(packId);
     applyListing(listing);

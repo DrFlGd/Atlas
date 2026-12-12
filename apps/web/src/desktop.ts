@@ -1846,6 +1846,13 @@ export interface KeepVideosRequest {
   packId: string;
   files: Record<string, string>;
   videoFiles: { staged: string; file: string; to: string }[];
+  /**
+   * Files of the pack (a video's file, its captions, its picture) to
+   * remove once the new ones are kept: those of a video downloaded again
+   * at another quality. The shell removes only those the new lists name
+   * no more.
+   */
+  removeFiles?: string[];
 }
 
 /** How far the video in hand is. */

@@ -25,9 +25,8 @@ vi.mock('../desktop', () => ({
   },
 }));
 
-const { FACTS_REFRESH_MS, refreshChangedGames, resetGameFactsRefresh } = await import(
-  './gameFacts'
-);
+const { FACTS_REFRESH_MS, refreshChangedGames, resetGameFactsRefresh } =
+  await import('./gameFacts');
 const { notePackSaved } = await import('./packTurns');
 
 const pack = (id: string, pages: number): ListedPack =>

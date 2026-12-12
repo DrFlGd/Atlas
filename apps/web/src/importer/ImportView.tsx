@@ -38,9 +38,12 @@ import { openExport } from '../state/packFile';
 import { pageKey } from '@atlas/importer-api';
 import { atOnceWords, useSiteFacts } from '../state/siteFacts';
 import { useAtlas } from '../state/store';
+import { loadImportVideos, useImportVideoRows, videoCounts } from '../state/importVideos';
+import { usePageVideos } from '../state/pageVideos';
 import type { WikiFailure } from '../state/wikiNotes';
 import { ReaderRows } from './DownloadsScreen';
 import { SiteSettingsTab } from './SiteSettingsTab';
+import { VideosTab } from './VideosTab';
 import {
   Card,
   Chip,
@@ -122,10 +125,11 @@ function useActivity(row: ImportRow): LogEntry[] | null {
 }
 
 /**
- * One import: its name and site at the top, and five tabs. Overview says
+ * One import: its name and site at the top, and its tabs. Overview says
  * where it stands; Pages lists its pages to tick and read; Pictures holds
- * its downloads; Site settings is the shortcut to its site's rules file;
- * Activity lists what the activity log says of it.
+ * its downloads; Videos lists the videos its pages show, to download;
+ * Site settings is the shortcut to its site's rules file; Activity lists
+ * what the activity log says of it.
  */
 export function ImportView({ row, rows }: { row: ImportRow; rows: readonly ImportRow[] }) {
   const { pack, kind, live } = row;
@@ -192,6 +196,18 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
   }, [more]);
 
   const tab: ImportTab = asked === 'site' && !sites ? 'overview' : asked;
+  // The videos its pages show, read from its files when it opens, when its Videos are shown,
+  // when its session or job ends and when a video is kept (never from a site).
+  const videoRows = useImportVideoRows(id);
+  const videosShown = downloads && asked === 'videos';
+  const keptVideos = usePageVideos((s) =>
+    s.jobs
+      .filter((job) => job.packId === id)
+      .reduce((sum, job) => sum + job.items.filter((item) => item.state === 'kept').length, 0),
+  );
+  useEffect(() => {
+    if (downloads) void loadImportVideos(id, pack.url);
+  }, [id, pack.url, downloads, videosShown, live.state, keptVideos]);
   const pages = row.facts.pages;
   const photos = row.game?.photos ?? null;
   const warnings = activity?.filter((entry) => entry.level !== 'info').length ?? 0;
@@ -213,6 +229,19 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
             ...(photos && photos.total > 0
               ? {
                   count: `${(photos.total - photos.remaining).toLocaleString('en')} of ${photos.total.toLocaleString('en')}`,
+                }
+              : {}),
+          },
+        ]
+      : []),
+    ...(downloads
+      ? [
+          {
+            id: 'videos' as const,
+            label: 'Videos',
+            ...(videoRows && videoRows.length > 0
+              ? {
+                  count: `${videoCounts(videoRows).kept.toLocaleString('en')} of ${videoRows.length.toLocaleString('en')}`,
                 }
               : {}),
           },
@@ -389,6 +418,7 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
           )
         ) : null}
         {shownTab === 'pictures' && __ATLAS_DOWNLOADS__ ? <PicturesTab row={row} /> : null}
+        {shownTab === 'videos' && __ATLAS_DOWNLOADS__ ? <VideosTab row={row} /> : null}
         {shownTab === 'site' && __ATLAS_DOWNLOADS__ ? (
           <SiteSettingsTab row={row} rows={rows} />
         ) : null}
@@ -764,6 +794,10 @@ function Session({ row }: { row: ImportRow }) {
         pages={open}
         window={facts?.way === 'window'}
         lastStatus={job?.entry.diagnostics.lastStatus ?? null}
+        slots={facts?.atOnce ?? 1}
+        pauseMs={facts?.pauseMs ?? null}
+        foldKey={job ? job.job.id : 'session'}
+        done={done}
       />
     </Card>
   );

@@ -518,6 +518,8 @@
 /* Controls */
 
 .imp-switch {
+  /* Its hidden tick box sits inside it, not against a frame further out (which a scrolled page would leave it outside of). */
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -526,8 +528,11 @@
 
 .imp-switch input {
   position: absolute;
+  top: 0;
+  left: 0;
   width: 1px;
   height: 1px;
+  margin: 0;
   opacity: 0;
 }
 
@@ -981,6 +986,8 @@
 }
 
 .page-body {
+  /* What sits in it unseen (tick boxes, words for screen readers) is placed and scrolled with it, never below the window. */
+  position: relative;
   flex: 1;
   min-height: 0;
   padding: 4px 28px 24px;
@@ -1333,12 +1340,33 @@
   list-style: none;
 }
 
+/* A job's windows, one row each from start to end: a group that folds, its columns in line. */
+.downloads-readers-group > summary {
+  width: fit-content;
+  padding: 4px 0;
+  color: var(--atlas-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .downloads-reader {
-  display: flex;
+  display: grid;
+  grid-template-columns: 8.5em minmax(0, 1fr) 7.5em 3.5em;
   align-items: center;
   gap: 12px;
   min-height: 38px;
   border-top: 1px solid var(--atlas-border);
+}
+
+.downloads-reader > .imp-chip {
+  justify-self: start;
+}
+
+.downloads-reader-time {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .downloads-reader-path {
@@ -2891,4 +2919,116 @@
   overflow-wrap: anywhere;
   font-family: var(--atlas-mono);
   font-size: 12.5px;
+}
+
+/* ------------------------------------------------------------------ */
+/* The Videos tab of an import: the videos its pages show */
+
+.import-videos-quality {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.import-videos-choose {
+  padding-bottom: 8px;
+}
+
+.import-videos-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-video {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(150px, auto);
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--atlas-border);
+}
+
+.import-video > .button {
+  justify-self: end;
+}
+
+.import-video-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.import-video-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-video-why {
+  color: var(--atlas-danger);
+  overflow-wrap: anywhere;
+}
+
+/* A job's title in Downloads: a button that opens its import, looking like the title it is. */
+.downloads-job-title {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.downloads-job-title:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.downloads-job-title:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--atlas-focus);
+  outline-offset: 2px;
+}
+
+.downloads-job-title:disabled {
+  cursor: default;
+}
+
+.downloads-job-left {
+  min-width: 11.5em;
+  white-space: nowrap;
+}
+
+/* A job reading now: its head on one line whatever it says, so its buttons never move. */
+.downloads-job:not(.downloads-job-waiting)[data-testid='saved-job'] > .downloads-job-head {
+  flex-wrap: nowrap;
+}
+
+.downloads-job:not(.downloads-job-waiting)[data-testid='saved-job'] .downloads-job-head .imp-pbar {
+  min-width: 48px;
+}
+
+.downloads-job:not(.downloads-job-waiting)[data-testid='saved-job']
+  .downloads-job-head
+  > .downloads-job-title {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.downloads-job-head > button:not(.downloads-job-title),
+.downloads-job-head > .muted {
+  flex: none;
 }

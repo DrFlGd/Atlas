@@ -387,7 +387,7 @@ export async function openAdd(page: Page): Promise<void> {
 }
 
 /** The tabs of an import, as its screen names them. */
-export type ImportTab = 'overview' | 'pages' | 'pictures' | 'site' | 'activity';
+export type ImportTab = 'overview' | 'pages' | 'pictures' | 'videos' | 'site' | 'activity';
 
 /** Opens an import in Imports, in the Import workspace, on a tab of it (Overview unless given). */
 export async function openImport(

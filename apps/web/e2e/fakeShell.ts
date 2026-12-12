@@ -228,6 +228,8 @@ export interface MockShell {
     downloaded: string[];
     limits: { subtitles?: string[]; autoSubtitles?: boolean }[];
     kept: { staged: string; file: string; to: string }[];
+    /** The files of videos kept before that an import asked to remove (`removeFiles`), in order. */
+    removed: string[];
     /** Milliseconds a download takes. */
     ms: number;
   };
@@ -429,6 +431,7 @@ function installFakeShell({
       downloaded: [],
       limits: [],
       kept: [],
+      removed: [],
       ms: 300,
     },
     packsFolder: {
@@ -1184,8 +1187,10 @@ function installFakeShell({
           packId: string;
           files: Record<string, string>;
           videoFiles: { staged: string; file: string; to: string }[];
+          removeFiles?: string[];
         };
         shell.videos.kept.push(...request.videoFiles);
+        shell.videos.removed.push(...(request.removeFiles ?? []));
         shell.events.push({ what: 'keep-videos', url: request.packId, at: Date.now() });
         await writeSome(request.packId, request.files);
         return listing();

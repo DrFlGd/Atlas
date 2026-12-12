@@ -133,7 +133,9 @@ const listedAs = new Map<string, string>();
  * version, its title, and how many times this app saved it.
  */
 const listedMark = (pack: ListedPack): string =>
-  [pack.title, pack.packVersion, pack.pages?.length ?? 0, pack.url, packSaves(pack.id)].join('\u0000');
+  [pack.title, pack.packVersion, pack.pages?.length ?? 0, pack.url, packSaves(pack.id)].join(
+    '\u0000',
+  );
 
 /**
  * Reads a game's details (what it holds) again after the Library changed:

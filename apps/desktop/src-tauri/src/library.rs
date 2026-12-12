@@ -679,6 +679,12 @@ pub struct KeepVideos {
     pub files: BTreeMap<String, String>,
     #[serde(default)]
     pub video_files: Vec<VideoFileUse>,
+    /// Files of the pack to remove once the new ones are kept: those of a
+    /// video downloaded again at another quality (its file, its captions,
+    /// its picture). Only a video's or a picture's file of the pack that
+    /// the lists written name no more is removed.
+    #[serde(default)]
+    pub remove_files: Vec<String>,
 }
 
 /// A file a video download left that an import keeps: the download's
@@ -704,6 +710,62 @@ fn usable_video_file(file: &VideoFileUse) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
         && !file.file.starts_with('.')
         && (atlas_pack::is_video_file_name(&file.to) || crate::packfile::is_picture_path(&file.to))
+}
+
+/// Removes the files of a video downloaded again that the new lists name
+/// no more (see [`KeepVideos::remove_files`]): only a video's file or its
+/// captions in `videos/`, or a picture in `pictures/` when `pictures.json`
+/// was written with them. One that cannot be removed (a player has it
+/// open) is left where it is, unused.
+#[cfg(feature = "downloads")]
+fn remove_replaced_video_files(dir: &Path, request: &KeepVideos, videos: &[serde_json::Value]) {
+    let mut named: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for video in videos {
+        if let Some(file) = video.get("file").and_then(serde_json::Value::as_str) {
+            named.insert(file.to_ascii_lowercase());
+        }
+        for subtitle in video
+            .get("subtitles")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(file) = subtitle.get("file").and_then(serde_json::Value::as_str) {
+                named.insert(file.to_ascii_lowercase());
+            }
+        }
+    }
+    let pictures: Option<Vec<serde_json::Value>> = request
+        .files
+        .get(crate::packfile::PICTURES_FILE)
+        .and_then(|text| serde_json::from_str(text).ok());
+    for picture in pictures.iter().flatten() {
+        if let Some(file) = picture.get("file").and_then(serde_json::Value::as_str) {
+            named.insert(file.to_ascii_lowercase());
+        }
+    }
+    for file in request.remove_files.iter().take(100) {
+        let usable = if crate::packfile::is_picture_path(file) {
+            pictures.is_some()
+        } else {
+            atlas_pack::is_video_file_name(file)
+        };
+        if !usable || named.contains(&file.to_ascii_lowercase()) {
+            continue;
+        }
+        let Some(relative) = crate::tiles::pyramid::relative_path(file) else {
+            continue;
+        };
+        let path = dir.join(relative);
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+            if let Err(error) = fs::remove_file(&path) {
+                crate::activity::warn(
+                    crate::activity::Area::Import,
+                    format!("Could not remove {file}, a video kept before: {error}"),
+                );
+            }
+        }
+    }
 }
 
 /// A build an import's map uses: the app's name of the build, and the
@@ -2458,6 +2520,7 @@ impl Library {
         }
         let text = serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
         write(MANIFEST_FILE, &format!("{text}\n"))?;
+        remove_replaced_video_files(&dir, request, &videos);
         Ok(dir)
     }
 
@@ -4073,6 +4136,71 @@ mod tests {
 
     #[cfg(feature = "downloads")]
     #[test]
+    fn a_video_downloaded_again_takes_the_place_of_the_one_kept() {
+        let s = setup("library-keep-videos-again", Vec::new());
+        s.library.save_import(&import("isles", "page-one")).unwrap();
+        s.library.scan();
+        let staging = s.library.maps_folder().join(crate::videos::STAGING_DIR);
+        let stage = |name: &str| {
+            fs::create_dir_all(staging.join(name)).unwrap();
+            fs::write(staging.join(name).join("video.mp4"), name).unwrap();
+            fs::write(staging.join(name).join("video.en.vtt"), "WEBVTT").unwrap();
+        };
+        let file = |staged: &str, file: &str, to: &str| VideoFileUse {
+            staged: staged.into(),
+            file: file.into(),
+            to: to.into(),
+        };
+        stage("v1-0");
+        let first = KeepVideos {
+            pack_id: "isles".into(),
+            files: [(
+                "videos.json".to_owned(),
+                r#"[{"id":"isles:video:a","file":"videos/a.mp4","subtitles":[{"file":"videos/a.en.vtt","language":"en"}],"pageLinks":["https://clips.example.org/watch/a"]}]"#.to_owned(),
+            )]
+            .into(),
+            video_files: vec![
+                file("v1-0", "video.mp4", "videos/a.mp4"),
+                file("v1-0", "video.en.vtt", "videos/a.en.vtt"),
+            ],
+            remove_files: Vec::new(),
+        };
+        let dir = s.library.keep_videos(&first).unwrap();
+        // At another quality, under another name: the files of the one before go once it is kept,
+        // but never a file the new list names, a file of another sort, or one outside the pack.
+        fs::write(dir.join("videos").join("b.mp4"), "other video").unwrap();
+        fs::write(dir.join("guides.json"), "[]").unwrap();
+        stage("v1-1");
+        let again = KeepVideos {
+            pack_id: "isles".into(),
+            files: [(
+                "videos.json".to_owned(),
+                r#"[{"id":"isles:video:a","file":"videos/a-2.mp4","pageLinks":["https://clips.example.org/watch/a"]},{"id":"isles:video:b","file":"videos/b.mp4"}]"#.to_owned(),
+            )]
+            .into(),
+            video_files: vec![file("v1-1", "video.mp4", "videos/a-2.mp4")],
+            remove_files: vec![
+                "videos/a.mp4".into(),
+                "videos/a.en.vtt".into(),
+                "videos/b.mp4".into(),
+                "guides.json".into(),
+                "videos/../guides.json".into(),
+                "pictures/a-poster.jpg".into(),
+            ],
+        };
+        s.library.keep_videos(&again).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("videos").join("a-2.mp4")).unwrap(),
+            "v1-1"
+        );
+        assert!(!dir.join("videos").join("a.mp4").exists());
+        assert!(!dir.join("videos").join("a.en.vtt").exists());
+        assert!(dir.join("videos").join("b.mp4").exists());
+        assert!(dir.join("guides.json").exists());
+    }
+
+    #[cfg(feature = "downloads")]
+    #[test]
     fn keeps_the_videos_a_page_shows_and_marks_the_manifest() {
         let s = setup("library-keep-videos", Vec::new());
         s.library.save_import(&import("isles", "page-one")).unwrap();
@@ -4103,6 +4231,7 @@ mod tests {
                 file("video.en.vtt", "videos/a.en.vtt"),
                 file("thumb.jpg", "pictures/a-poster.jpg"),
             ],
+            remove_files: Vec::new(),
         };
         let dir = s.library.keep_videos(&keep).unwrap();
         assert_eq!(

@@ -43,15 +43,22 @@ import {
 import { showSessionWindow, stopRun, useImport } from '../state/importing';
 import { foundText, stopReasonText, waitingForPerson, type RunState } from '../state/importRun';
 import { runWhyItWaits } from '../state/pageWindow';
+import {
+  freeRowWords,
+  placeWindowRows,
+  setWindowsFolded,
+  windowsFolded,
+} from '../state/windowRows';
 import { useImportStatus } from '../state/importStatus';
 import { isActive, isOver, type OpenPage, type QueueEntry } from '../state/jobQueue';
 import { JOB_STATUS_WORDS, diagnosticsLines } from '../state/jobWords';
-import { openImport, openSiteRules, showLibraryAdd } from '../state/libraryView';
+import { openSiteRules, showLibraryAdd } from '../state/libraryView';
 import { downloadLabel, gameTitle, runDone, sessionRun, videosNowText } from '../state/nowLine';
 import { WAY_WORDS, atOnceWords, hostOf, pauseWords, useSiteFacts } from '../state/siteFacts';
 import { useAtlas } from '../state/store';
 import { stopVideos, useVideoImport, videosGoing } from '../state/videoImport';
-import { usePageVideos, type PageVideoJob } from '../state/pageVideos';
+import { stoppedWithLeft, usePageVideos, type PageVideoJob } from '../state/pageVideos';
+import { JobTitle } from './JobTitle';
 import { PageVideoDone, PageVideoRow } from './PageVideoRow';
 import { useTick, type ShownState } from './shown';
 import { Chip, Code, Heading, InfoTip, ProgressBar, Ring, Seg, StateChip } from './ui';
@@ -177,10 +184,14 @@ export function DownloadsScreen() {
   const today = downloads.filter(
     (entry) => (entry.job.state === 'done' || entry.job.state === 'cancelled') && endedToday(entry),
   );
-  const pageVideosLive = pageVideoJobs.filter((job) => job.state !== 'done');
+  // A job the person stopped with videos left stays listed, with "Download the rest", until removed.
+  const pageVideosLive = pageVideoJobs.filter(
+    (job) => job.state !== 'done' || stoppedWithLeft(job),
+  );
   const pageVideosToday = pageVideoJobs.filter(
     (job) =>
       job.state === 'done' &&
+      !stoppedWithLeft(job) &&
       job.finishedAt !== undefined &&
       new Date(job.finishedAt).toDateString() === new Date().toDateString(),
   );
@@ -498,7 +509,9 @@ export function DownloadsScreen() {
                     >
                       <UiIcon name={entry.job.state === 'done' ? 'check' : 'pause'} size={16} />
                       <span className="imp-grow">
-                        <strong>{gameTitle(entry)}</strong>{' '}
+                        <JobTitle packId={entry.packId} tab="pictures">
+                          {gameTitle(entry)}
+                        </JobTitle>{' '}
                         <span className="muted">{downloadLabel(entry)}</span>
                         <span className="downloads-done-line muted">
                           {entry.job.state === 'cancelled'
@@ -601,7 +614,14 @@ function SiteBand({
         <span className="imp-grow" />
         <StateChip state={state} testId="downloads-site-state" />
       </header>
-      {band.session ? <SessionRow run={band.session} window={facts?.way === 'window'} /> : null}
+      {band.session ? (
+        <SessionRow
+          run={band.session}
+          window={facts?.way === 'window'}
+          atOnce={facts?.atOnce ?? null}
+          pauseMs={facts?.pauseMs ?? null}
+        />
+      ) : null}
       <ul className="downloads-rows" data-testid="downloads-now">
         {band.queued
           .filter(({ entry }) => isActive(entry.status))
@@ -615,6 +635,7 @@ function SiteBand({
               packId={packOfJob(job)}
               window={facts?.way === 'window'}
               atOnce={facts?.atOnce ?? null}
+              pauseMs={facts?.pauseMs ?? null}
             />
           ))}
         {band.downloads
@@ -665,50 +686,106 @@ function SiteBand({
   );
 }
 
-/** The rows of the pages open now: one for each reader, or each window of this app. */
+/**
+ * The rows of a job's windows (or readers): one for each page its site's
+ * rules file lets it read at once, from the start of the job to its end,
+ * whether a page is open in it or not (see `windowRows.ts`), in a group
+ * that folds, as the person left it for that job.
+ */
 export function ReaderRows({
   pages,
   window,
   lastStatus,
+  slots,
+  pauseMs,
+  foldKey,
+  done,
 }: {
   pages: readonly OpenPage[];
   window: boolean;
   lastStatus: number | null;
+  /** How many pages its site's rules file lets it read at once. */
+  slots: number;
+  /** The site's pause between pages, when known (ms). */
+  pauseMs: number | null;
+  /** The job (or session) the group is of, for whether it is folded. */
+  foldKey: string;
+  /** How many pages it has read: a page read by itself may open and end between two looks. */
+  done: number;
 }) {
-  const now = useTick(pages.length > 0);
-  if (pages.length === 0) return null;
+  const now = useTick(true, 500);
+  const count = Math.max(1, slots);
+  const [placed, setPlaced] = useState(() => ({
+    pages,
+    count,
+    done,
+    rows: placeWindowRows([], pages, count, now),
+  }));
+  let rows = placed.rows;
+  if (placed.pages !== pages || placed.count !== count || placed.done !== done) {
+    rows = placeWindowRows(placed.rows, pages, count, now, Math.max(0, done - placed.done));
+    setPlaced({ pages, count, done, rows });
+  }
+  const [open, setOpen] = useState(() => !windowsFolded(foldKey));
+  const name = window ? 'Window' : 'Reader';
   return (
-    <ul className="downloads-readers" data-testid="downloads-readers">
-      {pages.map((page, index) => (
-        <li
-          key={page.url}
-          className="downloads-reader"
-          data-testid="downloads-reader"
-          data-waiting={page.waiting}
-        >
-          <Chip tone={page.waiting ? 'need' : 'accent'}>
-            <UiIcon name="layout" size={14} />
-            {window ? 'Window' : 'Reader'} {index + 1}
-          </Chip>
-          <span className="imp-mono imp-grow downloads-reader-path" title={page.url}>
-            {pathOf(page.url)}
-          </span>
-          <span className="muted">
-            {page.waiting
-              ? 'waits for you'
-              : `${(Math.max(0, now - page.since) / 1000).toLocaleString('en', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} s`}
-          </span>
-          {index === 0 && lastStatus !== null ? (
-            <Code>{lastStatus}</Code>
-          ) : (
-            <Code>
-              <span aria-hidden="true">…</span>
-              <span className="visually-hidden">no answer yet</span>
-            </Code>
-          )}
-        </li>
-      ))}
-    </ul>
+    <details
+      className="downloads-readers-group"
+      data-testid="downloads-readers"
+      open={open}
+      onToggle={(event) => {
+        const on = event.currentTarget.open;
+        setOpen(on);
+        setWindowsFolded(foldKey, !on);
+      }}
+    >
+      <summary data-testid="downloads-readers-fold">
+        {window ? 'Windows' : 'Readers'} ({rows.length.toLocaleString('en')})
+      </summary>
+      <ul className="downloads-readers">
+        {rows.map((row, index) => {
+          const page = row.page;
+          return (
+            <li
+              key={index}
+              className="downloads-reader"
+              data-testid="downloads-reader"
+              data-state={page ? (page.waiting ? 'waiting' : 'open') : 'free'}
+              data-waiting={page?.waiting ?? false}
+            >
+              <Chip tone={page ? (page.waiting ? 'need' : 'accent') : undefined}>
+                <UiIcon name="layout" size={14} />
+                {name} {index + 1}
+              </Chip>
+              {page ? (
+                <span className="imp-mono downloads-reader-path" title={page.url}>
+                  {pathOf(page.url)}
+                </span>
+              ) : (
+                <span className="muted downloads-reader-path" data-testid="downloads-reader-free">
+                  {freeRowWords(row, pauseMs, now)}
+                </span>
+              )}
+              <span className="muted downloads-reader-time">
+                {page
+                  ? page.waiting
+                    ? 'waits for you'
+                    : `${(Math.max(0, now - page.since) / 1000).toLocaleString('en', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} s`
+                  : ''}
+              </span>
+              {page && index === 0 && lastStatus !== null ? (
+                <Code>{lastStatus}</Code>
+              ) : (
+                <Code>
+                  <span aria-hidden="true">…</span>
+                  <span className="visually-hidden">no answer yet</span>
+                </Code>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 
@@ -737,7 +814,17 @@ function ShowWindow({ show, testId }: { show: () => void; testId: string }) {
 }
 
 /** The session of the steps of adding, reading pages now. */
-function SessionRow({ run, window }: { run: RunState; window: boolean }) {
+function SessionRow({
+  run,
+  window,
+  atOnce,
+  pauseMs,
+}: {
+  run: RunState;
+  window: boolean;
+  atOnce: number | null;
+  pauseMs: number | null;
+}) {
   const done = runDone(run);
   const total = run.pages.length;
   const found = foundText(run);
@@ -789,7 +876,15 @@ function SessionRow({ run, window }: { run: RunState; window: boolean }) {
           />
         </div>
       ) : null}
-      <ReaderRows pages={open} window={window} lastStatus={null} />
+      <ReaderRows
+        pages={open}
+        window={window}
+        lastStatus={null}
+        slots={atOnce ?? 1}
+        pauseMs={pauseMs}
+        foldKey="session"
+        done={done}
+      />
     </div>
   );
 }
@@ -803,6 +898,7 @@ function JobItem({
   packId,
   window = false,
   atOnce = null,
+  pauseMs = null,
 }: {
   job: ImportJob;
   entry: QueueEntry | null;
@@ -812,6 +908,8 @@ function JobItem({
   packId: string | null;
   window?: boolean;
   atOnce?: number | null;
+  /** The site's pause between pages (ms), when its rules file is known. */
+  pauseMs?: number | null;
 }) {
   const status = entry?.status ?? null;
   const active = status !== null && isActive(status);
@@ -864,7 +962,15 @@ function JobItem({
             }}
           />
         ) : (
-          <strong data-testid="saved-job-name">{job.name}</strong>
+          <JobTitle
+            packId={packId}
+            testId="saved-job-name"
+            otherwise={() => {
+              setMore(true);
+            }}
+          >
+            {job.name}
+          </JobTitle>
         )}
         {active && d && d.pagesFound > 0 ? (
           <>
@@ -876,7 +982,10 @@ function JobItem({
               state={status === 'needs-you' ? 'needs-you' : 'reading'}
               label={`${d.pagesDone} of ${d.pagesFound} read`}
             />
-            {left ? <span className="muted">{left} left</span> : null}
+            {/* Room kept for it from the start, so the buttons beside it do not move once it is known. */}
+            <span className="muted downloads-job-left" data-testid="saved-job-left">
+              {left ? `${left} left` : ''}
+            </span>
           </>
         ) : (
           <span className="imp-grow" />
@@ -984,18 +1093,6 @@ function JobItem({
             </button>
           </>
         ) : null}
-        {packId ? (
-          <button
-            type="button"
-            className="link-button"
-            data-testid="saved-job-open-import"
-            onClick={() => {
-              openImport(packId);
-            }}
-          >
-            Open the import
-          </button>
-        ) : null}
         <button
           type="button"
           className="icon-button"
@@ -1029,7 +1126,7 @@ function JobItem({
               Last answer: <Code>{d.lastStatus}</Code>
             </span>
           ) : null}
-          {window && d.windows > 0 ? (
+          {window ? (
             <span data-testid="saved-job-windows">
               Windows open: {d.windows}
               {atOnce ? ` of ${atOnce}` : ''}
@@ -1062,7 +1159,15 @@ function JobItem({
         </div>
       ) : null}
       {active && d ? (
-        <ReaderRows pages={d.openPages} window={window} lastStatus={d.lastStatus} />
+        <ReaderRows
+          pages={d.openPages}
+          window={window}
+          lastStatus={d.lastStatus}
+          slots={atOnce ?? 1}
+          pauseMs={pauseMs}
+          foldKey={job.id}
+          done={d.pagesDone}
+        />
       ) : null}
       {lines.length > 0 ? (
         <span
@@ -1297,6 +1402,8 @@ function DoneJob({
 }) {
   const state = shownState(entry.status);
   const packMade = (entry.message ?? '').includes('Pack file written');
+  // A job with no import yet: its title shows what it read.
+  const [more, setMore] = useState(false);
   return (
     <li
       className="downloads-done-row"
@@ -1306,7 +1413,15 @@ function DoneJob({
     >
       <UiIcon name={entry.status === 'done' ? 'check' : 'pause'} size={16} />
       <span className="imp-grow">
-        <strong data-testid="saved-job-name">{job.name}</strong>
+        <JobTitle
+          packId={packId}
+          testId="saved-job-name"
+          otherwise={() => {
+            setMore(!more);
+          }}
+        >
+          {job.name}
+        </JobTitle>
         <span className="visually-hidden" data-testid="saved-job-status">
           {JOB_STATUS_WORDS[entry.status]}
         </span>
@@ -1319,6 +1434,11 @@ function DoneJob({
         {job.last ? (
           <span className="downloads-done-line muted" data-testid="saved-job-last">
             Last session {localDate(job.last.at)}: {job.last.text}
+          </span>
+        ) : null}
+        {more ? (
+          <span className="downloads-done-line muted" data-testid="saved-job-text">
+            {jobText(job.what)}
           </span>
         ) : null}
         <span className="imp-row downloads-done-actions">
@@ -1344,17 +1464,6 @@ function DoneJob({
               onClick={() => void readFailedAgain(job.id)}
             >
               {readFailedWords(job)}
-            </button>
-          ) : null}
-          {packId ? (
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => {
-                openImport(packId);
-              }}
-            >
-              Open the import
             </button>
           ) : null}
           <button
@@ -1403,9 +1512,9 @@ function DownloadItem({
             {order}
           </span>
         ) : null}
-        <strong>
+        <JobTitle packId={entry.packId} tab="pictures">
           {gameTitle(entry)}: {what.toLowerCase()}
-        </strong>
+        </JobTitle>
         {job.state === 'running' ? (
           <>
             <span className="muted" data-testid="downloads-job-count">
@@ -1551,15 +1660,6 @@ function DownloadItem({
                 <UiIcon name="close" size={16} />
               </button>
             ) : null}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => {
-                openImport(entry.packId, 'pictures');
-              }}
-            >
-              Open the import
-            </button>
           </>
         )}
       </div>

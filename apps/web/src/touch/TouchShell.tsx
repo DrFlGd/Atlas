@@ -141,6 +141,18 @@ declare global {
  * side, a computer's window): a rail of sections, a panel and the map.
  * Everything it does goes through the app's store and actions.
  */
+/**
+ * The frame never scrolls (`overflow: clip` in `touch.css`); where that is
+ * not followed, a control focused below the window could still scroll it
+ * and move everything under the top bar, so it goes back at once.
+ */
+function keepFrameInPlace(event: React.UIEvent<HTMLDivElement>): void {
+  const frame = event.currentTarget;
+  if (event.target !== frame) return;
+  if (frame.scrollTop !== 0) frame.scrollTop = 0;
+  if (frame.scrollLeft !== 0) frame.scrollLeft = 0;
+}
+
 export function TouchShell({
   input = 'touch',
   handheld = false,
@@ -289,6 +301,7 @@ export function TouchShell({
       data-workspaces={workspaces ? workspace : undefined}
       aria-busy={loading}
       style={{ '--touch-panel': `${arrangement.panel}px` } as React.CSSProperties}
+      onScroll={keepFrameInPlace}
     >
       {workspaces ? <WorkspaceBar workspace={workspace} fixed /> : null}
       {wide ? (
