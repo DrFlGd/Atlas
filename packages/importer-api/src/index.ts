@@ -83,6 +83,7 @@ export * from './finding';
 export * from './findRules';
 export * from './gameFiles';
 export * from './gameLists';
+export * from './hostNames';
 export * from './layoutNotes';
 export * from './pageValues';
 export * from './sitePatterns';

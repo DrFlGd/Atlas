@@ -55,6 +55,8 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
+  /* Never scrolled, not even by a focused control below the window (`overflow: hidden` still lets that scroll it). */
+  overflow: clip;
   background: var(--atlas-map-backdrop);
   color: var(--atlas-text);
   font-size: 15px;

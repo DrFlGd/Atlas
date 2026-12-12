@@ -82,5 +82,12 @@ describe('the status line of a game in the Library', () => {
   it('names pages for a game without a map', () => {
     expect(holdsText({ maps: 0, locations: 0, guides: 1 })).toBe('1 page');
     expect(holdsText({ maps: 3, locations: 1200, guides: 2 })).toBe('3 maps, 1,200 locations');
+    // The notes of its locations are not pages; a wiki's pages beside the map are.
+    expect(holdsText({ maps: 4, locations: 3387, guides: 3533 }, 146)).toBe(
+      '4 maps, 3,387 locations, 146 pages',
+    );
+    expect(holdsText({ maps: 4, locations: 3387, guides: 3387 }, 0)).toBe(
+      '4 maps, 3,387 locations',
+    );
   });
 });

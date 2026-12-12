@@ -58,7 +58,7 @@ pub const NOT_HERE: &str = "Offline sites open in Atlas on Windows only.";
 /// Addresses one question of which a copy holds first may name at most.
 pub const MAX_ASKED: usize = 2000;
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -130,6 +130,18 @@ pub fn first_held(pack: Option<&Path>, urls: &[String]) -> OfflineHeld {
     }
 }
 
+/// What the window showed when the web app closed it ("Bring it back").
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BroughtBack {
+    /// Whether a window was open.
+    pub closed: bool,
+    /// The game whose copy it showed.
+    pub pack_id: Option<String>,
+    /// The page it showed last, when it is one the copy holds.
+    pub url: Option<String>,
+}
+
 /// Where the view stands: the reader's page area, in the web app's own
 /// pixels from the top left of the window's content, with the web app's
 /// pixels to the screen's (`devicePixelRatio`); hidden while a menu or a
@@ -191,7 +203,10 @@ impl Place {
 /// The data folder of the view for game `pack_id`: its own, in the app's
 /// own data, named from the game's id with nothing but plain characters.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn data_folder<R: Runtime>(app: &AppHandle<R>, pack_id: &str) -> Result<PathBuf, String> {
+pub(super) fn data_folder<R: Runtime>(
+    app: &AppHandle<R>,
+    pack_id: &str,
+) -> Result<PathBuf, String> {
     let name = folder_name(pack_id).ok_or_else(|| "The game has no usable id.".to_owned())?;
     let base = app
         .path()
@@ -261,7 +276,7 @@ pub use view::{close, open, place};
 
 /// The view itself (Windows).
 #[cfg(windows)]
-mod view {
+pub(super) mod view {
     use std::{
         path::Path,
         sync::{Arc, Mutex},
@@ -287,7 +302,7 @@ mod view {
     static LAST_BROWSER: Mutex<Option<Instant>> = Mutex::new(None);
 
     /// Opens `url` in the person's browser, unless one was opened a moment ago.
-    fn to_browser<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    pub(in crate::offline) fn to_browser<R: Runtime>(app: &AppHandle<R>, url: &Url) {
         {
             let mut last = lock(&LAST_BROWSER);
             if last.is_some_and(|at| at.elapsed() < BROWSER_PAUSE) {
@@ -423,7 +438,7 @@ mod view {
 
 /// Answering every request of the view from the copy (Windows).
 #[cfg(windows)]
-mod answer {
+pub(super) mod answer {
     use std::{
         path::PathBuf,
         sync::{Arc, Mutex},

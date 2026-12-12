@@ -18,7 +18,16 @@
  * `import` is the Import workspace of an app that adds from sites.
  */
 export type Section =
-  'map' | 'lists' | 'progress' | 'games' | 'guides' | 'library' | 'settings' | 'game' | 'import';
+  | 'map'
+  | 'lists'
+  | 'progress'
+  | 'games'
+  | 'guides'
+  | 'videos'
+  | 'library'
+  | 'settings'
+  | 'game'
+  | 'import';
 
 /** What can be open, as the person sees it now. */
 export interface BackState {

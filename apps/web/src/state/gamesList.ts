@@ -1,7 +1,7 @@
 import { siteOf, type PackEntry, type TitleRow } from '@atlas/core';
 import { useEffect, useMemo, useState } from 'react';
 import type { ListedPack, PackDetails } from '../desktop';
-import { numberFormat } from './derived';
+import { detailsPages, holdsWordsOf } from './contentsWords';
 import { useGameFacts } from './gameFacts';
 import { namesOfSources, useGameGroups } from './gameGroups';
 import {
@@ -39,19 +39,24 @@ export function sourceWords(listed: ListedPack | undefined, folderWords: string)
   return folderWords;
 }
 
-/** What games hold, added up, in a few words ("3 maps, 12 guides"); null when nothing is known. */
+/**
+ * What games hold, added up, in a few words ("3 maps, 1,200 locations",
+ * "146 pages"), the notes of locations never counted as pages; null when
+ * nothing is known.
+ */
 export function holdsWords(
-  contents: readonly (Pick<PackDetails['contents'], 'maps' | 'guides'> | undefined)[],
+  details: readonly (Pick<PackDetails, 'contents' | 'pages'> | null | undefined)[],
 ): string | null {
-  const known = contents.filter((c) => c !== undefined);
+  const known = details.filter((one) => one != null);
   if (known.length === 0) return null;
-  const maps = known.reduce((sum, c) => sum + c.maps, 0);
-  const guides = known.reduce((sum, c) => sum + c.guides, 0);
-  const parts = [
-    maps > 0 ? `${numberFormat.format(maps)} ${maps === 1 ? 'map' : 'maps'}` : null,
-    guides > 0 ? `${numberFormat.format(guides)} ${guides === 1 ? 'guide' : 'guides'}` : null,
-  ].filter((part) => part !== null);
-  return parts.length > 0 ? parts.join(', ') : null;
+  const sum = (of: (one: (typeof known)[number]) => number) =>
+    known.reduce((total, one) => total + of(one), 0);
+  // Pages of a game whose pages are not known count as none.
+  return holdsWordsOf({
+    maps: sum((one) => one.contents.maps),
+    locations: sum((one) => one.contents.locations),
+    pages: sum((one) => detailsPages(one) ?? 0),
+  });
 }
 
 /**
@@ -78,7 +83,7 @@ export function useRowWords(
             item.id,
             {
               sources: `Sources: ${row.entries.map((e) => names.get(e.id) ?? e.title).join(', ')}`,
-              holds: holdsWords(row.entries.map((e) => facts[e.id]?.details?.contents)),
+              holds: holdsWords(row.entries.map((e) => facts[e.id]?.details)),
             },
           ];
         }
@@ -86,7 +91,7 @@ export function useRowWords(
           item.id,
           {
             sources: sourceWords(byId.get(row.entry.id), folderWords),
-            holds: holdsWords([facts[row.entry.id]?.details?.contents]),
+            holds: holdsWords([facts[row.entry.id]?.details]),
           },
         ];
       }),

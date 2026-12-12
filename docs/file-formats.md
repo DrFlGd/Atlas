@@ -159,7 +159,7 @@ A page links to an entry, or a moment of it, as it links to a video (`[the climb
 }
 ```
 
-`hosts` (at most 40) are the hosts whose answers are kept, the only ones the window may go to; `hide` (at most 20) selectors of elements the window hides; `answers` (at most 50,000) each address in standard form, the type the site gave, the file of its body in `import/offline/bodies/` and its length (each at most 32 MB, all at most 1 GB). An index that is not version 1 counts as none (the copy is read again). Only the Importer on one computer writes it, so it needs no reader tolerance; a field added later must be optional, and an index of version 2 would be a copy an older Importer reads again rather than one it misreads.
+`hosts` (at most 40) are the hosts whose answers are kept, the only ones the window may go to, each a host name: where the rules file names `*.` and a domain (every host under it), the index lists each host under it that an answer was kept from, never the `*.` form; `hide` (at most 20) selectors of elements the window hides; `answers` (at most 50,000) each address in standard form, the type the site gave, the file of its body in `import/offline/bodies/` and its length (each at most 32 MB, all at most 1 GB). An index that is not version 1 counts as none (the copy is read again). Only the Importer on one computer writes it, so it needs no reader tolerance; a field added later must be optional, and an index of version 2 would be a copy an older Importer reads again rather than one it misreads.
 
 `import/index.json` (`atlas-import` 1, the pages a game was read from) and `import/styles/index.json` (`atlas-styles` 1, the style sheets kept for laying pages out) are the same kind of record: the Importer's own, never in a pack file.
 

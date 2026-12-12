@@ -24,7 +24,7 @@ import { entryLocations, mapEntryOptions, putEntryOnMap, useMapEntries } from '.
 import { followMapLink, useMapLinks } from '../state/mapLinks';
 import { notify } from '../state/actions';
 import { desktop, offlineSiteHolds, packFolderOf } from '../desktop';
-import { canShowInReader, showOfflineSite } from '../state/offlineView';
+import { canShowInReader, isOut, showOfflineSite } from '../state/offlineView';
 import { currentVisit } from '../touch/reader';
 import { PAGE_VIDEO_ATTRIBUTE, TOOL_LINK_ATTRIBUTE } from '../markdown';
 import { shownVideo } from '../state/videoPlayer';
@@ -283,10 +283,14 @@ export function MarkdownBody({
         }
         // A link to a tool of the game's site (a planner): the game's offline
         // copy of the site where it holds the page (desktop, Windows), shown in
-        // the reader's page area, else the system browser, as any web link.
+        // the reader's page area (or its window of its own, while that is
+        // open), else the system browser, as any web link. While the window is
+        // open, any web link to a page the copy holds goes there too.
         const tool =
           event.target instanceof Element
-            ? event.target.closest<HTMLAnchorElement>(`a[href][${TOOL_LINK_ATTRIBUTE}]`)
+            ? event.target.closest<HTMLAnchorElement>(
+                isOut() ? 'a[href^="http"]' : `a[href][${TOOL_LINK_ATTRIBUTE}]`,
+              )
             : null;
         if (tool && game && desktop && event.currentTarget.contains(tool)) {
           event.preventDefault();
@@ -295,11 +299,12 @@ export function MarkdownBody({
           const owner = pageId ? sourceOfEntry(game, pageId) : undefined;
           const packId = packFolderOf((owner?.pack ?? game.pack).baseUrl.href) ?? game.entry.id;
           const gameId = game.entry.id;
+          const title = tool.textContent.trim() || game.pack.manifest.title;
           void offlineSiteHolds(packId, url)
             .then((holds) => {
               // Shown in the reader, over its page area, for the visit shown: Back leaves it.
-              if (holds && canShowInReader()) {
-                showOfflineSite({ packId, url, gameId, visit: currentVisit() });
+              if (holds && (isOut() || canShowInReader())) {
+                showOfflineSite({ packId, url, gameId, visit: currentVisit(), title });
                 return;
               }
               return bridge.openExternal(url);

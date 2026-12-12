@@ -610,4 +610,18 @@ describe('the pace of each site’s pictures the files in force set', () => {
       'wiki.example.net': { concurrency: 2 },
     });
   });
+
+  it('sets the pace of every host under a domain named with *. by the domain', () => {
+    const paces = picturePacesOf([
+      {
+        name: 'cdn.atlas-site.json',
+        own: false,
+        rules: file(['guides.example.org'], { hosts: ['*.cdn.example.org'], pauseMs: 800 }),
+      },
+    ]);
+    expect(paces).toEqual({
+      'guides.example.org': { pauseMs: 800 },
+      'cdn.example.org': { pauseMs: 800 },
+    });
+  });
 });

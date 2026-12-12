@@ -359,21 +359,22 @@ export function installedImagesText(details: PackDetails): string {
 
 /**
  * The size of a game's contents: "3 maps, 120 locations, 2 checklists", or
- * for a game with no map "24 pages, 1 checklist".
+ * for a game with no map "24 pages, 1 checklist". `pages` are its pages of
+ * a wiki or guide (see `contentsWords.ts`): the notes of its locations are
+ * never counted as pages, and pages not known are left out.
  */
-export function contentsText(contents: PackFileHeader['contents']): string {
+export function contentsText(contents: PackFileHeader['contents'], pages: number | null): string {
+  const checklists =
+    contents.checklists > 0 ? [count(contents.checklists, 'checklist', 'checklists')] : [];
   if (packKind(contents) === 'pages') {
-    const parts = [count(contents.guides, 'page', 'pages')];
-    if (contents.checklists > 0) parts.push(count(contents.checklists, 'checklist', 'checklists'));
-    return parts.join(', ');
+    return [count(pages ?? contents.guides, 'page', 'pages'), ...checklists].join(', ');
   }
-  const parts = [
+  return [
     count(contents.maps, 'map', 'maps'),
     count(contents.locations, 'location', 'locations'),
-  ];
-  if (contents.checklists > 0) parts.push(count(contents.checklists, 'checklist', 'checklists'));
-  if (contents.guides > 0) parts.push(count(contents.guides, 'guide', 'guides'));
-  return parts.join(', ');
+    ...checklists,
+    ...(pages !== null && pages > 0 ? [count(pages, 'page', 'pages')] : []),
+  ].join(', ');
 }
 
 /** What a file just saved holds, after "Saved <file> (<size>): ". */

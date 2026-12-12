@@ -936,6 +936,24 @@ export interface OfflinePlace {
   shown: boolean;
 }
 
+/** The "Offline site" window, closed by itself (`OutClosed` in the shell). */
+export interface OfflineWindowClosed {
+  /** Which window: the serial `offlineSite.popOut` resolved to. */
+  serial: number;
+  packId: string;
+  /** The page it showed last, when the copy holds it. */
+  url: string | null;
+}
+
+/** What the "Offline site" window showed when the app closed it (`BroughtBack` in the shell). */
+export interface OfflineBroughtBack {
+  /** Whether a window was open. */
+  closed: boolean;
+  packId: string | null;
+  /** The page it showed last, when the copy holds it. */
+  url: string | null;
+}
+
 /** What the shell found when it looked at the import window. */
 export type PollResult =
   /**
@@ -1151,7 +1169,15 @@ export interface PackFileMap {
 export interface PackDetails {
   pack: PackFacts;
   source: SourceFacts;
+  /** Every guide counted in `guides`, the notes of locations with the pages, as a pack file says. */
   contents: ContentCounts;
+  /**
+   * The pages of a wiki or guide among `contents.guides`: the guides that
+   * are not one location's note (for a game read from a pack file with a
+   * map, the pages its description lists). Absent when not known, and from
+   * older shells (see `contentsWords.ts`).
+   */
+  pages?: number;
   layers: {
     id: string;
     name: string;
@@ -1846,6 +1872,13 @@ export interface KeepVideosRequest {
   packId: string;
   files: Record<string, string>;
   videoFiles: { staged: string; file: string; to: string }[];
+  /**
+   * Files of the pack (a video's file, its captions, its picture) to
+   * remove once the new ones are kept: those of a video downloaded again
+   * at another quality. The shell removes only those the new lists name
+   * no more.
+   */
+  removeFiles?: string[];
 }
 
 /** How far the video in hand is. */
@@ -2143,6 +2176,17 @@ export interface DesktopBridge {
     place(place: OfflinePlace): Promise<void>;
     /** Closes the view; whether one was open. */
     close(): Promise<boolean>;
+    /**
+     * Opens the copy at `url` in a window of its own, or shows that page in
+     * the window open (one for all games); where the view over the reader
+     * shows a page of that game's copy, the window goes on from there and
+     * the view closes. `title` is the window's title until the page gives
+     * its own. Resolves to the window's serial, which
+     * `events.offlineWindowClosed` names.
+     */
+    popOut(packId: string, url: string, title: string): Promise<number>;
+    /** Closes the window of its own ("Bring it back"): what it showed, for the reader. */
+    closeWindow(): Promise<OfflineBroughtBack>;
   };
   activityLog: {
     read(): Promise<RecentLog>;
@@ -2477,6 +2521,8 @@ export interface DesktopBridge {
     showRequested(handler: () => void): Promise<() => void>;
     /** The person closed the window while `jobs` jobs of Downloads have not finished: ask before closing. */
     closeAsked(handler: (jobs: number) => void): Promise<() => void>;
+    /** The "Offline site" window closed by itself (its Close, or the person closed it). */
+    offlineWindowClosed(handler: (closed: OfflineWindowClosed) => void): Promise<() => void>;
   };
   /** Pack files (`.atlaspack`): one game in one file, for another device. */
   packFiles: {
@@ -2807,6 +2853,8 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       open: (packId, url, place) => call('offline_site_open', { packId, url, place }),
       place: (place) => call('offline_site_place', { place }),
       close: () => call('offline_site_close'),
+      popOut: (packId, url, title) => call('offline_site_pop_out', { packId, url, title }),
+      closeWindow: () => call('offline_site_window_close'),
     },
     activityLog: {
       read: () => call('activity_log_read'),
@@ -2993,6 +3041,16 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       closeAsked: (handler) =>
         listen('close-asked', (payload) => {
           handler(typeof payload === 'number' ? payload : 1);
+        }),
+      offlineWindowClosed: (handler) =>
+        listen('offline-site-window-closed', (payload) => {
+          const closed = payload as Partial<OfflineWindowClosed> | null;
+          if (typeof closed?.serial !== 'number') return;
+          handler({
+            serial: closed.serial,
+            packId: typeof closed.packId === 'string' ? closed.packId : '',
+            url: typeof closed.url === 'string' ? closed.url : null,
+          });
         }),
     },
     packFiles: {

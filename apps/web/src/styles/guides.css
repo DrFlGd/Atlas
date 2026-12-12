@@ -2146,3 +2146,32 @@ img[data-opens-large]:focus-visible {
   min-height: 0;
   background: var(--atlas-bg);
 }
+
+/* Popped out into a window of its own: the area says so, with the way back. */
+.guides-offline-out {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 24px;
+  background: var(--atlas-bg);
+  color: var(--atlas-muted);
+  text-align: center;
+}
+
+.guides-offline-out p {
+  max-width: 420px;
+  margin: 0;
+}
+
+.guides-offline-out strong {
+  color: var(--atlas-text);
+  font-size: 17px;
+}
+
+.guides-offline-out .touch-button {
+  margin-top: 12px;
+}

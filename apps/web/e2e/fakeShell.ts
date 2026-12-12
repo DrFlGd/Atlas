@@ -228,6 +228,8 @@ export interface MockShell {
     downloaded: string[];
     limits: { subtitles?: string[]; autoSubtitles?: boolean }[];
     kept: { staged: string; file: string; to: string }[];
+    /** The files of videos kept before that an import asked to remove (`removeFiles`), in order. */
+    removed: string[];
     /** Milliseconds a download takes. */
     ms: number;
   };
@@ -240,7 +242,20 @@ export interface MockShell {
   offline: {
     supported: boolean;
     held: Record<string, string[]>;
-    calls: { command: string; url?: string; place?: Record<string, unknown> }[];
+    calls: {
+      command: string;
+      url?: string;
+      packId?: string;
+      title?: string;
+      place?: Record<string, unknown>;
+    }[];
+    /**
+     * The window of its own (`offline/out.rs`), while it is open: its
+     * serial, game and page (`popOut` and `closeWindow` are in `calls`).
+     */
+    window: { serial: number; packId: string; url: string } | null;
+    /** Counts the windows opened. */
+    serial: number;
   };
   /** The Sites folder: its files by name, and which are switched on (`sites.json`). */
   sites: {
@@ -421,7 +436,7 @@ function installFakeShell({
     jobsGoing: 0,
     reports: [],
     sites: { files: {}, switches: { on: {}, off: [] }, pick: null, page: null, saved: [] },
-    offline: { supported: true, held: {}, calls: [] },
+    offline: { supported: true, held: {}, calls: [], window: null, serial: 0 },
     videos: {
       ready: false,
       inspect: {},
@@ -429,6 +444,7 @@ function installFakeShell({
       downloaded: [],
       limits: [],
       kept: [],
+      removed: [],
       ms: 300,
     },
     packsFolder: {
@@ -519,6 +535,7 @@ function installFakeShell({
   > = {};
   // What each pack written holds, and the pages it was made from, for the Library's facts.
   const contents: Record<string, Record<string, number>> = {};
+  const pagesOf: Record<string, number> = {};
   const written: Record<string, { url: string; mapId?: string; importedAt?: string }[]> =
     Object.fromEntries(
       listed.flatMap((pack) =>
@@ -1184,8 +1201,10 @@ function installFakeShell({
           packId: string;
           files: Record<string, string>;
           videoFiles: { staged: string; file: string; to: string }[];
+          removeFiles?: string[];
         };
         shell.videos.kept.push(...request.videoFiles);
+        shell.videos.removed.push(...(request.removeFiles ?? []));
         shell.events.push({ what: 'keep-videos', url: request.packId, at: Date.now() });
         await writeSome(request.packId, request.files);
         return listing();
@@ -1225,6 +1244,24 @@ function installFakeShell({
       case 'offline_site_close':
         shell.offline.calls.push({ command: 'close' });
         return true;
+      case 'offline_site_pop_out': {
+        const packId = args.packId as string;
+        const url = args.url as string;
+        shell.offline.calls.push({ command: 'popOut', packId, url, title: args.title as string });
+        if (!shell.offline.held[packId]?.includes(url)) {
+          throw new Error('The offline site does not hold this page.');
+        }
+        // One window for every game: another game's copy takes a new one.
+        if (shell.offline.window?.packId !== packId) shell.offline.serial += 1;
+        shell.offline.window = { serial: shell.offline.serial, packId, url };
+        return shell.offline.serial;
+      }
+      case 'offline_site_window_close': {
+        shell.offline.calls.push({ command: 'closeWindow' });
+        const open = shell.offline.window;
+        shell.offline.window = null;
+        return { closed: open !== null, packId: open?.packId ?? null, url: open?.url ?? null };
+      }
       case 'library_save_import': {
         const request = args.request as {
           packId: string;
@@ -1285,6 +1322,18 @@ function installFakeShell({
             return 0;
           }
         };
+        // Its pages, as the shell counts them: guides that are not one location's note.
+        try {
+          const guides = JSON.parse(request.files['guides.json'] ?? '[]') as {
+            locationIds?: unknown[];
+          }[];
+          pagesOf[request.packId] = guides.filter(
+            (guide) => (guide.locationIds?.length ?? 0) !== 1,
+          ).length;
+        } catch {
+          // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+          delete pagesOf[request.packId];
+        }
         contents[request.packId] = {
           maps: count('maps.json'),
           layers: count('layers.json'),
@@ -1310,6 +1359,7 @@ function installFakeShell({
         /* eslint-disable @typescript-eslint/no-dynamic-delete */
         delete sources[id];
         delete contents[id];
+        delete pagesOf[id];
         delete written[id];
         delete shell.pictures[id];
         /* eslint-enable @typescript-eslint/no-dynamic-delete */
@@ -1332,6 +1382,8 @@ function installFakeShell({
             checklists: 1,
             guides: 1,
           },
+          // The demo's one guide is a page of its own, not a location's note.
+          pages: pagesOf[id] ?? (contents[id] ? undefined : 1),
           layers: [],
           detail: null,
           imagesAt: null,

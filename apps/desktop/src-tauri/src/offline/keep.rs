@@ -30,8 +30,8 @@ use sha2::{Digest, Sha256};
 use tauri::Url;
 
 use super::store::{
-    self, clean_type, hide_ok, is_host_name, standard_url, Saved, BODIES_DIR, INDEX_FILE,
-    MAX_ANSWERS, MAX_ANSWER_BYTES, MAX_HIDE, MAX_HOSTS, MAX_STORE_BYTES,
+    self, clean_type, hide_ok, host_matches, is_host_name, is_host_or_pattern, standard_url, Saved,
+    BODIES_DIR, INDEX_FILE, MAX_ANSWERS, MAX_ANSWER_BYTES, MAX_HIDE, MAX_HOSTS, MAX_STORE_BYTES,
 };
 use crate::{library::PackLock, manifest::write_atomic};
 
@@ -53,7 +53,8 @@ pub struct Captured {
 /// What one import window holds for an offline copy.
 #[derive(Debug, Default)]
 pub struct Capture {
-    /// The hosts whose answers are kept.
+    /// The hosts whose answers are kept: host names, and `*.` and a
+    /// domain for every host under it (see [`store::is_host_or_pattern`]).
     pub hosts: Vec<String>,
     /// The selectors the copy's window hides.
     pub hide: Vec<String>,
@@ -68,7 +69,10 @@ impl Capture {
     pub fn new(hosts: &[String], hide: &[String]) -> Self {
         let mut kept_hosts: Vec<String> = Vec::new();
         for host in hosts {
-            if kept_hosts.len() < MAX_HOSTS && is_host_name(host) && !kept_hosts.contains(host) {
+            if kept_hosts.len() < MAX_HOSTS
+                && is_host_or_pattern(host)
+                && !kept_hosts.contains(host)
+            {
                 kept_hosts.push(host.clone());
             }
         }
@@ -86,14 +90,14 @@ impl Capture {
 
     /// The address to keep the answer under, if an answer to a request of
     /// `method` for `url` with `status` is one to keep: `GET`, 200, `https`
-    /// on one of the hosts.
+    /// on one of the hosts, or under one named `*.` and a domain.
     pub fn worth_keeping(&self, method: &str, status: i32, url: &str) -> Option<Url> {
         if !method.eq_ignore_ascii_case("GET") || status != 200 {
             return None;
         }
         let url = standard_url(url)?;
         url.host_str()
-            .is_some_and(|host| self.hosts.iter().any(|one| one == host))
+            .is_some_and(|host| self.hosts.iter().any(|one| host_matches(one, host)))
             .then_some(url)
     }
 
@@ -211,7 +215,10 @@ fn body_name(body: &[u8]) -> String {
 /// Writes the answers held into the copy of the game in `pack`, under the
 /// folder's lock: each body once, each address in place of what it held,
 /// within the copy's limits; the hosts and the selectors to hide added.
-/// Bodies no address names any more are removed.
+/// A host `hosts` names as `*.` and a domain is not written in the copy's
+/// list of hosts: each host under it an answer is kept from is, so that the
+/// list holds host names only, as every app reads it. Bodies no address
+/// names any more are removed.
 pub fn keep(
     pack: &Path,
     answers: Vec<Captured>,
@@ -262,11 +269,19 @@ pub fn keep(
         let Some(url) = standard_url(&answer.url) else {
             continue;
         };
-        if !url
-            .host_str()
-            .is_some_and(|host| index.hosts.iter().any(|one| one == host))
-        {
+        let Some(host) = url.host_str().map(str::to_owned) else {
             continue;
+        };
+        // A host under one named `*.` and a domain, not listed yet.
+        let new_host = !index.hosts.contains(&host);
+        if new_host {
+            if !is_host_name(&host) || !hosts.iter().any(|one| host_matches(one, &host)) {
+                continue;
+            }
+            if index.hosts.len() >= MAX_HOSTS {
+                kept.left_out += 1;
+                continue;
+            }
         }
         let name = body_name(&answer.body);
         let bytes = answer.body.len() as u64;
@@ -303,6 +318,9 @@ pub fn keep(
         match at {
             Some(n) => index.answers[n] = saved,
             None => index.answers.push(saved),
+        }
+        if new_host {
+            index.hosts.push(host);
         }
         kept.written += 1;
     }
@@ -489,6 +507,68 @@ mod tests {
         );
         assert_eq!(capture.hosts, vec!["builds.example.org"]);
         assert_eq!(capture.hide, vec!["#a"]);
+    }
+
+    #[test]
+    fn keeps_the_answers_of_every_host_under_a_domain_named_with_a_star() {
+        let capture = Capture::new(
+            &[
+                "*.example.org".to_owned(),
+                "*.org".to_owned(),
+                "*example.net".to_owned(),
+                "*.*.example.net".to_owned(),
+            ],
+            &[],
+        );
+        assert_eq!(capture.hosts, vec!["*.example.org"]);
+        for kept in [
+            "https://cdn.example.org/a.png",
+            "https://a.b.example.org/a.png",
+        ] {
+            assert!(capture.worth_keeping("GET", 200, kept).is_some(), "{kept}");
+        }
+        for left in [
+            "https://example.org/a.png",
+            "https://badexample.org/a.png",
+            "https://cdn.example.org.example.net/a.png",
+        ] {
+            assert!(capture.worth_keeping("GET", 200, left).is_none(), "{left}");
+        }
+    }
+
+    #[test]
+    fn lists_each_host_kept_under_a_domain_named_with_a_star() {
+        let pack = temp("star");
+        let answer = |url: &str, body: &[u8]| Captured {
+            url: url.to_owned(),
+            content_type: "image/png".to_owned(),
+            body: body.to_vec(),
+        };
+        let named = vec!["builds.example.org".to_owned(), "*.example.net".to_owned()];
+        let kept = keep(
+            &pack,
+            vec![
+                answer("https://pictures.example.net/a.png", b"one"),
+                answer("https://old.pictures.example.net/b.png", b"two"),
+                answer("https://example.net/c.png", b"three"),
+                answer("https://elsewhere.example.com/d.png", b"four"),
+            ],
+            &named,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(kept.written, 2);
+        let index = store::Store::read(&pack).unwrap().index;
+        // Host names only, as every app reads the list: never the star.
+        assert_eq!(
+            index.hosts,
+            vec![
+                "builds.example.org",
+                "pictures.example.net",
+                "old.pictures.example.net"
+            ]
+        );
+        let _ = fs::remove_dir_all(&pack);
     }
 
     #[test]

@@ -22,7 +22,9 @@ test('the Library lists the games, with the game shown open beside them', async 
   await expect(demo).toContainText('Shown');
   await expect(demo).toContainText('Maps');
   // Its state: what it holds, in the plain colour, as nothing in it needs the person.
-  await expect(demo.getByTestId('library-status')).toHaveText(/^\d+ maps?, [\d,]+ locations?$/);
+  await expect(demo.getByTestId('library-status')).toHaveText(
+    /^\d+ maps?, [\d,]+ locations?(, [\d,]+ pages?)?$/,
+  );
   await expect(demo.getByTestId('library-status')).toHaveClass(/library-status-plain/);
   const pane = page.getByTestId('library-game-pane');
   await expect(pane).toHaveAttribute('data-pack', 'demo');

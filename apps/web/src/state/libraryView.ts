@@ -28,7 +28,7 @@ export type Workspace = 'import' | 'library';
 export type ImportPane = 'add' | 'imports' | 'downloads' | 'siterules';
 
 /** The tabs of one import (see `importer/ImportView.tsx`). */
-export type ImportTab = 'overview' | 'pages' | 'pictures' | 'site' | 'activity';
+export type ImportTab = 'overview' | 'pages' | 'pictures' | 'videos' | 'site' | 'activity';
 
 export interface LibraryViewState {
   /** The game open on the right; null for the one shown. */

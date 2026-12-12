@@ -1,6 +1,7 @@
 import {
   MAX_STYLE_SHEET_BYTES,
   isFetchedPages,
+  isNamedHost,
   pageStylesOf,
   siteInfoOf,
   utf8Bytes,
@@ -481,7 +482,7 @@ export async function fetchSessionStyles(
     for (const address of game.addresses) {
       if (have.addresses.has(address)) continue;
       const host = hostOf(address);
-      if (!host || !game.hosts.has(host)) {
+      if (!host || !isNamedHost(host, [...game.hosts])) {
         // Noted once a run.
         have.addresses.add(address);
         request.leftOut.push({ address, reason: 'other-host' });

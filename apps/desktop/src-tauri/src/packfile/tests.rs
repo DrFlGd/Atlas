@@ -4811,3 +4811,36 @@ fn names_the_model_files_a_scene_names_and_only_safe_ones() {
     assert_eq!(named, ["scene/a/lod0.glb", "scene/n.glb"]);
     assert!(scene::named_scene_files("not json").is_empty());
 }
+
+#[test]
+fn counts_the_pages_apart_from_the_notes_of_locations() {
+    let dir = TempDir::new("count-pages");
+    let root = dir.0.as_path();
+    // No guides: no pages.
+    assert_eq!(count_pages(root), Some(0));
+    put_json(
+        &root.join("guides.json"),
+        &json!([
+            // Notes: tied to one location, by its own list or by the location.
+            {"id": "g:a", "title": "A", "body": "", "locationIds": ["l:1"]},
+            {"id": "g:b", "title": "B", "body": "", "locationIds": []},
+            // Pages: tied to none, or to more than one.
+            {"id": "g:c", "title": "C", "body": "", "locationIds": []},
+            {"id": "g:d", "title": "D", "body": "", "locationIds": ["l:1", "l:2"]},
+            {"id": "g:e", "title": "E", "body": "", "locationIds": ["l:3"]},
+        ]),
+    );
+    put_json(
+        &root.join("locations.json"),
+        &json!([
+            {"id": "l:1", "mapId": "m", "x": 0, "y": 0},
+            {"id": "l:2", "mapId": "m", "x": 0, "y": 0, "guideId": "g:b"},
+            {"id": "l:4", "mapId": "m", "x": 0, "y": 0, "guideId": "g:e"},
+        ]),
+    );
+    assert_eq!(count_pages(root), Some(3));
+    assert_eq!(count_contents(root).guides, 5);
+    // A list that cannot be read: not known.
+    put(&root.join("locations.json"), b"{not a list");
+    assert_eq!(count_pages(root), None);
+}

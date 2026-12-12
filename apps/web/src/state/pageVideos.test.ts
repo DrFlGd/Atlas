@@ -10,6 +10,9 @@ import {
   newItems,
   packWithVideo,
   pageVideoChoice,
+  jobStateWords,
+  replacedParts,
+  stoppedWithLeft,
   withPageVideosKept,
   type PageVideoItem,
 } from './pageVideos';
@@ -218,5 +221,89 @@ describe('the videos a page shows', () => {
       captions: 'own',
       captionLanguages: 'en, de',
     });
+  });
+
+  it('puts a video downloaded again in place of the one kept, under its id, and names the files of the old one to remove', () => {
+    const before: Video = {
+      ...video('crossing', [`${CLIPS}crossing`, `${CLIPS}crossing?t=1`]),
+      subtitles: [{ file: 'videos/crossing.en.vtt', language: 'en' }],
+      height: 480,
+    };
+    const other = video('ford', [`${CLIPS}ford`]);
+    const kept = pack([before, other], [poster('crossing'), poster('ford')]);
+    const fresh: Video = {
+      ...video('crossing-2', [`${CLIPS}crossing`]),
+      height: 1080,
+      subtitles: [{ file: 'videos/crossing-2.en.vtt', language: 'en' }],
+    };
+    // With a picture of its own: the old picture goes too.
+    const withPicture = replacedParts(kept, before, {
+      video: fresh,
+      picture: poster('crossing-2'),
+    });
+    expect(withPicture.video).toMatchObject({
+      id: 'pages:video:crossing',
+      file: 'videos/crossing-2.mp4',
+      height: 1080,
+      poster: 'pages:picture:crossing-2-poster',
+      pageLinks: [`${CLIPS}crossing`, `${CLIPS}crossing?t=1`],
+    });
+    expect(withPicture.videos.map((one) => one.id)).toEqual([
+      'pages:video:crossing',
+      'pages:video:ford',
+    ]);
+    expect(withPicture.pictures?.map((one) => one.id)).toEqual([
+      'pages:picture:ford-poster',
+      'pages:picture:crossing-2-poster',
+    ]);
+    expect(withPicture.remove).toEqual([
+      'videos/crossing.mp4',
+      'videos/crossing.en.vtt',
+      'pictures/crossing-poster.jpg',
+    ]);
+    // Without one: the old picture stays, and pictures.json is not written.
+    const without = replacedParts(kept, before, { video: fresh, picture: null });
+    expect(without.video.poster).toBe('pages:picture:crossing-poster');
+    expect(without.pictures).toBeNull();
+    expect(without.remove).toEqual(['videos/crossing.mp4', 'videos/crossing.en.vtt']);
+  });
+
+  it('keeps a job the person stopped with videos left, and says how far it got', () => {
+    const items: PageVideoItem[] = [
+      { url: 'a', words: 'A', state: 'kept' },
+      { url: 'b', words: 'B', state: 'waiting' },
+      { url: 'c', words: 'C', state: 'waiting' },
+    ];
+    const job = { state: 'done' as const, stopped: true, items };
+    expect(stoppedWithLeft(job)).toBe(true);
+    expect(jobStateWords(job)).toBe('Stopped: 1 of 3 kept');
+    // Nothing left: done as any other.
+    const over = { ...job, items: items.map((item) => ({ ...item, state: 'kept' as const })) };
+    expect(stoppedWithLeft(over)).toBe(false);
+    expect(jobStateWords(over)).toBe('Done');
+  });
+
+  it('reads the videos asked again at another quality, and leaves out a quality it does not know', () => {
+    const [job] = keptPageVideoJobs([
+      {
+        id: 'pv-1',
+        packId: 'pages',
+        game: 'Pages',
+        page: 'https://wiki.example.org/wiki/Start',
+        choice: { quality: '720', captions: 'own', captionLanguages: 'en' },
+        items: [
+          { url: `${CLIPS}a`, words: 'A', state: 'waiting', again: true, quality: '1080' },
+          { url: `${CLIPS}b`, words: 'B', state: 'waiting', again: 'yes', quality: '9000' },
+        ],
+        state: 'done',
+        stopped: true,
+        createdAt: '2026-12-10T00:00:00.000Z',
+      },
+    ]);
+    expect(job!.items).toEqual([
+      { url: `${CLIPS}a`, words: 'A', state: 'waiting', again: true, quality: '1080' },
+      { url: `${CLIPS}b`, words: 'B', state: 'waiting' },
+    ]);
+    expect(stoppedWithLeft(job!)).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+import { holdsWordsOf, pagesOf } from './contentsWords';
 import { create } from 'zustand';
 import {
   desktop,
@@ -9,6 +10,7 @@ import {
   type PhotoPlan,
 } from '../desktop';
 import { downloadsOffered } from '../features';
+import { packSaves } from './packTurns';
 import { useAtlas } from './store';
 
 /**
@@ -81,6 +83,7 @@ export async function loadMissingDetails(ids: readonly string[]): Promise<void> 
 export async function loadGameFacts(id: string, withImages = false): Promise<void> {
   const shell = desktop;
   if (!shell) return;
+  refreshedAt.set(id, Date.now());
   const downloads = __ATLAS_DOWNLOADS__ && downloadsOffered(useAtlas.getState());
   const details = shell.packFiles.details(id).then(
     (loaded) => {
@@ -113,6 +116,78 @@ export async function loadGameFacts(id: string, withImages = false): Promise<voi
         )
       : null;
   await Promise.all([details, photos, images]);
+}
+
+/**
+ * How often, at most, a game's details are read again while something
+ * keeps writing to it (a job saving a page after every page it reads).
+ */
+export const FACTS_REFRESH_MS = 5000;
+
+const refreshedAt = new Map<string, number>();
+const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Each game's pack as the list had it when its details were last read again. */
+const listedAs = new Map<string, string>();
+
+/**
+ * What of a listed pack changes when its files are written: its pages, its
+ * version, its title, and how many times this app saved it.
+ */
+const listedMark = (pack: ListedPack): string =>
+  [pack.title, pack.packVersion, pack.pages?.length ?? 0, pack.url, packSaves(pack.id)].join(
+    '\u0000',
+  );
+
+/**
+ * Reads a game's details (what it holds) again after the Library changed:
+ * at once the first time, then at most every {@link FACTS_REFRESH_MS}
+ * while it keeps changing, once more after the last change. Never its
+ * pictures' or map images' plans, which look at every file it has: those
+ * are read when its screen opens, when its Pictures are shown and when a
+ * download of it ends ({@link loadGameFacts}).
+ */
+export function refreshGameDetails(id: string, now = Date.now()): void {
+  const shell = desktop;
+  if (!shell || refreshTimers.has(id)) return;
+  const read = () => {
+    refreshTimers.delete(id);
+    refreshedAt.set(id, Date.now());
+    void shell.packFiles.details(id).then(
+      (loaded) => {
+        patch(id, { details: loaded, error: null });
+      },
+      (error: unknown) => {
+        patch(id, { error: errorText(error) });
+      },
+    );
+  };
+  const wait = (refreshedAt.get(id) ?? -Infinity) + FACTS_REFRESH_MS - now;
+  if (wait <= 0) read();
+  else refreshTimers.set(id, setTimeout(read, wait));
+}
+
+/**
+ * After the Library changed: the details of the games whose packs changed
+ * are read again ({@link refreshGameDetails}); the others are left as
+ * they are. The first time a game is seen, nothing is read: its facts are
+ * read when its screen opens.
+ */
+export function refreshChangedGames(packs: readonly ListedPack[], only?: string): void {
+  for (const pack of packs) {
+    if (only !== undefined && pack.id !== only) continue;
+    const mark = listedMark(pack);
+    const before = listedAs.get(pack.id);
+    listedAs.set(pack.id, mark);
+    if (before !== undefined && before !== mark) refreshGameDetails(pack.id);
+  }
+}
+
+/** For tests: forgets when each game's details were read again. */
+export function resetGameFactsRefresh(): void {
+  for (const timer of refreshTimers.values()) clearTimeout(timer);
+  refreshTimers.clear();
+  refreshedAt.clear();
+  listedAs.clear();
 }
 
 const following = new Set<string>();
@@ -242,14 +317,18 @@ export interface StatusLine {
 const plural = (count: number, one: string, many: string) =>
   `${count.toLocaleString('en')} ${count === 1 ? one : many}`;
 
-/** What a game holds, in words: "2 maps, 4 locations", or "6 pages" for one without a map. */
+/**
+ * What a game holds, in words: "2 maps, 4 locations", "6 pages" for one
+ * without a map, "2 maps, 4 locations, 6 pages" for a game with both (the
+ * notes of its locations are never counted as pages, see `contentsWords.ts`).
+ */
 export function holdsText(
   contents: Pick<PackDetails['contents'], 'maps' | 'locations' | 'guides'>,
+  pages?: number | null,
 ) {
   const { maps, locations, guides } = contents;
-  return maps === 0
-    ? plural(guides, 'page', 'pages')
-    : `${plural(maps, 'map', 'maps')}, ${plural(locations, 'location', 'locations')}`;
+  if (maps === 0) return plural(pagesOf(contents, pages) ?? guides, 'page', 'pages');
+  return holdsWordsOf({ maps, locations, pages: pagesOf(contents, pages) }) ?? '';
 }
 
 /**
@@ -304,7 +383,7 @@ export function statusLine(options: {
   }
   const details = facts?.details;
   if (!details) return { text: '', tone: 'plain' };
-  const holds: StatusLine = { text: holdsText(details.contents), tone: 'plain' };
+  const holds: StatusLine = { text: holdsText(details.contents, details.pages), tone: 'plain' };
   if (!downloads || kind === 'own') return holds;
   let todo = 0;
   const downloadable = details.layers.some((layer) => layer.downloadable);
