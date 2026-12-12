@@ -1,3 +1,4 @@
+import { detailsPages, headerPages } from '../state/contentsWords';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   desktop,
@@ -973,7 +974,8 @@ function FileSummary({ file }: { file: PackFileInfo }) {
       <p data-testid="import-summary">
         <strong>{header.title}</strong>, version {header.packVersion}
         {header.pack.gamePatch ? ` (game patch ${header.pack.gamePatch})` : ''}:{' '}
-        {contentsText(header.contents)}.{kind === 'map' ? ` ${imagesText(header)}` : ''}
+        {contentsText(header.contents, headerPages(header))}.
+        {kind === 'map' ? ` ${imagesText(header)}` : ''}
       </p>
       {names ? (
         <p className="download-note" data-testid="import-names">
@@ -1196,7 +1198,11 @@ function Compare({
       date(header.source.newestPageAt),
       installed ? date(installed.source.newestPageAt) : '—',
     ],
-    ['Contents', contentsText(header.contents), installed ? contentsText(installed.contents) : '—'],
+    [
+      'Contents',
+      contentsText(header.contents, headerPages(header)),
+      installed ? contentsText(installed.contents, detailsPages(installed)) : '—',
+    ],
   ];
   if (kind === 'map') {
     rows.push([

@@ -656,7 +656,7 @@ test('imports a pack file, saying which is newer and asking before using older d
   await libraryMore(page, 'import-pack-file');
   await expect(dialog.getByRole('heading')).toHaveText('Import a pack file');
   await expect(dialog.getByTestId('import-summary')).toHaveText(
-    'Atlas demo world, version 1.0.0: 2 maps, 5,000 locations, 1 checklist, 1 guide. 340 map images at standard detail.',
+    'Atlas demo world, version 1.0.0: 2 maps, 5,000 locations, 1 checklist. 340 map images at standard detail.',
   );
   const compare = dialog.getByTestId('import-compare');
   await expect(compare).toContainText('Atlas demo world, installed now');

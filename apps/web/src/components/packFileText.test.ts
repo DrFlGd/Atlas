@@ -261,7 +261,14 @@ describe('pack file facts in words', () => {
   });
 
   it('counts the contents and the map images', () => {
-    expect(contentsText(contents)).toBe('2 maps, 120 locations, 1 checklist');
+    expect(contentsText(contents, null)).toBe('2 maps, 120 locations, 1 checklist');
+    // Pages of a wiki besides the map; the notes of its locations are never pages.
+    expect(contentsText({ ...contents, guides: 3500 }, 146)).toBe(
+      '2 maps, 120 locations, 1 checklist, 146 pages',
+    );
+    expect(contentsText({ ...contents, guides: 3500 }, 0)).toBe(
+      '2 maps, 120 locations, 1 checklist',
+    );
     expect(imagesText(header())).toBe('1,234 map images at standard detail.');
     expect(imagesDownloadedAt(header())).toBe('2026-11-03T08:00:00.000Z');
   });
@@ -301,7 +308,7 @@ describe('a pack file of a game with no map (a wiki)', () => {
       mineHint('pages', pages),
       photosLabel('pages'),
       photosHint(12, '3 MB', 'pages'),
-      contentsText(pages),
+      contentsText(pages, null),
       savedText(wikiHeader(), 30),
       replaceText('pages', { title: 'Isle Wiki', origin: 'maps-folder', folder: null }, true),
       replaceText('pages', { title: 'Isle Wiki', origin: 'bundled', folder: null }, false),
@@ -348,8 +355,8 @@ describe('a pack file of a game with no map (a wiki)', () => {
   });
 
   it('counts pages, and the pictures that went in', () => {
-    expect(contentsText(pages)).toBe('24 pages');
-    expect(contentsText({ ...pages, guides: 1, checklists: 1 })).toBe('1 page, 1 checklist');
+    expect(contentsText(pages, null)).toBe('24 pages');
+    expect(contentsText({ ...pages, guides: 1, checklists: 1 }, null)).toBe('1 page, 1 checklist');
     expect(savedText(wikiHeader(), 30)).toBe('24 pages and 30 pictures.');
     expect(savedText(wikiHeader(), 0)).toBe('24 pages.');
     expect(savedText(header(), 30)).toBe('1,234 map images at standard detail.');

@@ -180,7 +180,13 @@ describe('the tags the app fills in', () => {
 
   it('say what a game holds', () => {
     expect(contentsTags({ maps: 2, guides: 0 })).toEqual(['Maps']);
-    expect(contentsTags({ maps: 2, guides: 5 })).toEqual(['Maps', 'Guides']);
+    expect(contentsTags({ maps: 2, guides: 5, locations: 40, pages: 5 })).toEqual([
+      'Maps',
+      'Guides',
+    ]);
+    // A map whose guides are the notes of its locations holds no guide.
+    expect(contentsTags({ maps: 2, guides: 40, locations: 40, pages: 0 })).toEqual(['Maps']);
+    expect(contentsTags({ maps: 2, guides: 40, locations: 40 })).toEqual(['Maps']);
     expect(contentsTags({ maps: 0, guides: 40 })).toEqual(['Wiki pages']);
     expect(contentsTags(undefined)).toEqual([]);
   });

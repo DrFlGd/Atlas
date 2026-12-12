@@ -220,7 +220,7 @@ test.describe('the Library', () => {
     await expect(list).toHaveAttribute('data-view', 'compact');
     const row = list.locator('[data-testid="library-game"][data-pack="emberfall"]');
     await expect(row.getByTestId('library-compact-line')).toHaveText(
-      `${GAMES[0]!.importer!} · 2 maps, 1 guide`,
+      `${GAMES[0]!.importer!} · 2 maps, 5,000 locations, 1 page`,
     );
     const height = (await row.boundingBox())?.height ?? 0;
     expect(height).toBeLessThanOrEqual(48);

@@ -331,19 +331,28 @@ export function sourceTag(
  * maps, and Wiki pages in a game of pages only. None while it is not known.
  */
 export function contentsTags(
-  contents: { maps: number; guides: number } | undefined | null,
+  contents:
+    { maps: number; guides: number; locations?: number; pages?: number | null } | undefined | null,
 ): string[] {
   if (!contents) return [];
+  // The notes of a map's locations are no guide: its pages only, when they are known.
+  const pages =
+    contents.maps === 0
+      ? contents.guides
+      : (contents.pages ?? (contents.locations === 0 ? contents.guides : 0));
   return [
     ...(contents.maps > 0 ? ['Maps'] : []),
-    ...(contents.guides > 0 ? [contents.maps > 0 ? 'Guides' : 'Wiki pages'] : []),
+    ...(pages > 0 ? [contents.maps > 0 ? 'Guides' : 'Wiki pages'] : []),
   ];
 }
 
 /** What is known of the games, to fill in the tags of Source and Contents. */
 export interface AutoFacts {
   listed: (gameId: string) => ListedPack | undefined;
-  contents: (gameId: string) => { maps: number; guides: number } | undefined | null;
+  contents: (
+    gameId: string,
+  ) =>
+    { maps: number; guides: number; locations?: number; pages?: number | null } | undefined | null;
   /** Said of a game in the maps folder that was not read from pages. */
   folderWords: string;
 }
@@ -441,7 +450,10 @@ export function useTaggedRows(rows: readonly TitleRow<PackEntry>[], folderWords:
       suggestionsOf(packs),
       {
         listed: (id) => byId.get(id),
-        contents: (id) => facts[id]?.details?.contents,
+        contents: (id) => {
+          const details = facts[id]?.details;
+          return details ? { ...details.contents, pages: details.pages ?? null } : details;
+        },
         folderWords,
       },
       last.current,

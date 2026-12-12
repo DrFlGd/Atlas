@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Detail, PackDetails } from '../desktop';
+import { detailsPages } from '../state/contentsWords';
 import { rememberDetails } from '../state/gameFacts';
 import { loadPackDetails } from '../state/packFile';
 import { useAtlas } from '../state/store';
@@ -36,15 +37,20 @@ export function PackSummary({ id }: { id: string }) {
   if (!details) return null;
   const detail = details.detail ?? details.packFile?.header.detail ?? null;
   const { maps, locations, guides } = details.contents;
+  // Pages of a wiki or guide only: the notes of its locations are not pages.
+  const pages = detailsPages(details);
+  const plural = (n: number, one: string) =>
+    `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
   const parts = [
     detail ? DETAIL_WORDS[detail] : null,
     details.packFile ? formatBytes(details.packFile.header.bytes) : null,
-    // A game of guides and lists only: no map, and its guides counted instead.
+    // A game of pages and lists only: no map, and its pages counted instead.
     ...(maps === 0
-      ? ['No map', `${guides.toLocaleString('en')} guide${guides === 1 ? '' : 's'}`]
+      ? ['No map', plural(pages ?? guides, 'page')]
       : [
-          `${maps.toLocaleString('en')} map${maps === 1 ? '' : 's'}`,
-          `${locations.toLocaleString('en')} location${locations === 1 ? '' : 's'}`,
+          plural(maps, 'map'),
+          plural(locations, 'location'),
+          ...(pages !== null && pages > 0 ? [plural(pages, 'page')] : []),
         ]),
   ].filter((part) => part !== null);
   return (

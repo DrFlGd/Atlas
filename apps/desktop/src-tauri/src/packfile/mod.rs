@@ -647,6 +647,82 @@ pub fn count_contents(root: &Path) -> Counts {
     }
 }
 
+/// The pages of a wiki or guide among the pack's guides: every guide that
+/// is not one location's note, as the app lists them (a guide tied to
+/// exactly one location, by its own `locationIds` or by a location's
+/// `guideId`, is that location's note). None when `guides.json` or
+/// `locations.json` is there but cannot be read. Only for what the app
+/// shows: a pack file's description counts every guide (`guides`).
+pub fn count_pages(root: &Path) -> Option<u64> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct GuideTies {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        location_ids: Vec<Value>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct LocationTie {
+        #[serde(default)]
+        id: Option<Value>,
+        #[serde(default)]
+        guide_id: Option<Value>,
+    }
+    fn list<T: serde::de::DeserializeOwned>(path: &Path) -> Option<Vec<T>> {
+        let Ok(metadata) = fs::symlink_metadata(path) else {
+            return Some(Vec::new());
+        };
+        if !metadata.is_file() || metadata.len() > crate::library::MAX_PACK_FILE_BYTES as u64 {
+            return None;
+        }
+        let file = fs::File::open(path).ok()?;
+        serde_json::from_reader(BufReader::new(file)).ok()
+    }
+    let guides: Vec<GuideTies> = list(&root.join("guides.json"))?;
+    if guides.is_empty() {
+        return Some(0);
+    }
+    // Each guide's locations, by its own list and by the locations' `guideId`.
+    let mut tied: HashMap<&str, BTreeSet<String>> = HashMap::new();
+    for guide in &guides {
+        if let Some(id) = guide.id.as_deref() {
+            let places = tied.entry(id).or_default();
+            places.extend(
+                guide
+                    .location_ids
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned),
+            );
+        }
+    }
+    let locations: Vec<LocationTie> = list(&root.join("locations.json"))?;
+    for location in &locations {
+        let (Some(Value::String(id)), Some(Value::String(guide))) =
+            (&location.id, &location.guide_id)
+        else {
+            continue;
+        };
+        if let Some(places) = tied.get_mut(guide.as_str()) {
+            places.insert(id.clone());
+        }
+    }
+    Some(
+        guides
+            .iter()
+            .filter(|guide| {
+                guide
+                    .id
+                    .as_deref()
+                    .and_then(|id| tied.get(id))
+                    .is_none_or(|places| places.len() != 1)
+            })
+            .count() as u64,
+    )
+}
+
 /// The pack's types (`categories.json`).
 pub const CATEGORIES_FILE: &str = "categories.json";
 
@@ -1860,6 +1936,12 @@ pub struct PackDetails {
     pub pack: PackFacts,
     pub source: SourceFacts,
     pub contents: Counts,
+    /// The pages of a wiki or guide among `contents.guides`, the notes of
+    /// locations left out (see [`count_pages`]); for a pack read from a
+    /// pack file with a map, the pages its description lists. Absent when
+    /// not known. Never in a pack file's description.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pages: Option<u64>,
     pub layers: Vec<InstalledLayer>,
     /// The highest detail whose map images are all downloaded; none when
     /// not even the overview is, or nothing can be downloaded.
@@ -1929,6 +2011,7 @@ pub fn pack_details(source: &PackSource) -> Result<PackDetails, String> {
         pack,
         source: source_facts,
         contents: count_contents(&source.root),
+        pages: count_pages(&source.root),
         archive: refusal(&analysis).is_some(),
         layers,
         detail,
@@ -1957,6 +2040,13 @@ pub fn pack_file_details(path: &Path, header: &Header) -> PackDetails {
         pack: header.pack.clone(),
         source: header.source.clone(),
         contents: header.contents,
+        // A file with a map lists the pages of its contents in its
+        // description; one without has no location note.
+        pages: if header.maps.is_empty() {
+            (header.contents.locations == 0).then_some(header.contents.guides)
+        } else {
+            Some(header.guides.iter().map(|guide| guide.pages).sum())
+        },
         layers: header
             .images
             .layers

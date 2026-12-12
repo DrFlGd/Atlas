@@ -1,3 +1,4 @@
+import { detailsPages, holdsWordsOf } from '../state/contentsWords';
 import { siteOf } from '@atlas/core';
 import { useEffect, useId, useState } from 'react';
 import { DeleteImagesConfirm } from '../components/DeleteImagesConfirm';
@@ -175,7 +176,11 @@ export function GamePane({ id, updatable }: { id: string; updatable: boolean }) 
       : details
         ? details.contents.maps === 0
           ? plural(details.contents.guides, 'page', 'pages')
-          : `${plural(details.contents.maps, 'map', 'maps')}, ${plural(details.contents.locations, 'location', 'locations')}`
+          : holdsWordsOf({
+              maps: details.contents.maps,
+              locations: details.contents.locations,
+              pages: detailsPages(details),
+            })
         : null;
   const close = () => {
     setConfirming(null);
@@ -550,12 +555,14 @@ export function ContentsCard({
       </Card>
     );
   }
+  // The notes of its locations are not pages: only a wiki's or guide's pages are counted.
+  const pages = detailsPages(details) ?? 0;
   return (
     <Card icon="pinPlace" title="Maps and locations" testId="library-contents-card">
       <p className="library-card-state">
         {plural(maps, 'map', 'maps')}, {plural(locations, 'location', 'locations')}
         {checklists > 0 ? `, ${plural(checklists, 'list', 'lists')}` : ''}
-        {guides > 0 ? `, ${plural(guides, 'guide', 'guides')}` : ''}.
+        {pages > 0 ? `, ${plural(pages, 'page', 'pages')}` : ''}.
       </p>
       {updatable ? (
         <div className="row-actions wrap">

@@ -522,6 +522,7 @@ function installFakeShell({
   > = {};
   // What each pack written holds, and the pages it was made from, for the Library's facts.
   const contents: Record<string, Record<string, number>> = {};
+  const pagesOf: Record<string, number> = {};
   const written: Record<string, { url: string; mapId?: string; importedAt?: string }[]> =
     Object.fromEntries(
       listed.flatMap((pack) =>
@@ -1290,6 +1291,18 @@ function installFakeShell({
             return 0;
           }
         };
+        // Its pages, as the shell counts them: guides that are not one location's note.
+        try {
+          const guides = JSON.parse(request.files['guides.json'] ?? '[]') as {
+            locationIds?: unknown[];
+          }[];
+          pagesOf[request.packId] = guides.filter(
+            (guide) => (guide.locationIds?.length ?? 0) !== 1,
+          ).length;
+        } catch {
+          // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+          delete pagesOf[request.packId];
+        }
         contents[request.packId] = {
           maps: count('maps.json'),
           layers: count('layers.json'),
@@ -1315,6 +1328,7 @@ function installFakeShell({
         /* eslint-disable @typescript-eslint/no-dynamic-delete */
         delete sources[id];
         delete contents[id];
+        delete pagesOf[id];
         delete written[id];
         delete shell.pictures[id];
         /* eslint-enable @typescript-eslint/no-dynamic-delete */
@@ -1337,6 +1351,8 @@ function installFakeShell({
             checklists: 1,
             guides: 1,
           },
+          // The demo's one guide is a page of its own, not a location's note.
+          pages: pagesOf[id] ?? (contents[id] ? undefined : 1),
           layers: [],
           detail: null,
           imagesAt: null,

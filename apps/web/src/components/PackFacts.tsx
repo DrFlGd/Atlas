@@ -1,3 +1,4 @@
+import { detailsPages } from '../state/contentsWords';
 import type { PackDetails } from '../desktop';
 import {
   contentsText,
@@ -51,7 +52,7 @@ export function PackDetailsView({ details }: { details: PackDetails }) {
         {pack.gamePatch ? `, for game patch ${pack.gamePatch}` : ''}
       </dd>
       <dt>Contents</dt>
-      <dd>{contentsText(details.contents)}</dd>
+      <dd>{contentsText(details.contents, detailsPages(details))}</dd>
       <dt>Map images</dt>
       <dd>
         {installedImagesText(details)}

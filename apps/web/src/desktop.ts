@@ -1151,7 +1151,15 @@ export interface PackFileMap {
 export interface PackDetails {
   pack: PackFacts;
   source: SourceFacts;
+  /** Every guide counted in `guides`, the notes of locations with the pages, as a pack file says. */
   contents: ContentCounts;
+  /**
+   * The pages of a wiki or guide among `contents.guides`: the guides that
+   * are not one location's note (for a game read from a pack file with a
+   * map, the pages its description lists). Absent when not known, and from
+   * older shells (see `contentsWords.ts`).
+   */
+  pages?: number;
   layers: {
     id: string;
     name: string;

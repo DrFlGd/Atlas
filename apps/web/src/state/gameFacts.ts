@@ -1,3 +1,4 @@
+import { holdsWordsOf, pagesOf } from './contentsWords';
 import { create } from 'zustand';
 import {
   desktop,
@@ -316,14 +317,18 @@ export interface StatusLine {
 const plural = (count: number, one: string, many: string) =>
   `${count.toLocaleString('en')} ${count === 1 ? one : many}`;
 
-/** What a game holds, in words: "2 maps, 4 locations", or "6 pages" for one without a map. */
+/**
+ * What a game holds, in words: "2 maps, 4 locations", "6 pages" for one
+ * without a map, "2 maps, 4 locations, 6 pages" for a game with both (the
+ * notes of its locations are never counted as pages, see `contentsWords.ts`).
+ */
 export function holdsText(
   contents: Pick<PackDetails['contents'], 'maps' | 'locations' | 'guides'>,
+  pages?: number | null,
 ) {
   const { maps, locations, guides } = contents;
-  return maps === 0
-    ? plural(guides, 'page', 'pages')
-    : `${plural(maps, 'map', 'maps')}, ${plural(locations, 'location', 'locations')}`;
+  if (maps === 0) return plural(pagesOf(contents, pages) ?? guides, 'page', 'pages');
+  return holdsWordsOf({ maps, locations, pages: pagesOf(contents, pages) }) ?? '';
 }
 
 /**
@@ -378,7 +383,7 @@ export function statusLine(options: {
   }
   const details = facts?.details;
   if (!details) return { text: '', tone: 'plain' };
-  const holds: StatusLine = { text: holdsText(details.contents), tone: 'plain' };
+  const holds: StatusLine = { text: holdsText(details.contents, details.pages), tone: 'plain' };
   if (!downloads || kind === 'own') return holds;
   let todo = 0;
   const downloadable = details.layers.some((layer) => layer.downloadable);
