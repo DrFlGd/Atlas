@@ -20,7 +20,7 @@ import { useUpdatable } from '../library/updatable';
 import { WikiScreen } from '../library/WikiScreen';
 import { openActivityLog } from '../state/activityLog';
 import { notify } from '../state/actions';
-import { KIND_LABEL, loadGameFacts } from '../state/gameFacts';
+import { KIND_LABEL, loadGameFacts, refreshChangedGames } from '../state/gameFacts';
 import { useTitleOf } from '../state/gameGroups';
 import { pauseJob } from '../state/importJobs';
 import { readWikiPages, stopRun, wikiSourceOf, type WikiSource } from '../state/importing';
@@ -152,8 +152,15 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
       current = false;
     };
   }, [id]);
+  // Its facts in full (its pictures' and map images' plans too, which look at every file) when
+  // it opens, when its Pictures are shown and when its session or job ends; while a job
+  // writes to it, only its details, at most every few seconds (`refreshChangedGames`).
+  const picturesShown = asked === 'pictures';
   useEffect(() => {
     void loadGameFacts(id, true);
+  }, [id, picturesShown, live.state]);
+  useEffect(() => {
+    if (library) refreshChangedGames(library.packs, id);
   }, [id, library]);
 
   // "More": its menu opens here, under the button; what it asks first shows under the head.

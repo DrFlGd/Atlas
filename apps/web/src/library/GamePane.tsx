@@ -36,6 +36,7 @@ import {
   KIND_LABEL,
   loadGameFacts,
   mapsAtDetail,
+  refreshChangedGames,
   useGameFacts,
   type GameFacts,
   type GameKind,
@@ -149,7 +150,11 @@ export function GamePane({ id, updatable }: { id: string; updatable: boolean }) 
       if (jobGoing(useGameFacts.getState().byId[id]?.images?.job)) followJobs(id);
       if (jobGoing(useGameFacts.getState().byId[id]?.photos?.job)) followJobs(id);
     });
-    // Read again when the list changes, for example after a download or an import.
+  }, [id]);
+  // Its details again when its pack changes (an import, a page saved by a job), at most every
+  // few seconds while it keeps changing; its downloads are followed by `followJobs`.
+  useEffect(() => {
+    if (library) refreshChangedGames(library.packs, id);
   }, [id, library]);
 
   if (!entry) return null;

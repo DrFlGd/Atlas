@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { UiIcon } from '../components/icons';
 import { downloadsOffered } from '../features';
 import { followDownloads } from '../state/downloadsView';
-import { KIND_LABEL, loadAllGameFacts } from '../state/gameFacts';
+import { KIND_LABEL, loadAllGameFacts, refreshChangedGames } from '../state/gameFacts';
 import { loadJobs } from '../state/importJobs';
 import {
   IMPORT_FILTERS,
@@ -31,9 +31,17 @@ export function ImportsScreen() {
   const [filter, setFilter] = useState<ImportFilter>('all');
   const [query, setQuery] = useState('');
 
+  // Every game's facts once, when the screen opens or the games listed change; after that,
+  // a game's details are read again when its pack changes, at most every few seconds while
+  // a job writes to it, and nothing else of it is looked at (see `refreshChangedGames`).
+  const listed = catalog.map((entry) => entry.id).join('\u0000');
   useEffect(() => {
     void loadAllGameFacts();
-  }, [catalog, library]);
+    refreshChangedGames(useAtlas.getState().library?.packs ?? []);
+  }, [listed]);
+  useEffect(() => {
+    if (library) refreshChangedGames(library.packs);
+  }, [library]);
   useEffect(() => {
     void loadJobs();
     if (!__ATLAS_DOWNLOADS__ || !downloads) return;
