@@ -26,6 +26,7 @@ import {
   type LayoutRead,
 } from './siteRules';
 import { answerRulesOf, type AnswerRules } from './answers';
+import { isHostOrWildcard } from './hostNames';
 import { MAX_ADDRESS_BEGINNINGS, addressBeginningProblem, selectorProblem } from './sitePatterns';
 
 /** What an importer says about the site of an address (see {@link AtlasImporter.siteInfo}). */
@@ -52,8 +53,10 @@ export interface SiteInfo {
   notice?: string;
   /**
    * Optional: the hosts besides the site's own that its pages load their
-   * files from (its engine's file host, say), each a lowercase host name,
-   * at most {@link MAX_FILE_HOSTS}. A style sheet that a page read in a
+   * files from (its engine's file host, say), each a lowercase host name
+   * or `*.` and a domain for every host under it (see `hostNames.ts`; an
+   * app that does not know that form leaves such a host out), at most
+   * {@link MAX_FILE_HOSTS}. A style sheet that a page read in a
    * window loaded from one of them, which the page cannot hand over, may be
    * fetched by an app that downloads and keeps the site's style sheets
    * (see `styles.ts`), with the rules of pages it fetches; one on any other
@@ -188,7 +191,9 @@ export interface SiteOffline {
   /**
    * The hosts whose answers are kept (GET, status 200): the host of the
    * address first, then the others its file names, each a lowercase host
-   * name, at most {@link MAX_OFFLINE_SITE_HOSTS}.
+   * name or `*.` and a domain for every host under it (`*.example.org`,
+   * see `hostNames.ts`), at most {@link MAX_OFFLINE_SITE_HOSTS}. The copy
+   * lists the host names it kept answers from, never the `*.` form.
    */
   hosts: string[];
   /**
@@ -215,7 +220,7 @@ export function siteOfflineOf(value: unknown): SiteOffline | null {
   }
   const names: string[] = [];
   for (const host of hosts as unknown[]) {
-    if (typeof host !== 'string' || !HOST_NAME.test(host)) return null;
+    if (typeof host !== 'string' || !isHostOrWildcard(host)) return null;
     if (!names.includes(host)) names.push(host);
   }
   const pages: string[] = [];
@@ -265,9 +270,6 @@ export const MAX_SITE_KEY_CHARS = 200;
 export const MAX_NOTICE_CHARS = 500;
 export const MAX_FILE_HOSTS = 20;
 const SITE_KEY = /^[a-z0-9][a-z0-9.:/_-]*$/;
-/** A host name: lowercase labels of letters, digits and inner hyphens, with at least one dot. */
-const HOST_NAME =
-  /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
 /**
  * A licence the person confirmed for a site whose pages state none: one of
@@ -524,7 +526,9 @@ export function siteInfoOf(
   const hosts: string[] = [];
   for (const host of Array.isArray(fileHosts) ? (fileHosts as unknown[]) : []) {
     if (hosts.length >= MAX_FILE_HOSTS) break;
-    if (typeof host === 'string' && HOST_NAME.test(host) && !hosts.includes(host)) hosts.push(host);
+    if (typeof host === 'string' && isHostOrWildcard(host) && !hosts.includes(host)) {
+      hosts.push(host);
+    }
   }
   const file =
     typeof rulesFile === 'string' && /^[a-z0-9][a-z0-9.-]{0,79}$/u.test(rulesFile)

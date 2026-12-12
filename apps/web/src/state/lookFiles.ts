@@ -1,3 +1,4 @@
+import { isNamedHost } from '@atlas/importer-api';
 import {
   MAX_LOOK_BYTES,
   MAX_LOOK_FONT_BYTES,
@@ -57,15 +58,13 @@ export function lookFilesToFetch(
   tried: ReadonlySet<string> = new Set(),
 ): LookFile[] {
   const own = lookHostOf(pageUrl);
-  const hosts = new Set([
-    ...(own ? [own] : []),
-    ...fileHosts.map((host) => host.toLowerCase().replace(/^www\./u, '')),
-  ]);
+  // A host of `fileHosts` may be `*.` and a domain, for every host under it.
+  const hosts = [...(own ? [own] : []), ...fileHosts];
   const kept = new Set(here.files.map((file) => file.file));
   return (look.files ?? []).filter((file) => {
     if (!file.remote || kept.has(file.file) || tried.has(file.file)) return false;
     const host = lookHostOf(file.remote);
-    return host !== null && hosts.has(host);
+    return host !== null && isNamedHost(host, hosts);
   });
 }
 

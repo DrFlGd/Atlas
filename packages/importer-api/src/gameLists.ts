@@ -20,6 +20,7 @@
  * listed hosts.
  */
 
+import { isNamedHost } from './hostNames';
 import { GAMES_LIST_VALUE, PAGE_VALUES_EMPTY_WAIT_MS, pageValuesOf } from './pageValues';
 import { piecesIn, readDataPath, selectorProblem } from './sitePatterns';
 import type { RulesMapPart } from './siteRules';
@@ -158,7 +159,7 @@ function hostOf(text: string): string | null {
 const onHosts = (value: unknown, hosts: readonly string[]): boolean => {
   if (typeof value !== 'string') return false;
   const host = hostOf(value);
-  return host !== null && hosts.includes(host);
+  return host !== null && isNamedHost(host, hosts);
 };
 
 /** A value of a piece of an address: letters, digits and a few signs. */

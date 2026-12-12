@@ -43,6 +43,7 @@
  * not allow them (`reading.permission`); nothing else reads past it.
  */
 
+import { isNamedHost, wildcardDomainOf, wildcardDomainProblem } from './hostNames';
 import {
   GAME_ID_PATTERN,
   MAP_LINK_ID_MARK,
@@ -95,14 +96,16 @@ export const SITE_RULES_FORMAT = 'atlas-site-rules';
 export const SITE_RULES_VERSION = 1;
 /**
  * The newest minor version of the format this app reads: version 1.0 is
- * every field of version 1 up to Atlas 1.0. A file that uses a field added
+ * every field of version 1 up to Atlas 1.0; 1.1 adds a host written `*.`
+ * and a domain in `pictures.hosts` and `offline.hosts` (see
+ * {@link fileHostProblem}). A file that uses a field or a form added
  * later says so with `"minor"` (its minor version), so an app that does
  * not know that field refuses the file with one sentence that a newer app
  * reads it, rather than a problem for each field it does not know. A file
  * without `minor` is 1.0. A file is checked strictly at every minor
  * version: a limit an app does not know is never skipped.
  */
-export const SITE_RULES_MINOR = 0;
+export const SITE_RULES_MINOR = 1;
 /** A site rules file larger than this (as UTF-8) is refused. */
 export const MAX_SITE_RULES_BYTES = 64 * 1024;
 /** The end of every site rules file's name. */
@@ -170,6 +173,26 @@ export function hostProblem(text: string): string | null {
   return null;
 }
 
+/** How a file writes `*.` and a domain, for a problem's words. */
+const WILDCARD_FORM =
+  'may hold * only as *. at its beginning, followed by a domain, such as *.example.org';
+
+/**
+ * Why `text` cannot be a host of a site's files (`pictures.hosts`,
+ * `offline.hosts`), or null: a host name as {@link hostProblem} takes it,
+ * or `*.` and a domain, which stands for every host under the domain and
+ * not the domain itself (see `hostNames.ts`).
+ */
+export function fileHostProblem(text: string): string | null {
+  const domain = wildcardDomainOf(text);
+  if (domain === null) return text.includes('*') ? WILDCARD_FORM : hostProblem(text);
+  if (domain.includes('*')) return WILDCARD_FORM;
+  if (!domain.includes('.')) {
+    return 'must name a domain of the site after *., such as *.example.org, never a top-level domain alone';
+  }
+  return hostProblem(domain) ?? wildcardDomainProblem(domain);
+}
+
 const date = z
   .string()
   .superRefine(
@@ -178,6 +201,34 @@ const date = z
     ),
   );
 const host = z.string().superRefine(checked(hostProblem));
+/**
+ * The problems of hosts written `*.` and a domain in a file that does not
+ * say it uses version 1.1 of the format, which adds them: an older app
+ * would refuse each such host on its own, so the file says `"minor": 1`
+ * and such an app refuses it in one sentence.
+ */
+function wildcardMinorProblems(
+  minor: number | undefined,
+  lists: readonly [Path, readonly string[] | undefined][],
+): SiteRulesProblem[] {
+  if ((minor ?? 0) >= 1) return [];
+  return lists.flatMap(([at, hosts]) =>
+    (hosts ?? []).flatMap((name, n) =>
+      wildcardDomainOf(name) === null
+        ? []
+        : [
+            {
+              field: fieldPath([...at, n]),
+              message:
+                'is written with *., which version 1.1 of the format adds: the file says so with "minor": 1',
+            },
+          ],
+    ),
+  );
+}
+
+/** A host of a site's files: a host name, or `*.` and a domain (see {@link fileHostProblem}). */
+const fileHost = z.string().superRefine(checked(fileHostProblem));
 /** A host of `site.hosts`: a host name, or `{game}.` and the domain of a site with one host per game. */
 const siteHost = z
   .string()
@@ -392,7 +443,7 @@ const picturePaceFields = {
 
 /** `pictures` of a part with a built-in reader, and of a reader's defaults: its hosts, pace and sizes. */
 const pictureHostsSchema = z.strictObject({
-  hosts: once(host, 'host').max(10).optional(),
+  hosts: once(fileHost, 'host').max(10).optional(),
   ...picturePaceFields,
 });
 
@@ -402,7 +453,7 @@ const attributeName = z
 
 /** `pictures` of a part read by `rules`. */
 const rulesPicturesSchema = z.strictObject({
-  hosts: once(host, 'host').max(10).optional(),
+  hosts: once(fileHost, 'host').max(10).optional(),
   ...picturePaceFields,
   source: z.array(attributeName).min(1).max(5).optional(),
   full: z.enum(['same', 'link', 'srcset', 'attribute', 'thumb']).optional(),
@@ -884,8 +935,9 @@ export const MAX_OFFLINE_HIDE = 20;
  *
  * - `scripts`: `true`, the site's own scripts are kept and run offline.
  * - `hosts`: other hosts whose answers are kept besides the site's own,
- *   each named in full (a file host, a host of the site's data); no
- *   wildcard.
+ *   each a host name (a file host, a host of the site's data) or `*.`
+ *   and a domain, for every host under it (`*.example.org`, see
+ *   {@link fileHostProblem}).
  * - `tools`: the addresses of the site's tool pages, opened once per game:
  *   a path or a full address on the site's hosts, with the pieces of the
  *   part's start (`{game}`), no `*`.
@@ -894,7 +946,7 @@ export const MAX_OFFLINE_HIDE = 20;
  */
 const offlineSchema = z.strictObject({
   scripts: z.literal(true, 'must be true: the site’s own scripts are kept and run offline'),
-  hosts: once(host, 'host').min(1).max(MAX_OFFLINE_HOSTS).optional(),
+  hosts: once(fileHost, 'host').min(1).max(MAX_OFFLINE_HOSTS).optional(),
   tools: once(address, 'address').min(1).max(MAX_OFFLINE_TOOLS).optional(),
   hide: once(selector, 'selector').min(1).max(MAX_OFFLINE_HIDE).optional(),
 });
@@ -959,7 +1011,10 @@ function offlineProblems(
  */
 export function withWww(hosts: readonly string[]): string[] {
   const written = [...new Set(hosts.map((host) => host.toLowerCase()))];
-  const other = written.map((host) => (host.startsWith('www.') ? host.slice(4) : `www.${host}`));
+  // `*.` and a domain already stands for the domain's host with `www.`.
+  const other = written
+    .filter((host) => wildcardDomainOf(host) === null)
+    .map((host) => (host.startsWith('www.') ? host.slice(4) : `www.${host}`));
   return [...new Set([...written, ...other])].slice(0, MAX_OFFLINE_SITE_HOSTS);
 }
 
@@ -2465,7 +2520,7 @@ export function addressProblem(text: string, hosts: readonly string[]): string |
   }
   const at = hostOfAddress(text);
   if (at === null) return 'must be a full https:// address without a name, password or port';
-  return hosts.includes(at)
+  return isNamedHost(new URL(text).hostname, hosts)
     ? null
     : `is on ${at}, which is not one of the hosts this field may use (${hosts.join(', ')})`;
 }
@@ -3361,8 +3416,7 @@ function sameAsProblems(
   hosts: readonly string[],
 ): SiteRulesProblem[] {
   const problems: SiteRulesProblem[] = [];
-  const named = (host: string) =>
-    hosts.some((one) => one.replace(/^www\./u, '') === host.replace(/^www\./u, ''));
+  const named = (host: string) => isNamedHost(host, hosts);
   (sameAs ?? []).forEach((rule, n) => {
     if (!named(rule.host)) {
       problems.push({
@@ -3702,6 +3756,9 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
     const full = checkAgainst(readerDefaultsFileSchema, value, []);
     if (!full.value) return fail(full.problems);
     const whole = [
+      ...wildcardMinorProblems(full.value.minor, [
+        [['readerDefaults', 'pictures', 'hosts'], full.value.readerDefaults.pictures?.hosts],
+      ]),
       ...sameAsProblems(
         full.value.readerDefaults.pictures?.sameAs,
         ['readerDefaults', 'pictures', 'sameAs'],
@@ -3753,7 +3810,17 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
   if (problems.length > 0) return fail(problems);
   const full = checkAgainst(siteFileSchema, value, []);
   if (!full.value) return fail(full.problems);
-  const whole = [...siteFileProblems(full.value), ...findProblems(full.value.find, full.value)];
+  const whole = [
+    ...wildcardMinorProblems(
+      full.value.minor,
+      full.value.parts.flatMap((part, n): [Path, readonly string[] | undefined][] => [
+        [['parts', n, 'pictures', 'hosts'], part.pictures?.hosts],
+        [['parts', n, 'offline', 'hosts'], 'offline' in part ? part.offline?.hosts : undefined],
+      ]),
+    ),
+    ...siteFileProblems(full.value),
+    ...findProblems(full.value.find, full.value),
+  ];
   return whole.length > 0 ? fail(whole) : { ok: true, rules: checkedPace(full.value) };
 }
 

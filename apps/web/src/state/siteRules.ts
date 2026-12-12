@@ -409,7 +409,8 @@ export interface PicturePace {
  * The pace of each site's pictures that `files` set (`pictures.pauseMs`,
  * `pictures.concurrency` of a part), by host: every host of the file and
  * of the part's `pictures.hosts`, in lower case, without `www.` and
- * without a `{game}.` in front (a host counts for the hosts under it). A
+ * without a `{game}.` or `*.` in front (a host counts for the hosts under
+ * it). A
  * file of the person's first; the first file that names a host sets its
  * pace. A host no file sets a pace for is not listed: its pictures go at
  * the person's download settings, one at a time.
@@ -420,7 +421,7 @@ export function picturePacesOf(files: readonly AppliedSiteRules[]): Record<strin
     host
       .trim()
       .toLowerCase()
-      .replace(/^\{game\}\./u, '')
+      .replace(/^(?:\{game\}|\*)\./u, '')
       .replace(/^www\./u, '');
   for (const file of [...files.filter((one) => one.own), ...files.filter((one) => !one.own)]) {
     if (!isSiteFile(file.rules)) continue;

@@ -216,6 +216,28 @@ pub fn is_host_name(text: &str) -> bool {
         })
 }
 
+/// Whether `text` is a host a rules file may name for an offline copy:
+/// a host name, or `*.` and a domain of at least two labels
+/// (`*.example.org`), which stands for every host under that domain but
+/// not the domain itself. A copy's list of addresses only ever holds host
+/// names: the hosts a window's answers were kept from.
+pub fn is_host_or_pattern(text: &str) -> bool {
+    match text.strip_prefix("*.") {
+        Some(domain) => is_host_name(domain) && domain.contains('.'),
+        None => is_host_name(text),
+    }
+}
+
+/// Whether `host` is `named`, or under it when `named` is `*.` and a domain.
+pub fn host_matches(named: &str, host: &str) -> bool {
+    match named.strip_prefix("*.") {
+        Some(domain) => host
+            .strip_suffix(domain)
+            .is_some_and(|before| before.len() > 1 && before.ends_with('.')),
+        None => named == host,
+    }
+}
+
 /// Whether `text` may be a selector to hide: one selector, nothing that
 /// could end a style or start a rule of its own.
 pub fn hide_ok(text: &str) -> bool {
@@ -838,6 +860,28 @@ mod tests {
         assert!(store.may_go(&Url::parse("https://data.example.org/x").unwrap()));
         assert!(!store.may_go(&Url::parse("https://example.org/").unwrap()));
         assert!(!store.may_go(&Url::parse("http://builds.example.org/").unwrap()));
+    }
+
+    #[test]
+    fn names_a_host_or_every_host_under_a_domain() {
+        for ok in ["example.org", "*.example.org", "*.cdn.example.org"] {
+            assert!(is_host_or_pattern(ok), "{ok}");
+        }
+        for wrong in [
+            "*",
+            "*.org",
+            "*example.org",
+            "*.*.example.org",
+            "a.*.example.org",
+        ] {
+            assert!(!is_host_or_pattern(wrong), "{wrong}");
+        }
+        assert!(host_matches("*.example.org", "a.example.org"));
+        assert!(host_matches("*.example.org", "a.b.example.org"));
+        assert!(!host_matches("*.example.org", "example.org"));
+        assert!(!host_matches("*.example.org", "badexample.org"));
+        assert!(host_matches("example.org", "example.org"));
+        assert!(!host_matches("example.org", "a.example.org"));
     }
 
     #[test]

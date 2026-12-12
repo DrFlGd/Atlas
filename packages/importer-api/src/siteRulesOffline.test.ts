@@ -28,6 +28,8 @@ function fileWith(offline: unknown, change?: (part: Record<string, unknown>) => 
   return {
     format: 'atlas-site-rules',
     version: 1,
+    // 1.1: a host may be written `*.` and a domain.
+    minor: 1,
     site: { id: 'example-builds', name: 'Example Builds', hosts: ['builds.example.org'] },
     parts: [part],
   };
@@ -63,13 +65,25 @@ describe('the offline section of a wiki or guide part', () => {
     ]);
   });
 
-  it('names each host in full: no wildcard, no address, no host of site.hosts, each once', () => {
-    expect(fields(fileWith({ scripts: true, hosts: ['*.example.org'] }))).toEqual([
-      'parts[0].offline.hosts[0]',
-    ]);
-    expect(fields(fileWith({ scripts: true, hosts: ['*'] }))).toEqual([
-      'parts[0].offline.hosts[0]',
-    ]);
+  it('names each host in full or every host under a domain: no address, no host of site.hosts, each once', () => {
+    expect(
+      fields(fileWith({ scripts: true, hosts: ['*.example.org', '*.cdn.example.net'] })),
+    ).toEqual([]);
+    for (const wrong of [
+      '*',
+      '*.org',
+      '*.co.uk',
+      'img*.example.org',
+      '*.*.example.org',
+      '*example.org',
+    ]) {
+      expect(fields(fileWith({ scripts: true, hosts: [wrong] })), wrong).toEqual([
+        'parts[0].offline.hosts[0]',
+      ]);
+    }
+    expect(problems(fileWith({ scripts: true, hosts: ['*.co.uk'] }))[0]!.message).toMatch(
+      /every site under co\.uk/u,
+    );
     expect(fields(fileWith({ scripts: true, hosts: ['https://files.example.org/'] }))).toEqual([
       'parts[0].offline.hosts[0]',
     ]);
@@ -164,6 +178,22 @@ describe('the offline copy for one address', () => {
     const kept = withWww(many);
     expect(kept).toHaveLength(MAX_OFFLINE_SITE_HOSTS);
     expect(kept.slice(0, 30)).toEqual(many);
+  });
+
+  it('keeps every host under a domain named with *. as it is, without www.', () => {
+    expect(
+      siteOfflineFor(
+        { scripts: true, hosts: ['*.files.example.org'] },
+        ['builds.example.org'],
+        'https://builds.example.org/lq',
+        { game: 'lq' },
+      )?.hosts,
+    ).toEqual(['builds.example.org', '*.files.example.org', 'www.builds.example.org']);
+    expect(siteOfflineOf({ hosts: ['builds.example.org', '*.example.net'] })?.hosts).toEqual([
+      'builds.example.org',
+      '*.example.net',
+    ]);
+    expect(siteOfflineOf({ hosts: ['builds.example.org', '*.net'] })).toBe(null);
   });
 
   it('leaves out a tool page whose pieces the address does not fill', () => {

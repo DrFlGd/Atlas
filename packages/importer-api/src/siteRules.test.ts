@@ -181,7 +181,7 @@ describe('versions of the format', () => {
         {
           field: 'minor',
           message:
-            'is 3: this file uses version 1.3 of the format, and this app reads up to 1.0. A newer version of the app reads it',
+            'is 3: this file uses version 1.3 of the format, and this app reads up to 1.1. A newer version of the app reads it',
         },
       ],
     });
