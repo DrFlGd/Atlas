@@ -192,6 +192,11 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.44.0
+
+          - **Videos** has a section of its own: the game's video guides and the videos its pages show, apart, with search and a filter by site.
+          - A map says how many locations it has; the notes of locations are no longer counted as guides.
+
           ## New in 0.43.0
 
           - Pack files are version 14: a part of a pack this version does not know is skipped instead of refusing the whole pack, and packs have a place for audio (nothing plays it yet).
