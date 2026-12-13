@@ -2661,6 +2661,7 @@ async function readNow(
             title: listed?.title ?? url,
             importerId: importer.id,
             ...(listed?.group ? { group: listed.group } : {}),
+            ...(listed?.game ? { game: listed.game } : {}),
           },
         ]
       : [],
@@ -5379,6 +5380,11 @@ export interface JobPage {
   importerId: string;
   /** The heading it is filed under on its site's contents, when it has one. */
   group?: string;
+  /**
+   * The game it is of, as the list of pages it was ticked in named it, for
+   * Downloads to say which game a job reads (added later: older jobs have none).
+   */
+  game?: string;
 }
 
 /**
@@ -5419,6 +5425,7 @@ export function pagesOfChoice(): JobPage[] {
     url: page.url,
     title: page.title,
     importerId: page.importerId,
+    ...(page.game ? { game: page.game } : {}),
   }));
 }
 
@@ -5933,7 +5940,11 @@ export async function confirmChoice(): Promise<void> {
       url: page.url,
       importer: importers.find((i) => i.id === page.importerId) ?? null,
       problem: null,
-      listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
+      listed: {
+        title: page.title,
+        ...(page.group ? { group: page.group } : {}),
+        game: page.game,
+      },
     })),
     0,
     { update: phase.choice.mode === 'update', follow },
@@ -6086,7 +6097,11 @@ async function readChosen(
       url: page.url,
       importer,
       problem: null,
-      listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
+      listed: {
+        title: page.title,
+        ...(page.group ? { group: page.group } : {}),
+        game: page.game,
+      },
     })),
     0,
     { follow: new Map([[importer.id, follow]]) },
