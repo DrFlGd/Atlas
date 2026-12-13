@@ -93,7 +93,15 @@ test.describe('in the standard layout', () => {
       'true',
     );
     await expect(editor.getByTestId('rules-editor-copy')).toContainText(
-      'Saving keeps it as a file of yours: the shipped file does not change.',
+      'Saving keeps only your changes, as a file of yours: the shipped file does not change.',
+    );
+    // Only the changes are kept, by default: the shipped file's newer fixes still reach the person.
+    await expect(editor.getByTestId('rules-editor-keep-changes')).toBeChecked();
+    await expect(editor.getByTestId('rules-editor-builds-on')).toHaveText(
+      'Builds on the shipped file harbour-wiki.atlas-site.json that comes with Other wikis (version 1.0.0).',
+    );
+    await expect(editor.getByTestId('rules-editor-changes')).toHaveText(
+      'No changes yet: your file reads the site as the shipped file does.',
     );
     const form = editor.getByTestId('rules-form');
     await expect(form.getByTestId('rules-form-compared')).toHaveText(
@@ -133,6 +141,9 @@ test.describe('in the standard layout', () => {
       'Shipped: By itself, As I browse Put back',
     );
     await expect(form.getByTestId('rules-form-compared')).toContainText('2 settings are changed.');
+    await expect(editor.getByTestId('rules-editor-changes').locator('summary')).toHaveText(
+      'What is saved: 2 changes',
+    );
     await expect(editor.getByTestId('rules-editor-state')).toHaveText('Changes not saved');
     await expect(editor.getByTestId('rules-editor-check')).toContainText(
       'The form of the file is right.',
@@ -178,7 +189,19 @@ test.describe('in the standard layout', () => {
     await expect(confirm).toContainText(
       'Saved harbour-wiki.atlas-site.json (Harbour Wiki). It is switched off.',
     );
-    expect((await mock(page)).sites.files).toEqual({ 'harbour-wiki.atlas-site.json': CHANGED });
+    // Kept as a file of changes: what differs from the shipped file, and the file it builds on.
+    const saved = JSON.parse((await mock(page)).sites.files['harbour-wiki.atlas-site.json']!) as {
+      minor: number;
+      buildsOn: string;
+      madeOn: { version: string; mark: string };
+      changes: unknown;
+    };
+    expect(saved.minor).toBe(3);
+    expect(saved.buildsOn).toBe('site:harbour-wiki');
+    expect(saved.madeOn.version).toBe('1.0.0');
+    expect(saved.changes).toEqual({
+      parts: { '0': { reading: { ways: ['browse'], pause: 8 } } },
+    });
     await confirm.getByTestId('sites-confirm-off').click();
     await expect(editor.getByTestId('rules-editor-title')).toHaveText(
       'Edit harbour-wiki.atlas-site.json',
@@ -188,6 +211,9 @@ test.describe('in the standard layout', () => {
     const own = row(page, 'own/harbour-wiki.atlas-site.json');
     await expect(sites.getByRole('heading', { name: 'Your files' })).toBeVisible();
     await expect(own).toContainText('Harbour Wiki');
+    await expect(own.getByTestId('site-builds-on')).toContainText(
+      'Builds on the shipped file harbour-wiki.atlas-site.json (version 1.0.0 of Other wikis): it holds only your 2 changes, laid over the shipped file each time the site is read.',
+    );
     await expect(own.getByTestId('site-revert')).toBeVisible();
     await expect(shipped.getByTestId('site-revert')).toHaveCount(0);
 

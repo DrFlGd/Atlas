@@ -604,6 +604,11 @@ export interface SitesListing {
   folder: string;
   files: ShellSiteFile[];
   switches: SiteSwitches;
+  /**
+   * The names of the files that have saved pages kept as checks beside them
+   * (see `sites.checks`); absent from an older shell.
+   */
+  checks?: string[];
 }
 
 /**
@@ -2362,6 +2367,24 @@ export interface DesktopBridge {
     switch(switches: SiteSwitches): Promise<SiteSwitches>;
     /** Asks where to save the guide or the schema, then saves. Null when the dialog was closed. */
     save(what: 'guide' | 'schema', contents: string): Promise<{ name: string } | null>;
+    /**
+     * The index of the saved pages kept as checks of the file `name`, in
+     * a folder beside it (see `state/siteChecks.ts`); null when it has none.
+     */
+    checks(name: string): Promise<string | null>;
+    /** One page kept as a check of the file `name` (`check-<n>.html` or `.json`). */
+    checkPage(name: string, page: string): Promise<string>;
+    /**
+     * Keeps the checks of the file `name`: the page `add`, the pages
+     * `remove` taken away, and the index; a null index removes them all.
+     * Refused, with why, past their limits (20 pages, 32 MB of pages).
+     */
+    keepChecks(
+      name: string,
+      index: string | null,
+      add: { page: string; text: string } | null,
+      remove: string[],
+    ): Promise<void>;
   };
   /**
    * Reading videos with yt-dlp, a separate program the app gets itself
@@ -2733,6 +2756,9 @@ function noSites(): DesktopBridge['sites'] {
     remove: missing,
     switch: missing,
     save: missing,
+    checks: missing,
+    checkPage: missing,
+    keepChecks: missing,
   };
 }
 
@@ -3007,6 +3033,10 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           remove: (name, key) => call('sites_remove', { name, key }),
           switch: (switches) => call('sites_switch', { switches }),
           save: (what, contents) => call('sites_save', { what, contents }),
+          checks: (name) => call('sites_checks_read', { name }),
+          checkPage: (name, page) => call('sites_check_page', { name, page }),
+          keepChecks: (name, index, add, remove) =>
+            call('sites_checks_write', { name, index, add, remove }),
         }
       : noSites(),
     keptPacks: __ATLAS_DOWNLOADS__

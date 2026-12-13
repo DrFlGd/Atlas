@@ -1,6 +1,17 @@
 import {
   applySiteRules,
   cannotTryOf,
+  changedFields,
+  changesFileName,
+  changesFileText,
+  changesBetween,
+  checkChangesFile,
+  checkOwnSiteRules,
+  isChangesFile,
+  parseOwnSiteRules,
+  shippedMark,
+  type ShippedBase,
+  type SiteRulesChanges,
   checkShippedSiteRules,
   checkSiteRules,
   isReaderDefaults,
@@ -146,6 +157,30 @@ export interface SiteEntry {
    * an importer comes with none.
    */
   shipped?: { name: string; importer: string } | null;
+  /**
+   * For a file of the person's that builds on a shipped file and holds
+   * only its changes (`buildsOn`): the shipped file, the version of the
+   * importer that comes with it now, the version the changes were made
+   * on, whether the shipped file changed since, and the settings changed.
+   * Null for a full file.
+   */
+  buildsOn?: BuildsOn | null;
+}
+
+/** What a file of changes builds on, as its row says it (see {@link SiteEntry.buildsOn}). */
+export interface BuildsOn {
+  /** The shipped file's key and name. */
+  key: string;
+  name: string;
+  /** The importer that comes with it, and its version now; null when none does now. */
+  importer: string | null;
+  version: string | null;
+  /** The version of the importer the changes were made on, when the file says. */
+  madeOn: string | null;
+  /** The shipped file changed since the changes were made (its mark is another). */
+  changed: boolean;
+  /** Each setting the file changes, by its field, and whether it removes it. */
+  changes: { field: string; removed: boolean }[];
 }
 
 /** A file of the person's that was just checked and kept, waiting to be switched on. */
@@ -233,6 +268,14 @@ interface OwnFile {
   problems: string[];
   /** The digest of its text, to tell whether it is the text switched on. */
   digest: string | null;
+  /**
+   * A file of changes (`buildsOn`) whose own form is right: its rules are
+   * those of the changes laid over the shipped file it builds on, worked
+   * out each time the files are read (see {@link resolved}).
+   */
+  changes?: SiteRulesChanges | null;
+  /** For a file of changes laid over its shipped file: that file, and the full file's value. */
+  base?: { shipped: ShippedBase; key: string; value: Record<string, unknown> } | null;
 }
 
 /** The Sites folder as last read: its files, checked, and the switches. */
@@ -240,6 +283,8 @@ interface SitesState {
   folder: string;
   own: OwnFile[];
   switches: SiteSwitches;
+  /** The names of the files with saved pages kept as checks beside them. */
+  checks: string[];
 }
 
 let current: Promise<SitesState> | null = null;
@@ -264,8 +309,36 @@ async function stateOf(listing: SitesListing): Promise<SitesState> {
           digest: null,
         };
       }
-      const checked = parseSiteRules(file.text);
       const digest = await digestOf(file.text);
+      const changes = changesOfText(file.text);
+      if (changes) {
+        if (!changes.ok) {
+          return {
+            name: file.name,
+            key,
+            text: file.text,
+            rules: null,
+            problems: changes.problems.map(problemText),
+            digest,
+          };
+        }
+        const expected = changesFileName(changes.changes.buildsOn);
+        return {
+          name: file.name,
+          key,
+          text: file.text,
+          rules: null,
+          problems:
+            expected === file.name
+              ? []
+              : [
+                  `Is named ${file.name}, and a file that builds on ${changes.changes.buildsOn} is named ${expected}. Add it again to keep it under its name.`,
+                ],
+          digest,
+          changes: expected === file.name ? changes.changes : null,
+        };
+      }
+      const checked = parseSiteRules(file.text);
       if (!checked.ok) {
         return {
           name: file.name,
@@ -293,11 +366,16 @@ async function stateOf(listing: SitesListing): Promise<SitesState> {
       };
     }),
   );
-  return { folder: listing.folder, own, switches: listing.switches };
+  return {
+    folder: listing.folder,
+    own,
+    switches: listing.switches,
+    checks: Array.isArray(listing.checks) ? listing.checks : [],
+  };
 }
 
 /** The Sites folder, read once and then kept until it changes. */
-function sitesState(): Promise<SitesState> {
+function sitesRead(): Promise<SitesState> {
   if (!current) {
     current = shellSites().list().then(stateOf);
     current.catch(() => {
@@ -305,6 +383,86 @@ function sitesState(): Promise<SitesState> {
     });
   }
   return current;
+}
+
+/** A text that is a file of changes (`buildsOn`), checked on its own; null for any other text. */
+function changesOfText(
+  text: string,
+): { ok: true; changes: SiteRulesChanges } | { ok: false; problems: SiteRulesProblem[] } | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text.replace(/^\uFEFF/u, ''));
+  } catch {
+    return null;
+  }
+  return isChangesFile(value) ? checkChangesFile(value) : null;
+}
+
+/** Every importer the files were handed to or listed for, by id: the shipped files a file of changes builds on. */
+const knownImporters = new Map<string, AtlasImporter>();
+
+/**
+ * The shipped file of key `key` (`site:<id>` or `reader:<name>`) of the
+ * importers known, with its JSON value as the importer gives it and the
+ * importer's version: what a file of changes is laid over. Null when none
+ * comes with it.
+ */
+function shippedBaseOf(key: string): (ShippedBase & { importer: string }) | null {
+  for (const importer of knownImporters.values()) {
+    const file = builtInFiles(importer).find((b) => siteRulesKey(b.rules) === key);
+    const raw = file && importer.sites?.files.find((b) => b.name === file.name);
+    if (file && raw) {
+      return {
+        name: file.name,
+        value: raw.rules,
+        version: importer.version,
+        importer: importer.title,
+      };
+    }
+  }
+  return null;
+}
+
+/** Files of changes laid over their shipped files, by their text's digest and the shipped file's mark. */
+const laidOver = new Map<string, OwnFile>();
+
+/**
+ * The Sites folder with each file of changes laid over the shipped file
+ * it builds on as the importers known come with it now, and checked as a
+ * full file (`checkOwnSiteRules`). A file whose shipped file is gone has
+ * no rules and says why: it is not read at all.
+ */
+function resolved(state: SitesState): SitesState {
+  const own = state.own.map((file): OwnFile => {
+    if (!file.changes || file.text === null) return file;
+    const base = shippedBaseOf(file.changes.buildsOn);
+    const cacheKey = `${file.digest ?? ''} ${base ? `${base.importer} ${shippedMark(base.value)}` : '-'}`;
+    const known = laidOver.get(cacheKey);
+    if (known?.name === file.name) return known;
+    const checked = checkOwnSiteRules(JSON.parse(file.text.replace(/^\uFEFF/u, '')), () => base);
+    const made: OwnFile = checked.ok
+      ? {
+          ...file,
+          rules: checked.rules,
+          problems: [],
+          base: checked.changes
+            ? {
+                shipped: checked.changes.base,
+                key: file.changes.buildsOn,
+                value: checked.changes.value,
+              }
+            : null,
+        }
+      : { ...file, rules: null, problems: checked.problems.map(problemText), base: null };
+    laidOver.set(cacheKey, made);
+    return made;
+  });
+  return { ...state, own };
+}
+
+/** The Sites folder as last read, each file of changes laid over its shipped file now. */
+async function sitesState(): Promise<SitesState> {
+  return resolved(await sitesRead());
 }
 
 const isOn = (file: OwnFile, switches: SiteSwitches) =>
@@ -380,6 +538,7 @@ const inForce = new Map<string, readonly AppliedSiteRules[]>();
  */
 export async function applySitesTo(importer: AtlasImporter): Promise<void> {
   if (!__ATLAS_DOWNLOADS__ || !importer.sites) return;
+  knownImporters.set(importer.id, importer);
   if (!sitesOffered(useAtlas.getState())) {
     // It reads by the files it comes with: they set the pace of the sites they name.
     inForce.set(
@@ -932,8 +1091,9 @@ function entriesOf(state: SitesState, importers: readonly AtlasImporter[]): Site
       widens: rules ? wideningsOf(rules, importers) : [],
       ...(legacyPause(rules) ? { legacyPause: true } : {}),
       tryable: tryableBy(rules, importers),
-      editable: file.text !== null,
+      editable: file.text !== null && (!file.changes || file.base !== null),
       shipped: shipped && replacing ? { name: shipped.name, importer: replacing.title } : null,
+      buildsOn: buildsOnOf(file),
     };
   });
   const builtIn = importers.flatMap((importer) =>
@@ -971,11 +1131,30 @@ function entriesOf(state: SitesState, importers: readonly AtlasImporter[]): Site
   return [...own.sort(byTitle), ...builtIn.sort(byTitle)];
 }
 
+/** What a file of changes builds on, for its row; null for a full file. */
+function buildsOnOf(file: OwnFile): BuildsOn | null {
+  if (!file.changes) return null;
+  const base = shippedBaseOf(file.changes.buildsOn);
+  const madeOn = file.changes.madeOn ?? null;
+  return {
+    key: file.changes.buildsOn,
+    name: base?.name ?? changesFileName(file.changes.buildsOn),
+    importer: base?.importer ?? null,
+    version: base?.version ?? null,
+    madeOn: madeOn?.version ?? null,
+    changed: base !== null && madeOn !== null && madeOn.mark !== shippedMark(base.value),
+    changes: changedFields(file.changes.changes),
+  };
+}
+
 let screenImporters: readonly AtlasImporter[] = [];
 
 /** Reads the Sites folder (again) and shows its files and the importers' with what each says. */
 export async function loadSites(importers: readonly AtlasImporter[]): Promise<void> {
   screenImporters = importers;
+  for (const importer of importers) {
+    if (importer.sites) knownImporters.set(importer.id, importer);
+  }
   useSites.setState((s) => ({
     phase: s.phase === 'ready' ? 'ready' : 'loading',
     error: null,
@@ -1065,7 +1244,8 @@ export async function addSiteFile(): Promise<void> {
     return;
   }
   if (!picked) return;
-  const checked = parseSiteRules(picked.text);
+  // A full file, or a file of changes laid over the shipped file it builds on.
+  const checked = parseOwnSiteRules(picked.text, shippedBaseOf);
   if (!checked.ok) {
     useSites.setState({
       refused: { name: picked.name, problems: checked.problems.map(problemText) },
@@ -1107,8 +1287,26 @@ export async function removeSiteFile(name: string): Promise<void> {
 // ---------------------------------------------------------------------------
 // Try on a saved page
 
+/** The names of the files with saved pages kept as checks beside them (see `siteChecks.ts`). */
+export async function namesWithChecks(): Promise<string[]> {
+  return (await sitesState()).checks;
+}
+
+/**
+ * What the checks of a file are tried with: the importers of the screen,
+ * by id and version, so a new importer tries every check again.
+ */
+export const importersStamp = (): string =>
+  screenImporters
+    .filter((importer) => importer.sites)
+    .map((importer) => `${importer.id}@${importer.version}`)
+    .join(',');
+
+/** The importers of the screen: those the files and their checks are tried with. */
+export const importersOfScreen = (): readonly AtlasImporter[] => screenImporters;
+
 /** The rules of a file on the screen, by its key: a file of the person's or one an importer comes with. */
-async function rulesOfKey(key: string): Promise<SiteRules | null> {
+export async function rulesOfKey(key: string): Promise<SiteRules | null> {
   const state = await sitesState();
   const own = state.own.find((file) => file.key === key);
   if (own) return own.rules;
@@ -1640,6 +1838,8 @@ function pictureTrialInWords(part: number, game: string | undefined, map: SiteMa
 export async function rulesTextOf(key: string): Promise<string | null> {
   const state = await sitesState();
   const own = state.own.find((file) => file.key === key);
+  // A file of changes opens as the whole file it makes, laid over its shipped file now.
+  if (own?.changes) return own.base ? `${JSON.stringify(own.base.value, null, 2)}\n` : null;
   if (own) return own.text;
   for (const importer of screenImporters) {
     const file = (importer.sites?.files ?? []).find((b) => builtInKey(importer.id, b.name) === key);
@@ -1648,8 +1848,23 @@ export async function rulesTextOf(key: string): Promise<string | null> {
   return null;
 }
 
+/**
+ * Whether a file of the person's holds only changes to a shipped file
+ * (`buildsOn`), by its key: the shipped file's key, or null for a full file
+ * or another key. The editor opens such a file as the whole file it makes
+ * and saves only what differs from the shipped file.
+ */
+export async function buildsOnOfKey(key: string): Promise<string | null> {
+  const state = await sitesState();
+  return state.own.find((file) => file.key === key)?.changes?.buildsOn ?? null;
+}
+
 /** A file an importer comes with, as the settings of a copy of it compare with it. */
 export interface ShippedRules {
+  /** Its key (`site:<id>` or `reader:<name>`): what a file of changes names in `buildsOn`. */
+  key: string;
+  /** The version of the importer it comes with. */
+  version: string;
   /** Its file name, which a copy of it is saved under too. */
   name: string;
   /** The title of the importer it comes with. */
@@ -1671,6 +1886,8 @@ export function shippedRulesOf(key: string): ShippedRules | null {
     const raw = file && importer.sites?.files.find((b) => b.name === file.name);
     if (file && raw) {
       return {
+        key,
+        version: importer.version,
         name: file.name,
         importer: importer.title,
         value: raw.rules,
@@ -1762,11 +1979,15 @@ export function savingOf(
 export async function saveRulesText(
   text: string,
   editing: string | null,
+  changesOf: ShippedRules | null = null,
 ): Promise<{ name: string } | { problem: string }> {
   useSites.setState({ refused: null, confirm: null });
   const checked = parseSiteRules(text);
   if (!checked.ok) return { problem: 'The file has problems, so it was not saved.' };
   const name = siteRulesFileName(checked.rules);
+  // Only what differs from the shipped file is kept, when the person keeps their changes only.
+  const kept =
+    changesOf?.key === siteRulesKey(checked.rules) ? changesTextOf(text, changesOf) : text;
   const renamed = editing && editing !== name ? editing : null;
   try {
     const state = await sitesState();
@@ -1779,7 +2000,7 @@ export async function saveRulesText(
         off: state.switches.off,
       });
     }
-    await shellSites().add(name, text);
+    await shellSites().add(name, kept);
     if (renamed) await shellSites().remove(renamed, ownKey(renamed));
   } catch (error) {
     await reload();
@@ -1791,6 +2012,49 @@ export async function saveRulesText(
   askSwitchOn({ key: ownKey(name), name, title, hosts, widens }, true);
   useSites.setState((s) => (s.confirm ? { confirm: { ...s.confirm, saved: true } } : {}));
   return { name };
+}
+
+/**
+ * The text of a file of changes that makes the whole file `text` from the
+ * shipped file `shipped`: only what differs, with the version and mark of
+ * the shipped file it was made on.
+ */
+export function changesTextOf(text: string, shipped: ShippedRules): string {
+  const edited = JSON.parse(text.replace(/^\uFEFF/u, '')) as Record<string, unknown>;
+  return changesFileText({
+    buildsOn: shipped.key,
+    changes: changesBetween(shipped.value, edited),
+    madeOn: { version: shipped.version, mark: shippedMark(shipped.value) },
+  });
+}
+
+/**
+ * "Mark as seen" on a file of changes whose shipped file changed: the file
+ * notes the shipped file it is laid over now, so its row no longer says it
+ * changed. Its changes stay as they are; a file switched on stays on.
+ */
+export async function markShippedSeen(name: string): Promise<void> {
+  try {
+    const state = await sitesState();
+    const own = state.own.find((file) => file.name === name);
+    if (!own?.changes || !own.text) return;
+    const base = shippedBaseOf(own.changes.buildsOn);
+    if (!base) return;
+    const value = JSON.parse(own.text.replace(/^\uFEFF/u, '')) as Record<string, unknown>;
+    value.madeOn = { version: base.version, mark: shippedMark(base.value) };
+    const text = `${JSON.stringify(value, null, 2)}\n`;
+    const wasOn = isOn(own, state.switches);
+    await shellSites().add(name, text);
+    if (wasOn) {
+      await shellSites().switch({
+        on: { ...state.switches.on, [own.key]: await digestOf(text) },
+        off: state.switches.off,
+      });
+    }
+  } catch (error) {
+    notify(`Could not change ${name}: ${errorText(error)}`, 'error');
+  }
+  await reload();
 }
 
 /** A saved page or data file the editor tries a file on, as the person picked it. */

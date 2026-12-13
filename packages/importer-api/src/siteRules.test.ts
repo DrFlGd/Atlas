@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import otherWikis from '../demo/other-wikis-importer.js';
 import guide from '../site-rules/atlas-site-rules.md?raw';
 import committedSchema from '../site-rules/atlas-site-rules.schema.json?raw';
+import { checkChangesFile } from './siteRulesChanges';
 import {
   MAX_SITE_RULES_BYTES,
   NO_LICENCE_RECORDED,
@@ -90,8 +91,8 @@ describe('the guide', () => {
     // And the limits of reading, the pace and sizes of pictures, a built-in reader's pages and
     // limits, and the stills and frames of a video site. And a file that follows a type of page
     // only from some pages (`pages.onlyFrom`), and one whose offline copy takes the pictures
-    // a data file names (`offline.dataPictures`).
-    expect(blocks.length).toBe(34);
+    // a data file names (`offline.dataPictures`). And a file of changes on top of a shipped file.
+    expect(blocks.length).toBe(35);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {
@@ -103,7 +104,8 @@ describe('the guide', () => {
           : changed((f) => {
               f.parts = [value];
             });
-      const result = checkSiteRules(file);
+      // A file of changes is checked as one; the file it makes, with its shipped file.
+      const result = 'buildsOn' in value ? checkChangesFile(value) : checkSiteRules(file);
       expect(result.ok ? [] : result.problems, block.slice(0, 80)).toEqual([]);
     }
   });
@@ -174,7 +176,7 @@ describe('versions of the format', () => {
     expect(checkSiteRules({ ...SMALLEST, minor: 0 }).ok).toBe(true);
     const newer = checkSiteRules({
       ...SMALLEST,
-      minor: 3,
+      minor: 4,
       parts: [{ ...SMALLEST.parts[0], laterField: true }],
     });
     expect(newer).toEqual({
@@ -183,7 +185,7 @@ describe('versions of the format', () => {
         {
           field: 'minor',
           message:
-            'is 3: this file uses version 1.3 of the format, and this app reads up to 1.2. A newer version of the app reads it',
+            'is 4: this file uses version 1.4 of the format, and this app reads up to 1.3. A newer version of the app reads it',
         },
       ],
     });

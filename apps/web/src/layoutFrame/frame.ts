@@ -80,7 +80,7 @@ export interface LayoutFrame {
 }
 
 /** Each element's place in a copy of the page, so its notes find their way back. */
-const PLACE = 'data-atlas-at';
+export const PLACE = 'data-atlas-at';
 const NOTE_NAMES: readonly string[] = Object.values(LAYOUT_NOTE_ATTRIBUTES);
 /** The notes of a page's look, which a page laid out for its look only gets alone. */
 const LOOK_NAMES: readonly string[] = [
@@ -146,7 +146,7 @@ const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const LOADS = /url\(|image-set\(/iu;
 
 /** Takes out of declarations any value that still names an address. */
-function scrubStyle(style: CSSStyleDeclaration): void {
+export function scrubStyle(style: CSSStyleDeclaration): void {
   for (let i = style.length - 1; i >= 0; i--) {
     const name = style.item(i);
     if (LOADS.test(style.getPropertyValue(name))) style.removeProperty(name);
@@ -154,7 +154,7 @@ function scrubStyle(style: CSSStyleDeclaration): void {
 }
 
 /** The same in every rule of a sheet, at any depth; an `@import` left is deleted. */
-function scrubRules(rules: CSSRuleList, remove: (at: number) => void): void {
+export function scrubRules(rules: CSSRuleList, remove: (at: number) => void): void {
   for (let i = rules.length - 1; i >= 0; i--) {
     const rule = rules[i] as CSSRule & {
       style?: CSSStyleDeclaration;
@@ -235,7 +235,7 @@ function articleOf(doc: Document, selectors: readonly string[] | undefined): Ele
  * element marked with its place in the page; the style each element is
  * given, by place.
  */
-function harmless(
+export function harmless(
   copy: Element,
   copies: readonly Element[],
   picture?: (address: string) => string | null,
