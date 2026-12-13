@@ -73,6 +73,8 @@ import { loadPageLayout, pageLayoutOf, usePageLayouts } from '../state/pageLayou
 import { ContinueReading, PreviousNext, SourceSwitcher } from './GuideSources';
 import { typingOrDialog, withKey } from './keys';
 import { OfflineSiteArea } from './OfflineSiteArea';
+import { OfflineOnlyMark, OfflineOnlyPage } from './OfflineOnly';
+import { isOfflineOnly } from './offlineOnlyPages';
 import { useLookName } from './lookNames';
 import { PageLookMenu } from './PageLookMenu';
 import { PageWidthMenu } from './PageWidthMenu';
@@ -1250,6 +1252,7 @@ function EntryList({
               ) : (
                 <span className="guides-entry-name">{entry.guide.title}</span>
               )}
+              {isOfflineOnly(entry.guide) ? <OfflineOnlyMark /> : null}
               {entry.pages > 0 ? (
                 <span className="touch-figure">{`${pagesText(entry.pages)} under it`}</span>
               ) : null}
@@ -1497,6 +1500,7 @@ function TreeSection({
           <span className="guides-tree-icon-space" aria-hidden="true" />
         )}
         {entry.section.title}
+        {isOfflineOnly(lead) ? <OfflineOnlyMark /> : null}
       </button>
       {expanded ? (
         <TreeLevel
@@ -1566,6 +1570,7 @@ function TreePage({
           }}
         >
           {title}
+          {isOfflineOnly(entry.guide) ? <OfflineOnlyMark /> : null}
         </button>
       </div>
       {open ? (
@@ -1681,6 +1686,7 @@ function AllPages({
                     }}
                   >
                     {page.title}
+                    {isOfflineOnly(page) ? <OfflineOnlyMark /> : null}
                   </button>
                 </li>
               ))}
@@ -2071,6 +2077,10 @@ function Page({
     if (titleRef.current) applyLook(titleRef.current, pageLook, titleRef.current);
   });
   if (!guide) return <p className="touch-empty">This page is not in this game any more.</p>;
+  // A page kept only in the offline copy of its site opens there (see `OfflineOnly.tsx`).
+  if (isOfflineOnly(guide) && home === undefined) {
+    return <OfflineOnlyPage game={game} guide={guide} source={view.shown} />;
+  }
   const shown = showWiki && pack ? pack : guide;
   const body = (
     <MarkdownBody

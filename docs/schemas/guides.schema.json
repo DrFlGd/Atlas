@@ -119,6 +119,10 @@
       "video": {
         "type": "string",
         "pattern": "^[a-z0-9][a-z0-9-]*:video:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "offlineOnly": {
+        "type": "boolean",
+        "const": true
       }
     },
     "required": ["id", "title", "body", "locationIds"],

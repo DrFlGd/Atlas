@@ -27,6 +27,7 @@ import {
 } from './siteRules';
 import { answerRulesOf, type AnswerRules } from './answers';
 import { isHostOrWildcard } from './hostNames';
+import { dataPicturesOf, type DataPictures } from './offlinePictures';
 import { MAX_ADDRESS_BEGINNINGS, addressBeginningProblem, selectorProblem } from './sitePatterns';
 
 /** What an importer says about the site of an address (see {@link AtlasImporter.siteInfo}). */
@@ -205,12 +206,21 @@ export interface SiteOffline {
   tools: string[];
   /** Selectors of elements hidden in the offline window, at most {@link MAX_OFFLINE_SITE_HIDE}. */
   hide: string[];
+  /**
+   * Optional: pictures a kept data file names (`offline.dataPictures` of a
+   * rules file, see `offlinePictures.ts`), each entry's addresses on
+   * `hosts`. After a session that kept such a data file, an app with
+   * downloads fetches each picture the copy does not hold yet and adds it
+   * to the copy. An app that does not know the field fetches none.
+   */
+  pictures?: DataPictures[];
 }
 
 /**
  * An offline copy an importer gives, checked: nothing when its hosts are
- * not host names; tool pages that are not `https` on those hosts, and
- * selectors that are not one selector each, are left out.
+ * not host names; tool pages that are not `https` on those hosts,
+ * selectors that are not one selector each, and entries of pictures of
+ * data files with any part that is not usable, are left out.
  */
 export function siteOfflineOf(value: unknown): SiteOffline | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -244,7 +254,13 @@ export function siteOfflineOf(value: unknown): SiteOffline | null {
       selectors.push(one);
     }
   }
-  return { hosts: names, tools: pages, hide: selectors };
+  const pictures = dataPicturesOf((value as Record<string, unknown>).pictures, names);
+  return {
+    hosts: names,
+    tools: pages,
+    hide: selectors,
+    ...(pictures.length > 0 ? { pictures } : {}),
+  };
 }
 
 /** A permission a site gave, as a file of the person's records it (see {@link SiteInfo.permission}). */

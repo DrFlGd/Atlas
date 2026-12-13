@@ -16,7 +16,7 @@ import {
   problemIsFor,
   putBackText,
   sameValue,
-  setInText,
+  setSettingInText,
   valueInWords,
   waysIn,
   waysWith,
@@ -272,7 +272,7 @@ function GroupSettings({
         waysIn(ways.value).length === 0
       }
       set={(value) => {
-        onChange(setInText(text, setting.path, value, group.base.length));
+        onChange(setSettingInText(text, setting, value, group.base.length));
       }}
       putBack={(one) => {
         onChange(putBackText(text, group, setting, one));

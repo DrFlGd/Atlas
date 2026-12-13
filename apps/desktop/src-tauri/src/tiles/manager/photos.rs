@@ -26,7 +26,8 @@
 //! full file is not asked for again.
 //!
 //! The job is kept in the download manager under its own key,
-//! `<pack id>#photos` ([`photos_key`]), next to the pack's map image job.
+//! `<pack id>#photos` ([`photos_key`]), next to the pack's map image job
+//! (and its job of offline site pictures, `<pack id>#offline`, see `offline.rs`).
 
 use std::{
     io::Cursor,
@@ -61,7 +62,9 @@ pub fn photos_key(pack_id: &str) -> String {
 
 /// The pack id of a job key: the key itself for a map image job.
 pub fn pack_of_key(key: &str) -> &str {
-    key.strip_suffix(PHOTOS_SUFFIX).unwrap_or(key)
+    key.strip_suffix(PHOTOS_SUFFIX)
+        .or_else(|| key.strip_suffix(super::offline::OFFLINE_SUFFIX))
+        .unwrap_or(key)
 }
 
 /// The widest a downloaded photo is kept, in pixels.
@@ -785,7 +788,7 @@ fn encode(image: &DynamicImage, format: ImageFormat) -> Result<Vec<u8>, String> 
 }
 
 /// A picture that could not be kept, for the job's list.
-fn failed_picture(task: &Task, reason: &str) -> FailedImage {
+pub(super) fn failed_picture(task: &Task, reason: &str) -> FailedImage {
     FailedImage {
         url: task.url.clone(),
         reason: reason
@@ -801,7 +804,7 @@ fn failed_picture(task: &Task, reason: &str) -> FailedImage {
 
 /// The log line of a picture that could not be kept: its address, the
 /// answer code when there was one, and why.
-fn failure_line(failure: &FailedImage) -> String {
+pub(super) fn failure_line(failure: &FailedImage) -> String {
     format!(
         "Picture not kept: {} | {} | {} | the download goes on with the next picture",
         failure.url,

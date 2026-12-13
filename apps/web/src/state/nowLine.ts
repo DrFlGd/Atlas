@@ -25,18 +25,34 @@ export const whyText = (run: RunState) => {
 const locationPhotos = (entry: JobEntry) =>
   entry.kind === 'photos' && !entry.job.title.startsWith('Pictures of ');
 
-/** What a download fetches, in a sentence: "map images", "photos" (of locations) or "pictures". */
+/**
+ * What a download fetches, in a sentence: "map images", "photos" (of
+ * locations), "pictures", or "offline site pictures" (those the data files
+ * of a game's offline copy of its site name).
+ */
 export const noun = (entry: JobEntry) =>
-  entry.kind !== 'photos' ? 'map images' : locationPhotos(entry) ? 'photos' : 'pictures';
+  entry.kind === 'offline'
+    ? 'offline site pictures'
+    : entry.kind !== 'photos'
+      ? 'map images'
+      : locationPhotos(entry)
+        ? 'photos'
+        : 'pictures';
 
-/** What a download fetches, as a label: "Map images", "Location photos" or "Pictures". */
+/** What a download fetches, as a label: "Map images", "Location photos", "Pictures" or "Offline site pictures". */
 export const downloadLabel = (entry: JobEntry) =>
-  entry.kind !== 'photos' ? 'Map images' : locationPhotos(entry) ? 'Location photos' : 'Pictures';
+  entry.kind === 'offline'
+    ? 'Offline site pictures'
+    : entry.kind !== 'photos'
+      ? 'Map images'
+      : locationPhotos(entry)
+        ? 'Location photos'
+        : 'Pictures';
 
-/** The game's title, without the "Location photos of" or "Pictures of" the shell puts before a photo job's. */
+/** The game's title, without the "Location photos of", "Pictures of" or "Offline site pictures of" the shell puts before a job of pictures. */
 export function gameTitle(entry: JobEntry): string {
-  return entry.kind === 'photos'
-    ? entry.job.title.replace(/^(?:Location photos|Pictures) of /u, '')
+  return entry.kind !== 'images'
+    ? entry.job.title.replace(/^(?:Location photos|Pictures|Offline site pictures) of /u, '')
     : entry.job.title;
 }
 

@@ -256,6 +256,15 @@ export interface MockShell {
     window: { serial: number; packId: string; url: string } | null;
     /** Counts the windows opened. */
     serial: number;
+    /** The texts of the answers each game's copy holds that a test gives, by pack id and address. */
+    data?: Record<string, Record<string, string>>;
+    /**
+     * The reports of a copy saved (`offline_report_save`): the game, the
+     * name offered and what the app gave. `reportDialog` 'closed' closes
+     * the save dialog; 'fails' has the shell fail.
+     */
+    reports?: { packId: string; suggestedName: string; ask: Record<string, unknown> }[];
+    reportDialog?: 'closed' | 'fails';
   };
   /** The Sites folder: its files by name, and which are switched on (`sites.json`). */
   sites: {
@@ -1255,6 +1264,32 @@ function installFakeShell({
         if (shell.offline.window?.packId !== packId) shell.offline.serial += 1;
         shell.offline.window = { serial: shell.offline.serial, packId, url };
         return shell.offline.serial;
+      }
+      case 'offline_site_kept':
+        return shell.offline.held[args.packId as string] ?? [];
+      case 'offline_site_data':
+        return shell.offline.data?.[args.packId as string]?.[args.url as string] ?? null;
+      case 'offline_report_save': {
+        if (shell.offline.reportDialog === 'closed') return null;
+        const packId = args.packId as string;
+        // Tauri rejects with the command's error value, a string.
+        if (shell.offline.reportDialog === 'fails') {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error
+          throw 'Could not save lq-offline-report.zip: the disk is full.';
+        }
+        if (!shell.offline.held[packId]) {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error
+          throw 'This game keeps no offline copy of its site.';
+        }
+        shell.offline.reports = [
+          ...(shell.offline.reports ?? []),
+          {
+            packId,
+            suggestedName: args.suggestedName as string,
+            ask: args.ask as Record<string, unknown>,
+          },
+        ];
+        return { name: args.suggestedName as string, files: 14, leftOut: 238, bytes: 812_345 };
       }
       case 'offline_site_window_close': {
         shell.offline.calls.push({ command: 'closeWindow' });

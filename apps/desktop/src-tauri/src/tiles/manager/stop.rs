@@ -34,15 +34,20 @@ impl DownloadManager {
             return true;
         }
         // Cancelling also takes the job out of the line of waiting downloads.
-        // An error only means the job ended in the meantime. Its photos stop too.
+        // An error only means the job ended in the meantime. Its photos and
+        // offline site pictures stop too.
         let _ = self.cancel(pack_id);
-        let photos = super::photos_key(pack_id);
-        if lock(&self.schedule)
-            .jobs
-            .get(&photos)
-            .is_some_and(|job| !job.finished)
-        {
-            let _ = self.cancel(&photos);
+        for key in [
+            super::photos_key(pack_id),
+            super::offline::offline_key(pack_id),
+        ] {
+            if lock(&self.schedule)
+                .jobs
+                .get(&key)
+                .is_some_and(|job| !job.finished)
+            {
+                let _ = self.cancel(&key);
+            }
         }
         let deadline = Instant::now() + timeout;
         while self.is_active(pack_id) {
@@ -171,12 +176,19 @@ impl DownloadManager {
             return;
         }
         let photos = super::photos_key(pack_id);
-        if schedule.jobs.get(&photos).is_some_and(|job| !job.finished) {
+        let offline = super::offline::offline_key(pack_id);
+        if [&photos, &offline]
+            .iter()
+            .any(|key| schedule.jobs.get(*key).is_some_and(|job| !job.finished))
+        {
             return;
         }
         schedule.jobs.remove(pack_id);
         schedule.jobs.remove(&photos);
-        schedule.queue.retain(|id| *id != pack_id && *id != photos);
+        schedule.jobs.remove(&offline);
+        schedule
+            .queue
+            .retain(|id| *id != pack_id && *id != photos && *id != offline);
         drop(schedule);
         self.remove_record(pack_id);
         let _ = fs::remove_file(

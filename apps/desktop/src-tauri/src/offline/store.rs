@@ -20,6 +20,9 @@
 //!   itself does.
 //! - `OPTIONS` (a browser's preflight) to a host of the copy: 204 that
 //!   allows the request.
+//! - A page of a host of the copy that it does not hold: 404, with a note
+//!   that says so, the page's address, "Open online" (which the window
+//!   leaves to the person's browser, see [`OPEN_ONLINE`]) and "Back".
 //! - Anything else: 404. A page gets a small page that says it was not
 //!   saved for offline use. Nothing reaches the internet.
 
@@ -323,6 +326,58 @@ impl Answer {
 /// The page shown for a page that was not kept.
 pub const NOT_SAVED_PAGE: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Not saved for offline use</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:3em auto;max-width:36em;padding:0 1em;color:#222;background:#fafafa}</style></head><body><h1>Not saved for offline use</h1><p>This page was not saved with the game, so it cannot be shown offline. Nothing was asked of the internet.</p><p>Go back to a page that was saved.</p></body></html>";
 
+/// The address of "Open online" on the note a page the copy does not
+/// hold gets ([`not_held_page`]): the page's address in its `url`
+/// parameter. It is no address of the internet (`.invalid` is never one):
+/// the window never loads it, and leaves the address it names to the
+/// person's browser (see `play::going`).
+pub const OPEN_ONLINE: &str = "https://open-online.atlas.invalid/";
+
+/// The address "Open online" names, when `text` is an address of it.
+pub fn open_online_of(text: &str) -> Option<String> {
+    let url = Url::parse(text).ok()?;
+    if url.scheme() != "https" || url.host_str() != Url::parse(OPEN_ONLINE).ok()?.host_str() {
+        return None;
+    }
+    url.query_pairs()
+        .find(|(name, _)| name == "url")
+        .map(|(_, value)| value.into_owned())
+}
+
+/// Text as HTML shows it, with nothing that could start markup.
+fn html_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The note a page of a host of the copy gets when the copy does not hold
+/// it: that it is not in the offline copy, its address, "Open online"
+/// (the person's browser opens it) and "Back". Light or dark as the
+/// system is.
+pub fn not_held_page(url: &Url) -> String {
+    let mut online = Url::parse(OPEN_ONLINE).expect("a fixed address");
+    online.query_pairs_mut().append_pair("url", url.as_str());
+    let address = html_text(url.as_str());
+    let open = html_text(online.as_str());
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\"><title>Not in your offline copy</title><style>{NOTE_STYLE}</style></head><body><main><h1>This page isn’t in your offline copy</h1><p>It was not kept when the game was read, so it cannot be shown here. Nothing was asked of the internet.</p><p class=\"address\">{address}</p><p class=\"buttons\"><a class=\"button main\" href=\"{open}\">Open online</a><button type=\"button\" class=\"button\" onclick=\"history.back()\">Back</button></p><p class=\"small\">Open online opens the page in your browser.</p></main></body></html>"
+    )
+}
+
+/// The look of the note: the system's light or dark colours.
+const NOTE_STYLE: &str = "body{font:15px/1.5 system-ui,sans-serif;margin:0;color:#1d1f23;background:#f6f7f9}main{max-width:34em;margin:4em auto;padding:1.5em 2em;border:1px solid #d6d9df;border-radius:12px;background:#fff}h1{font-size:1.3em;margin:0 0 .5em}p{margin:.6em 0}.address{font-family:ui-monospace,monospace;font-size:.9em;word-break:break-all;padding:.5em .7em;border-radius:6px;background:#eef0f3}.buttons{display:flex;gap:.6em;margin-top:1.2em}.button{font:inherit;padding:.45em 1.1em;border:1px solid #c3c8d0;border-radius:8px;background:#fff;color:inherit;text-decoration:none;cursor:pointer}.button.main{background:#2f6fde;border-color:#2f6fde;color:#fff}.small{font-size:.85em;color:#5c636e}@media (prefers-color-scheme:dark){body{color:#e6e8eb;background:#16181c}main{background:#1f2227;border-color:#343840}.address{background:#2a2e35}.button{background:#2a2e35;border-color:#454a53}.button.main{background:#4a86ee;border-color:#4a86ee}.small{color:#a3a9b3}}";
+
 /// A game's copy, ready to answer requests.
 #[derive(Debug)]
 pub struct Store {
@@ -448,6 +503,12 @@ impl Store {
                 };
             }
         }
+        // A page of a host of the copy that it does not hold: the note, with the way online.
+        if request.document && on_host && matches!(method.as_str(), "GET" | "HEAD") {
+            if let Some(url) = url.as_ref() {
+                return not_held(url, cors);
+            }
+        }
         refusal(request.document, cors)
     }
 
@@ -478,6 +539,22 @@ impl Store {
     /// The file of a body kept, in the copy of the game in `pack`.
     pub fn body_path(pack: &Path, name: &str) -> Option<PathBuf> {
         is_body_name(name).then(|| store_dir(pack).join(BODIES_DIR).join(name))
+    }
+}
+
+/// The answer for a page of a host of the copy that it does not hold: 404, with the note.
+pub fn not_held(url: &Url, cors: Vec<(String, String)>) -> Answer {
+    let mut headers = vec![(
+        "Content-Type".to_owned(),
+        "text/html; charset=utf-8".to_owned(),
+    )];
+    headers.extend(cors);
+    Answer {
+        status: 404,
+        reason: "Not Found",
+        headers,
+        body: Body::Bytes(not_held_page(url).into_bytes()),
+        saved: false,
     }
 }
 
@@ -827,6 +904,26 @@ mod tests {
     }
 
     #[test]
+    fn writes_the_note_of_a_page_not_held_with_nothing_that_starts_markup() {
+        let url = Url::parse("https://builds.example.org/lq/<b>\"x\"?a=1&b=2").unwrap();
+        let note = not_held_page(&url);
+        assert!(!note.contains("<b>"));
+        let online = note
+            .split("href=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .replace("&amp;", "&");
+        assert_eq!(open_online_of(&online).as_deref(), Some(url.as_str()));
+        assert_eq!(open_online_of("https://builds.example.org/?url=x"), None);
+        assert_eq!(
+            open_online_of("http://open-online.atlas.invalid/?url=x"),
+            None
+        );
+        assert_eq!(open_online_of("https://open-online.atlas.invalid/"), None);
+    }
+
+    #[test]
     fn refuses_what_was_not_kept_and_every_other_host() {
         let store = store();
         let page = store.answer(&Request {
@@ -835,7 +932,24 @@ mod tests {
         });
         assert_eq!(page.status, 404);
         assert!(!page.saved);
-        assert_eq!(page.body, Body::Bytes(NOT_SAVED_PAGE.as_bytes().to_vec()));
+        // A page of a host of the copy that it does not hold: the note, with the way online.
+        let Body::Bytes(note) = &page.body else {
+            panic!("a note page");
+        };
+        let note = String::from_utf8(note.clone()).unwrap();
+        assert!(note.contains("This page isn’t in your offline copy"));
+        assert!(note.contains("https://builds.example.org/lq/other"));
+        assert!(note.contains(
+            "https://open-online.atlas.invalid/?url=https%3A%2F%2Fbuilds.example.org%2Flq%2Fother"
+        ));
+        assert!(note.contains("history.back()"));
+        // A page of any other host gets the plain page.
+        let other = store.answer(&Request {
+            document: true,
+            ..get("https://elsewhere.example.net/page", None)
+        });
+        assert_eq!(other.status, 404);
+        assert_eq!(other.body, Body::Bytes(NOT_SAVED_PAGE.as_bytes().to_vec()));
         let script = store.answer(&get("https://ads.example.net/ad.js", None));
         assert_eq!(script.status, 404);
         assert_eq!(

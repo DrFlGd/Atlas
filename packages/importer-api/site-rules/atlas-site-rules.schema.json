@@ -1004,6 +1004,44 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "everyPage": {
+                        "type": "boolean"
+                      },
+                      "dataPictures": {
+                        "minItems": 1,
+                        "maxItems": 5,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "data": {
+                              "minItems": 1,
+                              "maxItems": 5,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2048
+                              }
+                            },
+                            "ids": {
+                              "minItems": 1,
+                              "maxItems": 10,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "address": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            }
+                          },
+                          "required": ["data", "ids", "address"],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": ["scripts"],
@@ -1424,6 +1462,29 @@
                           }
                         },
                         "additionalProperties": false
+                      },
+                      "onlyFrom": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "pages": {
+                              "type": "string"
+                            },
+                            "from": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["pages", "from"],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": ["include"],
@@ -1529,6 +1590,16 @@
                       },
                       "missing": {
                         "type": "string"
+                      },
+                      "missingWords": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
                       },
                       "credit": {
                         "anyOf": [
@@ -1981,6 +2052,44 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "everyPage": {
+                        "type": "boolean"
+                      },
+                      "dataPictures": {
+                        "minItems": 1,
+                        "maxItems": 5,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "data": {
+                              "minItems": 1,
+                              "maxItems": 5,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2048
+                              }
+                            },
+                            "ids": {
+                              "minItems": 1,
+                              "maxItems": 10,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "address": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            }
+                          },
+                          "required": ["data", "ids", "address"],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": ["scripts"],
@@ -2396,6 +2505,29 @@
                           }
                         },
                         "additionalProperties": false
+                      },
+                      "onlyFrom": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "pages": {
+                              "type": "string"
+                            },
+                            "from": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["pages", "from"],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": ["include"],
@@ -2501,6 +2633,16 @@
                       },
                       "missing": {
                         "type": "string"
+                      },
+                      "missingWords": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
                       },
                       "credit": {
                         "anyOf": [
@@ -2966,6 +3108,44 @@
                         "type": "array",
                         "items": {
                           "type": "string"
+                        }
+                      },
+                      "everyPage": {
+                        "type": "boolean"
+                      },
+                      "dataPictures": {
+                        "minItems": 1,
+                        "maxItems": 5,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "data": {
+                              "minItems": 1,
+                              "maxItems": 5,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2048
+                              }
+                            },
+                            "ids": {
+                              "minItems": 1,
+                              "maxItems": 10,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "address": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048
+                            }
+                          },
+                          "required": ["data", "ids", "address"],
+                          "additionalProperties": false
                         }
                       }
                     },

@@ -2,7 +2,9 @@ import { mkdir } from 'node:fs/promises';
 import { expect, test } from './layout';
 import {
   DOWNLOADS_BUILD,
+  EXAMPLE_WIKI,
   SITE as PASTED,
+  WIKI,
   emitShellEvent,
   mock,
   openedPages,
@@ -11,7 +13,7 @@ import {
   setUp,
   url,
 } from './fakeShell';
-import { collectErrors, openAdd, storedSetting, showAddWay } from './helpers';
+import { collectErrors, openAdd, putSetting, storedSetting, showAddWay } from './helpers';
 
 /**
  * Jobs (`src/state/importJobs.ts`, `src/components/ImportJobs.tsx`):
@@ -242,5 +244,157 @@ test('a job running when Atlas closes asks first, then waits with Resume; its fa
   await expect
     .poll(async () => (await mock(page)).background.calls.map((call) => call.command))
     .toContain('app_exit');
+  expect(realErrors(errors)).toEqual([]);
+});
+
+test('each job names the sites and games it reads, saved before or now, in every state', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  // Made-up wikis no importer knows, read by the "Other wikis" importer: the Harbour Wiki has a
+  // rules file (its name, and its game), the others none.
+  const others = {
+    'harbour.example.net': EXAMPLE_WIKI,
+    'tides.example.org': EXAMPLE_WIKI,
+    'fenmoor.example.org': EXAMPLE_WIKI,
+  };
+  await setUp(page, true, { others, wiki: EXAMPLE_WIKI });
+  const at = (host: string, slug: string) => `https://${host}/wiki/${slug}`;
+  const wikiPage = (url: string, game?: string) => ({
+    url,
+    title: url.split('/').pop(),
+    importerId: 'other-wikis',
+    ...(game ? { game } : {}),
+  });
+  const job = (id: string, name: string, site: string, pages: Record<string, unknown>[]) => ({
+    id,
+    name,
+    createdAt: '2026-12-10T09:00:00.000Z',
+    updatedAt: '2026-12-10T09:00:00.000Z',
+    what: { kind: 'pages', site, pages },
+  });
+  // Jobs as an Importer before this one saved them: the importer's name and a count only.
+  await putSetting(page, 'importJobs', [
+    job('job-harbour', 'Other wikis: 3 pages', 'Other wikis', [
+      wikiPage(at('harbour.example.net', 'Welcome')),
+      wikiPage(at('harbour.example.net', 'Bells')),
+      wikiPage(at('harbour.example.net', 'Gates')),
+    ]),
+    job('job-several', 'several sites: 6 pages', 'several sites', [
+      wikiPage(at('tides.example.org', 'Welcome'), 'Glass Tide'),
+      wikiPage(at('tides.example.org', 'Bells'), 'Glass Tide'),
+      wikiPage(at('harbour.example.net', 'Harbour')),
+      wikiPage(at('fenmoor.example.org', 'Welcome')),
+      wikiPage(`${WIKI}/Welcome`),
+      wikiPage(`${WIKI}/Bells`),
+    ]),
+    job('job-own', 'Bosses first', 'Other wikis', [wikiPage(at('tides.example.org', 'Gates'))]),
+  ]);
+  await page.reload();
+  await expect(page.getByTestId('marker-count')).toHaveText('5,000');
+
+  // Pages ticked in a game's list: the job keeps their game.
+  await openAdd(page);
+  await page.getByTestId('add-map-url').fill(`${PASTED}/test-valley`);
+  await page.getByTestId('add-map-start').click();
+  const flow = page.getByTestId('library-flow');
+  await expect(flow).toHaveAttribute('data-phase', 'choose', { timeout: 30_000 });
+  await page.getByTestId('add-map-choose-save-job').click();
+  await expect(
+    page.getByText(/^Saved as a job: Test Valley · Demo map site: \d+ pages\./u),
+  ).toBeVisible();
+  const kept = (await storedSetting(page, 'importJobs')) as {
+    name: string;
+    what: { pages: { game?: string }[] };
+  }[];
+  // Kept as before (a name of its site and count), with the game of each page beside it.
+  expect(kept[3]?.name).toMatch(/^Demo map site: \d+ pages$/u);
+  expect(kept[3]?.what.pages.every((one) => one.game === 'Test Valley')).toBe(true);
+
+  await page.getByTestId('all-downloads').click();
+  const panel = page.getByTestId('downloads-panel');
+  const saved = panel.getByTestId('downloads-saved-jobs');
+  const row = (id: string) => panel.locator(`[data-testid="saved-job"][data-id="${id}"]`);
+  // An older job: its site's name from its rules file, whose game the name holds.
+  await expect(row('job-harbour').getByTestId('saved-job-name')).toHaveText(
+    'Harbour Wiki: 3 pages',
+  );
+  await expect(row('job-harbour').getByTestId('saved-job-text')).toHaveText(
+    'Reads 3 pages on Harbour Wiki.',
+  );
+  // Several sites: two named, the rest counted, every one under the pointer and under More.
+  const several = row('job-several');
+  await expect(several.getByTestId('saved-job-name')).toHaveText(
+    'Glass Tide · tides.example.org, Example Wiki and 2 more: 6 pages',
+  );
+  await expect(several.getByTestId('saved-job-name')).toHaveAttribute(
+    'title',
+    /^Glass Tide · tides\.example\.org: 2 pages\nExample Wiki: 2 pages\nHarbour Wiki: 1 page\nfenmoor\.example\.org: 1 page\n/u,
+  );
+  await several.getByTestId('saved-job-more').click();
+  await expect(several.getByTestId('saved-job-sites').getByRole('listitem')).toHaveText([
+    'Glass Tide · tides.example.org: 2 pages',
+    'Example Wiki: 2 pages',
+    'Harbour Wiki: 1 page',
+    'fenmoor.example.org: 1 page',
+  ]);
+  // The name the person gave stays, and the line says its site.
+  await expect(row('job-own').getByTestId('saved-job-name')).toHaveText('Bosses first');
+  await expect(row('job-own').getByTestId('saved-job-text')).toHaveText(
+    'Reads 1 page on tides.example.org.',
+  );
+  const valley = saved.getByTestId('saved-job').last();
+  await expect(valley.getByTestId('saved-job-name')).toHaveText(
+    /^Test Valley · Demo map site: \d+ pages$/u,
+  );
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await panel.screenshot({ path: `${SHOTS}/3-jobs-named-dark.png` });
+
+  // Rename offers the name it shows; left as it is, the job keeps naming its sites as they are.
+  await row('job-harbour').getByTestId('saved-job-more').click();
+  await row('job-harbour').getByTestId('saved-job-rename').click();
+  await expect(row('job-harbour').getByTestId('saved-job-name-input')).toHaveValue(
+    'Harbour Wiki: 3 pages',
+  );
+  await row('job-harbour').getByTestId('saved-job-name-save').click();
+  const after = (await storedSetting(page, 'importJobs')) as { name: string }[];
+  expect(after[0]?.name).toBe('Other wikis: 3 pages');
+  await row('job-harbour').getByTestId('saved-job-more').click();
+
+  // Running, paused and done, it names them the same way.
+  const id = await valley.getAttribute('data-id');
+  const ran = row(id!);
+  await setMock(page, { hold: ['east-field'] });
+  await ran.getByTestId('saved-job-start').click();
+  await expect(ran).toHaveAttribute('data-state', /running|needs-you/u, { timeout: 30_000 });
+  await expect(ran.getByTestId('saved-job-name')).toHaveText(
+    /^Test Valley · Demo map site: \d+ pages$/u,
+  );
+  await panel.screenshot({ path: `${SHOTS}/4-job-running-named.png` });
+  await ran.getByTestId('saved-job-pause').click();
+  await setMock(page, { hold: [] });
+  await expect(ran).toHaveAttribute('data-state', 'paused', { timeout: 60_000 });
+  await expect(ran.getByTestId('saved-job-name')).toHaveText(
+    /^Test Valley · Demo map site: \d+ pages$/u,
+  );
+  await ran.getByTestId('saved-job-resume').click();
+  await expect(ran).toHaveAttribute('data-state', 'done', { timeout: 120_000 });
+  await expect(panel.getByTestId('downloads-today').getByTestId('saved-job-name')).toHaveText(
+    /^Test Valley · Demo map site: \d+ pages$/u,
+  );
+  await panel.screenshot({ path: `${SHOTS}/6-job-done-named-dark.png` });
+
+  // The light theme.
+  await putSetting(page, 'theme', 'light');
+  await page.reload();
+  await expect(page.getByTestId('marker-count')).toHaveText('5,000');
+  await openAdd(page);
+  await page.getByTestId('all-downloads').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(row('job-several').getByTestId('saved-job-name')).toHaveText(
+    'Glass Tide · tides.example.org, Example Wiki and 2 more: 6 pages',
+  );
+  await row('job-several').getByTestId('saved-job-more').click();
+  await panel.screenshot({ path: `${SHOTS}/5-jobs-named-light.png` });
   expect(realErrors(errors)).toEqual([]);
 });

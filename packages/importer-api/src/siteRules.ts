@@ -66,6 +66,7 @@ import {
   dataPathSteps,
   fillPieces,
   HOST_GAME_PIECE,
+  holdsNumberMark,
   isGameHost,
   pagePathProblem,
   patternProblem,
@@ -75,6 +76,14 @@ import {
 } from './sitePatterns';
 import { answerRulesSchema } from './answers';
 import { READING_WAYS, type ReadingWay } from './fetching';
+import {
+  MAX_DATA_PICTURE_FILES,
+  MAX_DATA_PICTURE_LISTS,
+  MAX_DATA_PICTURE_PATHS,
+  dataAddressProblem,
+  dataPicturesOf,
+  pictureAddressProblem,
+} from './offlinePictures';
 import {
   CONFIRMABLE_LICENCES,
   MAX_NOTICE_CHARS,
@@ -98,14 +107,16 @@ export const SITE_RULES_VERSION = 1;
  * The newest minor version of the format this app reads: version 1.0 is
  * every field of version 1 up to Atlas 1.0; 1.1 adds a host written `*.`
  * and a domain in `pictures.hosts` and `offline.hosts` (see
- * {@link fileHostProblem}). A file that uses a field or a form added
+ * {@link fileHostProblem}); 1.2 adds `offline.everyPage`,
+ * `offline.dataPictures`, `article.missingWords`, `pages.onlyFrom` and the
+ * mark `{number}` of an address pattern (see {@link minorTwoProblems}). A file that uses a field or a form added
  * later says so with `"minor"` (its minor version), so an app that does
  * not know that field refuses the file with one sentence that a newer app
  * reads it, rather than a problem for each field it does not know. A file
  * without `minor` is 1.0. A file is checked strictly at every minor
  * version: a limit an app does not know is never skipped.
  */
-export const SITE_RULES_MINOR = 1;
+export const SITE_RULES_MINOR = 2;
 /** A site rules file larger than this (as UTF-8) is refused. */
 export const MAX_SITE_RULES_BYTES = 64 * 1024;
 /** The end of every site rules file's name. */
@@ -225,6 +236,113 @@ function wildcardMinorProblems(
           ],
     ),
   );
+}
+
+/**
+ * The problems of the fields version 1.2 of the format adds
+ * (`offline.everyPage`, `offline.dataPictures`, `article.missingWords`,
+ * `pages.onlyFrom`, and the mark `{number}` in an address pattern) in a file that does not say it
+ * uses 1.2: an older app would refuse each such field on its own, so the
+ * file says `"minor": 2` and such an app refuses it in one sentence.
+ * `parts` are the parts, or a reader's defaults, each with where it stands.
+ */
+function minorTwoProblems(
+  minor: number | undefined,
+  parts: readonly [Path, Record<string, unknown>][],
+  find?: { ways: readonly { include?: readonly string[] }[] },
+): SiteRulesProblem[] {
+  if ((minor ?? 0) >= 2) return [];
+  const problems: SiteRulesProblem[] = [];
+  const says = (field: string) =>
+    `is a field of version 1.2 of the format: the file says so with "minor": 2 (${field})`;
+  // An address pattern with {number}, which 1.2 adds.
+  const marked = (at: Path, pattern: unknown) => {
+    if (typeof pattern === 'string' && holdsNumberMark(pattern)) {
+      problems.push({
+        field: fieldPath(at),
+        message:
+          'holds {number}, which version 1.2 of the format adds: the file says so with "minor": 2',
+      });
+    }
+  };
+  (find?.ways ?? []).forEach((way, w) => {
+    (way.include ?? []).forEach((one, m) => {
+      marked(['find', 'ways', w, 'include', m], one);
+    });
+  });
+  for (const [here, part] of parts) {
+    for (const [at, pattern] of patternsOf(part)) marked([...here, ...at], pattern);
+    const pages = part.pages as { onlyFrom?: unknown } | undefined;
+    if (pages?.onlyFrom !== undefined) {
+      problems.push({
+        field: fieldPath([...here, 'pages', 'onlyFrom']),
+        message: says('pages followed only from some pages'),
+      });
+    }
+    const offline = part.offline as { everyPage?: unknown; dataPictures?: unknown } | undefined;
+    if (offline?.everyPage !== undefined) {
+      problems.push({
+        field: fieldPath([...here, 'offline', 'everyPage']),
+        message: says('keep every page'),
+      });
+    }
+    if (offline?.dataPictures !== undefined) {
+      problems.push({
+        field: fieldPath([...here, 'offline', 'dataPictures']),
+        message: says('pictures a data file names'),
+      });
+    }
+    const article = part.article as { missingWords?: unknown } | undefined;
+    if (article?.missingWords !== undefined) {
+      problems.push({
+        field: fieldPath([...here, 'article', 'missingWords']),
+        message: says('words of a page not found'),
+      });
+    }
+  }
+  return problems;
+}
+
+/**
+ * The address patterns of a part (or of a reader's defaults), each with
+ * where it stands: `pages.include` and `exclude`, `pages.onlyFrom`, the
+ * pages of `menu.sections` and `article.toolLinks`.
+ */
+function patternsOf(part: Record<string, unknown>): [Path, unknown][] {
+  const found: [Path, unknown][] = [];
+  const list = (at: Path, patterns: readonly unknown[] | undefined) => {
+    (patterns ?? []).forEach((one, n) => {
+      found.push([[...at, n], one]);
+    });
+  };
+  const pages = part.pages as
+    | {
+        include?: unknown[];
+        exclude?: unknown[];
+        onlyFrom?: { pages?: unknown; from?: unknown[] }[];
+      }
+    | undefined;
+  list(['pages', 'include'], pages?.include);
+  list(['pages', 'exclude'], pages?.exclude);
+  (pages?.onlyFrom ?? []).forEach((rule, n) => {
+    found.push([['pages', 'onlyFrom', n, 'pages'], rule.pages]);
+    list(['pages', 'onlyFrom', n, 'from'], rule.from);
+  });
+  const menu = part.menu as
+    | { sections?: { page?: unknown; pages?: unknown[]; groups?: { pages?: unknown[] }[] }[] }
+    | undefined;
+  (menu?.sections ?? []).forEach((section, n) => {
+    found.push([['menu', 'sections', n, 'page'], section.page]);
+    list(['menu', 'sections', n, 'pages'], section.pages);
+    (section.groups ?? []).forEach((group, g) => {
+      list(['menu', 'sections', n, 'groups', g, 'pages'], group.pages);
+    });
+  });
+  const article = part.article as { toolLinks?: { address?: unknown }[] } | undefined;
+  (article?.toolLinks ?? []).forEach((link, n) => {
+    found.push([['article', 'toolLinks', n, 'address'], link.address]);
+  });
+  return found;
 }
 
 /** A host of a site's files: a host name, or `*.` and a domain (see {@link fileHostProblem}). */
@@ -943,12 +1061,38 @@ export const MAX_OFFLINE_HIDE = 20;
  *   part's start (`{game}`), no `*`.
  * - `hide`: elements hidden in the offline window, such as a notice about
  *   advertising that cannot load offline.
+ * - `everyPage` (version 1.2): `true` keeps every page of the game in the
+ *   copy, for a site that is no wiki, whose pages are not all articles
+ *   (planners, databases, lists a script draws): every page at or below
+ *   the part's start (its `{game}` filled in) is a page of the part, as
+ *   `pages.include` names, unless `pages.exclude` or `reading.keepOff`
+ *   names it; the links of the whole page are followed, its top bar's
+ *   too; and a page with no text where `article.content` says is no
+ *   error, but kept in the copy alone, as a page marked "Offline site
+ *   only" (a guide's `offlineOnly` in the pack) with its title, so
+ *   Atlas lists it and opens it in the Offline site. A page with text is
+ *   read as ever, and kept in the copy too. `false` or absent: as before.
+ * - `dataPictures` (version 1.2): pictures a kept data file names, for a
+ *   planner that fetches an item's picture only when the item is shown
+ *   (see `offlinePictures.ts`): each entry names the data files (`data`,
+ *   full addresses on the copy's hosts whose path is an address pattern),
+ *   where the ids are in them (`ids`, data paths) and the address of each
+ *   picture (`address`, with `{id}`, on the copy's hosts). After a session
+ *   that kept such a file, the app fetches each picture the copy does not
+ *   hold yet, as it fetches the pictures of pages, and adds it to the copy.
  */
+const dataPicturesSchema = z.strictObject({
+  data: once(address, 'address').min(1).max(MAX_DATA_PICTURE_FILES),
+  ids: once(dataPath, 'data path').min(1).max(MAX_DATA_PICTURE_PATHS),
+  address,
+});
 const offlineSchema = z.strictObject({
   scripts: z.literal(true, 'must be true: the site’s own scripts are kept and run offline'),
   hosts: once(fileHost, 'host').min(1).max(MAX_OFFLINE_HOSTS).optional(),
   tools: once(address, 'address').min(1).max(MAX_OFFLINE_TOOLS).optional(),
   hide: once(selector, 'selector').min(1).max(MAX_OFFLINE_HIDE).optional(),
+  everyPage: z.boolean().optional(),
+  dataPictures: z.array(dataPicturesSchema).min(1).max(MAX_DATA_PICTURE_LISTS).optional(),
 });
 export type SiteOfflineRules = z.infer<typeof offlineSchema>;
 
@@ -957,7 +1101,8 @@ export type SiteOfflineRules = z.infer<typeof offlineSchema>;
  * show: it is for a wiki or guide part read in a window or as the person
  * browses; a host of its own is not one of the site's (which are always
  * kept); a tool page is on the site's hosts, with the pieces of the part's
- * start only and no `*`.
+ * start only and no `*`; the addresses of `dataPictures` are on the hosts
+ * of the copy (the site's, and `hosts`).
  */
 function offlineProblems(
   part: { type: string; offline?: SiteOfflineRules; reading?: { ways?: readonly string[] } },
@@ -997,6 +1142,17 @@ function offlineProblems(
         (tool.includes('*') ? 'must be the address of one page, without *' : null) ??
         (other ? `holds {${other}}, which the part's start does not hold` : null),
     );
+  });
+  const copyHosts = [
+    ...siteHosts.filter((name) => !isGameHost(name)),
+    ...siteHosts.filter(isGameHost).map((name) => `*.${name.slice(HOST_GAME_PIECE.length)}`),
+    ...(offline.hosts ?? []),
+  ];
+  (offline.dataPictures ?? []).forEach((entry, n) => {
+    entry.data.forEach((one, m) => {
+      add(['dataPictures', n, 'data', m], dataAddressProblem(one, copyHosts));
+    });
+    add(['dataPictures', n, 'address'], pictureAddressProblem(entry.address, copyHosts));
   });
   return problems;
 }
@@ -1054,7 +1210,14 @@ export function siteOfflineFor(
       // An address that cannot be made is left out.
     }
   }
-  return siteOfflineOf({ hosts: withWww(hosts), tools, hide: offline.hide ?? [] });
+  const named = withWww(hosts);
+  const pictures = dataPicturesOf(offline.dataPictures, named);
+  return siteOfflineOf({
+    hosts: named,
+    tools,
+    hide: offline.hide ?? [],
+    ...(pictures.length > 0 ? { pictures } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1114,11 +1277,33 @@ const pageLimitsSchema = z.strictObject({
 
 export type PageLimits = z.infer<typeof pageLimitsSchema>;
 
+/** Entries `pages.onlyFrom` holds at most, and patterns of the pages it is followed from. */
+export const MAX_ONLY_FROM = 10;
+export const MAX_ONLY_FROM_PAGES = 20;
+
+/**
+ * One entry of `pages.onlyFrom` (version 1.2): a type of page followed only
+ * from some pages. A link to an address whose path `pages` matches is
+ * followed only where it is found on a page whose path one of `from`
+ * matches (a list of the site's best, say); found anywhere else, it is not
+ * followed (nor listed from a sitemap or a menu page `from` does not
+ * match). Both are address patterns matched against the path alone, so a
+ * pattern of `from` covers every further part of that page (`?page=2`).
+ * Such a page is still a page of the part, read when the owner ticks it or
+ * opens it as they browse.
+ */
+const onlyFromSchema = z.strictObject({
+  pages: pattern,
+  from: once(pattern, 'pattern').min(1).max(MAX_ONLY_FROM_PAGES),
+});
+export type OnlyFromRule = z.infer<typeof onlyFromSchema>;
+
 const pagesSchema = z.strictObject({
   include: z.array(pattern).min(1).max(20),
   exclude: z.array(pattern).max(50).optional(),
   query: once(queryName, 'parameter').max(20).optional(),
   limits: pageLimitsSchema.optional(),
+  onlyFrom: z.array(onlyFromSchema).min(1).max(MAX_ONLY_FROM).optional(),
 });
 
 /**
@@ -1208,8 +1393,16 @@ const toolLinkSchema = z.strictObject({
 
 export type ToolLinkRule = z.infer<typeof toolLinkSchema>;
 
+/** Words `article.missingWords` holds at most, and the characters of each. */
+export const MAX_MISSING_WORDS = 10;
+export const MAX_MISSING_WORDS_CHARS = 100;
+
 /**
- * Among the fields of `article`: `contents`, the links of the page's own
+ * Among the fields of `article`: `missingWords` (version 1.2), words that
+ * only the title of a "page not found" page shows, for a site that answers
+ * such a page as any other (status 200): a page whose `<title>` or first
+ * `h1` holds one of them (upper and lower case alike) is not kept, as one
+ * `missing` matches; `contents`, the links of the page's own
  * table of contents (or blocks holding them), looked for on the whole
  * page: the headings their `#…` addresses lead to are the page's contents
  * ("On this page"), and the page's other headings are written as headings
@@ -1228,6 +1421,10 @@ const articleSchema = z.strictObject({
   categories: selector.optional(),
   facts: selector.optional(),
   missing: selector.optional(),
+  missingWords: once(text(MAX_MISSING_WORDS_CHARS), 'text')
+    .min(1)
+    .max(MAX_MISSING_WORDS)
+    .optional(),
   credit: z.union([selector, z.array(selector).min(1).max(5)]).optional(),
   chapters: selector.optional(),
   joinPre: z.boolean().optional(),
@@ -3570,7 +3767,7 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     }
     const pieces = startPieces(part);
     const onlyStartPieces = (path: Path, text: string) => {
-      for (const piece of piecesOf(text.replaceAll(MAP_LINK_ID_MARK, 'id')).pieces) {
+      for (const piece of piecesOf(text.replaceAll(MAP_LINK_ID_MARK, 'id'), true).pieces) {
         if (!pieces.includes(piece)) {
           add(path, `holds {${piece}}, which the part's start does not hold`);
         }
@@ -3627,6 +3824,18 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     });
     (pages.exclude ?? []).forEach((pattern, n) => {
       onlyStartPieces([...at, 'pages', 'exclude', n], pattern);
+    });
+    (pages.onlyFrom ?? []).forEach((rule, n) => {
+      onlyStartPieces([...at, 'pages', 'onlyFrom', n, 'pages'], rule.pages);
+      rule.from.forEach((pattern, m) => {
+        onlyStartPieces([...at, 'pages', 'onlyFrom', n, 'from', m], pattern);
+        if (pattern === rule.pages) {
+          add(
+            [...at, 'pages', 'onlyFrom', n, 'from', m],
+            'is the same as pages: name the pages such a page is followed from, such as a list of the best',
+          );
+        }
+      });
     });
     (article.toolLinks ?? []).forEach((link, n) => {
       onlyStartPieces([...at, 'article', 'toolLinks', n, 'address'], link.address);
@@ -3759,6 +3968,11 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
       ...wildcardMinorProblems(full.value.minor, [
         [['readerDefaults', 'pictures', 'hosts'], full.value.readerDefaults.pictures?.hosts],
       ]),
+      ...minorTwoProblems(
+        full.value.minor,
+        [[['readerDefaults'], full.value.readerDefaults]],
+        full.value.find,
+      ),
       ...sameAsProblems(
         full.value.readerDefaults.pictures?.sameAs,
         ['readerDefaults', 'pictures', 'sameAs'],
@@ -3817,6 +4031,14 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
         [['parts', n, 'pictures', 'hosts'], part.pictures?.hosts],
         [['parts', n, 'offline', 'hosts'], 'offline' in part ? part.offline?.hosts : undefined],
       ]),
+    ),
+    ...minorTwoProblems(
+      full.value.minor,
+      full.value.parts.map((part, n): [Path, Record<string, unknown>] => [
+        ['parts', n],
+        part as Record<string, unknown>,
+      ]),
+      full.value.find,
     ),
     ...siteFileProblems(full.value),
     ...findProblems(full.value.find, full.value),

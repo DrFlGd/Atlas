@@ -13,7 +13,14 @@ import { useEffect, useState } from 'react';
 import { sitesOffered } from '../features';
 import { loadImporters, readsInAWindow, sitePaceOf } from './importing';
 import { RUN_PAUSE_MS } from './importRun';
-import { loadSites, rulesShowVideos, rulesTypesFor, useSites, type SiteEntry } from './siteRules';
+import {
+  loadSites,
+  rulesSiteFor,
+  rulesShowVideos,
+  rulesTypesFor,
+  useSites,
+  type SiteEntry,
+} from './siteRules';
 import { useAtlas } from './store';
 
 /**
@@ -27,6 +34,14 @@ export interface SiteFacts {
   host: string;
   /** Its name as its importer or rules file gives it. */
   title: string;
+  /**
+   * Its own name, to tell it from other sites: its rules file's, its
+   * importer's for an importer of one site, else its host (an importer of
+   * many sites, such as one of wikis, names none of them).
+   */
+  name: string;
+  /** The game its rules file is for, when the file is for one game. */
+  game: string | null;
   /** How its pages are read now. */
   way: ReadingWay;
   /** Pages (or windows) read at a time. */
@@ -76,9 +91,13 @@ export function siteFactsOf(url: string): Promise<SiteFacts | null> {
       const pace = sitePaceOf(importer, url);
       // A file names the site: for an importer without files of its own, only when it sets the pace.
       const fromFile = importer.sites ? file?.on === true : pace.fromRulesFile !== null;
+      const fileTitle = fromFile && file?.on ? file.title : null;
+      const rules = rulesSiteFor(url);
       return {
         host,
-        title: fromFile && file?.on ? file.title : importer.title,
+        title: fileTitle ?? importer.title,
+        name: importer.sites ? (fileTitle ?? rules?.name ?? host) : (fileTitle ?? importer.title),
+        game: rules?.game ?? null,
         way: inWindow ? 'window' : 'fetch',
         atOnce: Math.max(1, pace.concurrency ?? 1),
         pauseMs: pace.pauseMs ?? RUN_PAUSE_MS,

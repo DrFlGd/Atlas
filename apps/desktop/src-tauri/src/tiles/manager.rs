@@ -75,6 +75,8 @@ use crate::{
 pub mod stop;
 // "Download location photos": the pictures a pack lists to be fetched later.
 pub mod photos;
+// The pictures a game's offline copy's data files name, fetched into the copy.
+pub mod offline;
 
 use photos::{pack_of_key, photos_key};
 
@@ -351,13 +353,15 @@ pub struct Unfinished {
 pub enum JobKind {
     Images,
     Photos,
+    /// The pictures a game's offline copy's data files name (see `offline`).
+    Offline,
 }
 
 /// A job of this app, for the Downloads panel (see [`DownloadManager::jobs`]).
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JobEntry {
-    /// The key that steers it: the pack id, or the pack id and `#photos`.
+    /// The key that steers it: the pack id, or the pack id and `#photos` or `#offline`.
     pub key: String,
     pub pack_id: String,
     pub kind: JobKind,
@@ -679,9 +683,13 @@ impl DownloadManager {
     /// paused, queued or waiting.
     pub fn is_active(&self, pack_id: &str) -> bool {
         let schedule = lock(&self.schedule);
-        [pack_id.to_owned(), photos_key(pack_id)]
-            .iter()
-            .any(|key| schedule.jobs.get(key).is_some_and(|job| !job.finished))
+        [
+            pack_id.to_owned(),
+            photos_key(pack_id),
+            offline::offline_key(pack_id),
+        ]
+        .iter()
+        .any(|key| schedule.jobs.get(key).is_some_and(|job| !job.finished))
     }
 
     /// The packs with a job that is not over.
@@ -847,7 +855,9 @@ impl DownloadManager {
         let entry = |job: &Job| JobEntry {
             key: job.pack_id.clone(),
             pack_id: pack_of_key(&job.pack_id).to_owned(),
-            kind: if job.photos {
+            kind: if job.pack_id.ends_with(offline::OFFLINE_SUFFIX) {
+                JobKind::Offline
+            } else if job.photos {
                 JobKind::Photos
             } else {
                 JobKind::Images
@@ -1488,7 +1498,13 @@ impl DownloadManager {
             Ok(()) => {
                 snapshot.state = JobState::Done;
                 if snapshot.failed > 0 {
-                    snapshot.reason = Some(if photos {
+                    snapshot.reason = Some(if pack_id.ends_with(offline::OFFLINE_SUFFIX) {
+                        format!(
+                            "{} {} could not be kept. They are listed with why; the next session that keeps the data file asks for them again.",
+                            snapshot.failed,
+                            if snapshot.failed == 1 { "picture" } else { "pictures" }
+                        )
+                    } else if photos {
                         format!(
                             "{} {} could not be kept. They are listed with why; Try these again asks for them once more.",
                             snapshot.failed,

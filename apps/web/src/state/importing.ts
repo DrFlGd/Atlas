@@ -141,7 +141,15 @@ import {
   type Reading,
 } from './pageWindow';
 import { keptOffMessage, robotsStopMessage } from './siteLimits';
-import { TOOL_READER, TOOL_WAIT_SECONDS, keepOffline, offlineAskOf, toolsDue } from './offlineSite';
+import {
+  TOOL_READER,
+  TOOL_WAIT_SECONDS,
+  fetchOfflinePictures,
+  keepOffline,
+  noteOfflinePictures,
+  offlineAskOf,
+  toolsDue,
+} from './offlineSite';
 import { fetchMapPhotos, listsLocationPhotos, photosWithMapOn } from './mapPhotos';
 import { openLayoutFrame } from '../layoutFrame/frame';
 import type { KeptSheetText } from '../layoutFrame/frameText';
@@ -833,7 +841,8 @@ async function keepOfflineAfter(
   window?: { pages: PageWindows; bridge: ImportWindowBridge; slot: number },
 ): Promise<void> {
   if (!__ATLAS_DOWNLOADS__ || !offlineAskOf(importer, url)) return;
-  await keepOffline(shell, packId, window?.slot);
+  // Pictures its data files name: fetched once the session ends, where the rules file names them.
+  if (await keepOffline(shell, packId, window?.slot)) noteOfflinePictures(importer, url, packId);
   const pages = window?.pages ?? pageWindows;
   const pauseMs = sitePauseMs(importer, url);
   for (const tool of toolsDue(id, packId, importer, url)) {
@@ -858,7 +867,7 @@ async function keepOfflineAfter(
       },
       () => live(id),
     );
-    await keepOffline(shell, packId, window?.slot);
+    if (await keepOffline(shell, packId, window?.slot)) noteOfflinePictures(importer, url, packId);
   }
 }
 
@@ -2152,8 +2161,14 @@ async function importOne(text: string): Promise<void> {
       id,
       sheetsOf(importer, url, site, read, styles),
     );
-    // What the window kept for an offline copy of the site, where its rules file asks for one.
-    void keepOffline(shell, outcome.packId);
+    // What the window kept for an offline copy of the site, where its rules file asks for one,
+    // then the pictures its data files name that it does not hold yet.
+    const packId = outcome.packId;
+    void keepOffline(shell, packId).then((kept) => {
+      if (!kept) return;
+      noteOfflinePictures(importer, url, packId);
+      return fetchOfflinePictures(shell.importWindow);
+    });
   }
   afterSessionStyles(shell, id, false);
   // A map added: its images download at once, where the default settings of adding say so.
@@ -2661,6 +2676,7 @@ async function readNow(
             title: listed?.title ?? url,
             importerId: importer.id,
             ...(listed?.group ? { group: listed.group } : {}),
+            ...(listed?.game ? { game: listed.game } : {}),
           },
         ]
       : [],
@@ -3155,6 +3171,8 @@ async function runPages(
   sessionLayouts.clear();
   // The style sheets its pages named, once its pages are all read.
   afterSessionStyles(shell, id, final.stopReason !== null);
+  // The pictures the data files of its games' offline copies name, not held yet: one download a game.
+  if (final.stopReason === null) void fetchOfflinePictures(shell.importWindow);
   // A job's session ends once what follows its pages is done: nothing of it is kept.
   if (job) {
     queueStyles(() => {
@@ -3426,6 +3444,8 @@ export function importContext(
     keepsUnheadedSections: true,
     // And whether the pages are one guide read in order.
     keepsPagesInOrder: true,
+    // And pages kept only in the game's offline copy of its site, listed "Offline site only".
+    keepsOfflineOnly: true,
     // And the icons of a map's types, where the site's rules file says where they are.
     keepsTypePictures: true,
     // An app that downloads names the videos the pages show, for the person to have them downloaded.
@@ -5377,6 +5397,11 @@ export interface JobPage {
   importerId: string;
   /** The heading it is filed under on its site's contents, when it has one. */
   group?: string;
+  /**
+   * The game it is of, as the list of pages it was ticked in named it, for
+   * Downloads to say which game a job reads (added later: older jobs have none).
+   */
+  game?: string;
 }
 
 /**
@@ -5417,6 +5442,7 @@ export function pagesOfChoice(): JobPage[] {
     url: page.url,
     title: page.title,
     importerId: page.importerId,
+    ...(page.game ? { game: page.game } : {}),
   }));
 }
 
@@ -5931,7 +5957,11 @@ export async function confirmChoice(): Promise<void> {
       url: page.url,
       importer: importers.find((i) => i.id === page.importerId) ?? null,
       problem: null,
-      listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
+      listed: {
+        title: page.title,
+        ...(page.group ? { group: page.group } : {}),
+        game: page.game,
+      },
     })),
     0,
     { update: phase.choice.mode === 'update', follow },
@@ -6084,7 +6114,11 @@ async function readChosen(
       url: page.url,
       importer,
       problem: null,
-      listed: { title: page.title, ...(page.group ? { group: page.group } : {}) },
+      listed: {
+        title: page.title,
+        ...(page.group ? { group: page.group } : {}),
+        game: page.game,
+      },
     })),
     0,
     { follow: new Map([[importer.id, follow]]) },

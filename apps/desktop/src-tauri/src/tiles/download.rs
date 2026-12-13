@@ -156,10 +156,12 @@ impl Default for Settings {
 }
 
 /// The HTTP client for tile requests: the app's User-Agent, no cookie store
-/// (reqwest keeps none unless asked), and a small redirect limit.
+/// (reqwest keeps none unless asked), no `Referer` (not even after a
+/// redirect), and a small redirect limit.
 pub fn http_client() -> reqwest::Result<Client> {
     Client::builder()
         .user_agent(USER_AGENT)
+        .referer(false)
         .redirect(reqwest::redirect::Policy::limited(5))
         .connect_timeout(Duration::from_secs(20))
         .build()

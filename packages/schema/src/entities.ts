@@ -1151,6 +1151,20 @@ function packSchemas(mode: SchemaMode, { ownIds = false }: { ownIds?: boolean } 
      * description. Read leniently: one that cannot be read is left out.
      */
     video: reading ? descriptive(idOf('video')) : idOf('video').optional(),
+    /**
+     * The page is kept only in the game's offline copy of its site (see
+     * `import/offline/`): a page of a site whose rules file keeps every
+     * page (`offline.everyPage`) that has no text where the file says,
+     * such as a planner or a database a script draws. Only `true`. Its
+     * `source.url` is the address the copy holds it at, its title the
+     * page's own, and its body a line that says so (what an app that does
+     * not know the field shows). Atlas lists it marked "Offline site only"
+     * and opens it in the Offline site where the system shows one. Added
+     * without a schema version change; apps before it drop it when reading
+     * and show the body. Read leniently: one that cannot be read is left
+     * out.
+     */
+    offlineOnly: reading ? descriptive(z.literal(true)) : z.literal(true).optional(),
   });
 
   /** A directed relation between two pieces of content, e.g. a portal between two locations. */

@@ -492,6 +492,17 @@ function siteFilesFor(url: string): { file: string; rules: SiteFile }[] {
 }
 
 /**
+ * The site's name and the game (`site.name`, `site.game`) of the site rules
+ * file in force that names the site of `url`: the game null when the file
+ * is for no one game (a site of guides for many games, say). Null when no
+ * file in force names the site.
+ */
+export function rulesSiteFor(url: string): { name: string; game: string | null } | null {
+  const site = siteFilesFor(url)[0]?.rules.site;
+  return site ? { name: site.name, game: site.game ?? null } : null;
+}
+
+/**
  * What the site of `url` holds as the site rules file in force that names
  * it says, by the types of its parts read from pages: a map, a wiki or a
  * guide, each once, in the file's order. Empty when no file names it.

@@ -30,6 +30,8 @@ export interface WikiRow {
   links: string[];
   /** In the wiki's contents. */
   listed: boolean;
+  /** Read, and kept in the game's offline copy of the site alone ("Offline site only"). */
+  offlineOnly: boolean;
 }
 
 /** Pages a read page links to that the contents do not list and that were not read. */
@@ -53,6 +55,8 @@ export interface ReadGuide {
   /** The section it is in. */
   section: string | null;
   changedByYou: boolean;
+  /** Kept in the game's offline copy of the site alone (the guide's `offlineOnly`). */
+  offlineOnly?: boolean;
 }
 
 /** Pages read but under no heading of the contents. */
@@ -129,6 +133,7 @@ export function wikiGroups(options: {
       changedByYou: guide?.changedByYou ?? false,
       links: notes.links[key] ?? [],
       listed,
+      offlineOnly: state === 'read' && guide?.offlineOnly === true,
     } satisfies WikiRow;
   };
   const add = (entry: WikiRow) => {
@@ -176,6 +181,7 @@ export const WIKI_FILTERS = [
   { id: 'read', label: 'Read' },
   { id: 'failed', label: 'Could not be read' },
   { id: 'left-out', label: 'Left out' },
+  { id: 'offline-only', label: 'Offline site only' },
 ] as const;
 
 export type WikiFilter = (typeof WIKI_FILTERS)[number]['id'];
@@ -186,6 +192,7 @@ export function allRows(groups: readonly WikiGroup[]): WikiRow[] {
 }
 
 export function matchesFilter(row: WikiRow, filter: WikiFilter): boolean {
+  if (filter === 'offline-only') return row.offlineOnly;
   return filter === 'all' || row.state === filter;
 }
 

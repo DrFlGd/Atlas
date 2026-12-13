@@ -22,8 +22,11 @@
 //!   The view opens on an empty page, and goes to the page asked for only
 //!   once the shell answers its requests;
 //! - new windows and downloads refused. A link to a page the copy holds
-//!   stays in the view; a link to any other page opens in the person's
-//!   browser, as Atlas's own links to a site do.
+//!   stays in the view; a link to another page of the copy's hosts shows
+//!   a note in the view that the copy does not hold it, with "Open online"
+//!   (the person's browser opens it) and "Back" (see `store::not_held_page`);
+//!   a link to any other site opens in the person's browser, as Atlas's own
+//!   links to a site do.
 //!
 //! The web app places the view (`Place`, in its own pixels) over the page
 //! area of the reader as that area moves and changes size, hides it while
@@ -42,7 +45,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime, Url};
 
 use super::store::{store_dir, Store, INDEX_FILE};
 
@@ -232,20 +235,35 @@ fn folder_name(pack_id: &str) -> Option<String> {
 }
 
 /// What the view does with an address it is asked to go to: stay (a page
-/// the copy holds, or the empty page it opens on), or leave it to the
-/// person's browser.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// the copy holds, or the empty page it opens on); show the note that the
+/// copy does not hold it (a page of a host of the copy, see
+/// `store::not_held_page`); leave the address the note's "Open online"
+/// names to the person's browser; leave it to the person's browser (a page
+/// of any other site); or nothing (an "Open online" of no page of the copy's
+/// hosts).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Going {
     Stay,
+    Note,
+    Online(Url),
     Browser,
+    Nowhere,
 }
 
 /// Where the view goes for `url` (see [`Going`]).
 pub fn going(store: &Store, url: &str) -> Going {
     if url == "about:blank" || store.holds_page(url) {
-        Going::Stay
-    } else {
-        Going::Browser
+        return Going::Stay;
+    }
+    if let Some(asked) = super::store::open_online_of(url) {
+        return match super::store::standard_url(&asked) {
+            Some(page) if store.may_go(&page) => Going::Online(page),
+            _ => Going::Nowhere,
+        };
+    }
+    match super::store::standard_url(url) {
+        Some(page) if store.may_go(&page) => Going::Note,
+        _ => Going::Browser,
     }
 }
 
@@ -361,21 +379,28 @@ pub(super) mod view {
             .data_directory(folder)
             .proxy_url(nowhere)
             .on_navigation(move |next| match going(&navigation, next.as_str()) {
-                Going::Stay => true,
+                Going::Stay | Going::Note => true,
+                Going::Online(page) => {
+                    to_browser(&navigation_app, &page);
+                    false
+                }
                 Going::Browser => {
                     to_browser(&navigation_app, next);
                     false
                 }
+                Going::Nowhere => false,
             })
-            // A link that asks for a new window: a page the copy holds opens in the view.
+            // A link that asks for a new window: a page of the copy's hosts opens in the view.
             .on_new_window(move |next, _features| {
                 match going(&new_window, next.as_str()) {
-                    Going::Stay => {
+                    Going::Stay | Going::Note => {
                         if let Some(view) = new_window_app.get_webview(OFFLINE_VIEW) {
                             let _ = view.navigate(next);
                         }
                     }
+                    Going::Online(page) => to_browser(&new_window_app, &page),
                     Going::Browser => to_browser(&new_window_app, &next),
+                    Going::Nowhere => {}
                 }
                 NewWindowResponse::Deny
             })
@@ -699,7 +724,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_held_pages_in_the_view_and_leaves_the_rest_to_the_browser() {
+    fn keeps_held_pages_in_the_view_notes_others_of_its_hosts_and_leaves_the_rest_to_the_browser() {
         let index = Index {
             hosts: vec!["builds.example.org".to_owned()],
             answers: vec![Saved {
@@ -717,9 +742,25 @@ mod tests {
             going(&store, "https://builds.example.org/lq/planner#gear"),
             Going::Stay
         );
+        // A page of the copy's hosts it does not hold: the note, in the view.
         assert_eq!(
             going(&store, "https://builds.example.org/lq/notes"),
-            Going::Browser
+            Going::Note
+        );
+        // Its "Open online": the browser, for a page of the copy's hosts only.
+        assert_eq!(
+            going(
+                &store,
+                "https://open-online.atlas.invalid/?url=https%3A%2F%2Fbuilds.example.org%2Flq%2Fnotes"
+            ),
+            Going::Online(Url::parse("https://builds.example.org/lq/notes").unwrap())
+        );
+        assert_eq!(
+            going(
+                &store,
+                "https://open-online.atlas.invalid/?url=https%3A%2F%2Felsewhere.example.net%2F"
+            ),
+            Going::Nowhere
         );
         assert_eq!(
             going(&store, "https://elsewhere.example.net/"),

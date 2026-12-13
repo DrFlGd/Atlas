@@ -35,6 +35,7 @@ import {
   type ImportTab,
 } from '../state/libraryView';
 import { openExport } from '../state/packFile';
+import { REPORT_BUTTON, exportOfflineReport, reportSavedLine } from '../state/offlineReport';
 import { pageKey } from '@atlas/importer-api';
 import { atOnceWords, useSiteFacts } from '../state/siteFacts';
 import { useAtlas } from '../state/store';
@@ -701,6 +702,7 @@ function Overview({
             </div>
           </Card>
         ) : null}
+        {downloads ? <OfflineReportCard row={row} /> : null}
         <Card label="Pack file" testId="import-pack-card">
           <div className="imp-heading imp-heading-2">
             <UiIcon name="cube" size={18} />
@@ -723,6 +725,105 @@ function Overview({
         </Card>
       </div>
     </div>
+  );
+}
+
+/**
+ * "Offline site", for a game that keeps an offline copy of its site (a
+ * build with downloads): "Export a report of the offline copy…" saves one
+ * ZIP file with what the copy holds, for whoever writes or fixes the site's
+ * rules file (`offlineReport.ts`). Nothing is sent anywhere.
+ */
+function OfflineReportCard({ row }: { row: ImportRow }) {
+  const { pack, live } = row;
+  const url = row.url ?? pack.url;
+  const [kept, setKept] = useState(false);
+  const [state, setState] = useState<
+    | { kind: 'idle' }
+    | { kind: 'saving' }
+    | { kind: 'saved'; line: string }
+    | { kind: 'failed'; message: string }
+  >({ kind: 'idle' });
+  useEffect(() => {
+    let current = true;
+    if (!desktop || !url) return;
+    desktop.offlineSite.facts(pack.id, url).then(
+      (facts) => {
+        if (current) setKept(facts.kept);
+      },
+      () => {
+        if (current) setKept(false);
+      },
+    );
+    return () => {
+      current = false;
+    };
+    // Looked at again when a session or job ends: it may have kept a copy.
+  }, [pack.id, url, live.state]);
+  if (!__ATLAS_DOWNLOADS__ || !kept) return null;
+  const save = () => {
+    setState({ kind: 'saving' });
+    exportOfflineReport({
+      packId: pack.id,
+      title: pack.title,
+      url: row.url,
+      importerId: pack.imported?.importerId ?? null,
+    }).then(
+      (saved) => {
+        setState(saved ? { kind: 'saved', line: reportSavedLine(saved) } : { kind: 'idle' });
+      },
+      (error: unknown) => {
+        setState({
+          kind: 'failed',
+          message: error instanceof Error ? error.message : String(error),
+        });
+      },
+    );
+  };
+  return (
+    <Card label="Offline site" testId="import-offline-card">
+      <div className="imp-heading imp-heading-2">
+        <UiIcon name="layers" size={18} />
+        <h2>Offline site</h2>
+        <span className="imp-grow" />
+        <span className="imp-heading-line">A copy of the site’s pages and their data</span>
+      </div>
+      <p className="imp-note-line">
+        To have a site’s rules file written or fixed, save a report of what the copy holds and send
+        it to whoever writes the file. It holds the copy’s list of addresses, its data files, the
+        pages kept as “Offline site only”, the rules file in use and the activity log’s lines about
+        the copy. It is saved on this computer only.
+      </p>
+      <div className="imp-row">
+        <button
+          type="button"
+          className="button button-small"
+          data-testid="import-offline-report"
+          disabled={state.kind === 'saving'}
+          onClick={save}
+        >
+          <UiIcon name="save" size={14} /> {REPORT_BUTTON}
+        </button>
+      </div>
+      {state.kind === 'saving' ? (
+        <p className="imp-note-line" role="status" data-testid="import-offline-report-state">
+          Making the report…
+        </p>
+      ) : state.kind === 'saved' ? (
+        <div
+          className="imp-note imp-note-accent"
+          role="status"
+          data-testid="import-offline-report-state"
+        >
+          <UiIcon name="check" size={18} />
+          <span className="imp-note-text">{state.line}</span>
+        </div>
+      ) : state.kind === 'failed' ? (
+        <p className="download-error" role="alert" data-testid="import-offline-report-state">
+          {state.message}
+        </p>
+      ) : null}
+    </Card>
   );
 }
 

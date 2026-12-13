@@ -11,6 +11,7 @@ import {
   readRulesForm,
   sameValue,
   setInText,
+  setSettingInText,
   valueInWords,
   waysWith,
   type FormGroup,
@@ -423,5 +424,59 @@ describe('against the shipped file', () => {
     expect(problemIsFor(setting, 'parts[0].reading')).toBe(true);
     expect(problemIsFor(setting, 'parts[0].reading.pause')).toBe(false);
     expect(problemIsFor(setting, null)).toBe(false);
+  });
+});
+
+describe('the Offline site of a part that keeps one', () => {
+  /** A made-up guide site that keeps an offline copy, as shipped (every page kept). */
+  const GUIDES = {
+    format: 'atlas-site-rules',
+    version: 1,
+    minor: 2,
+    site: { id: 'lantern-builds', name: 'Lantern Builds', hosts: ['builds.example.org'] },
+    parts: [
+      {
+        type: 'guide',
+        reader: 'rules',
+        start: '/{game}',
+        pages: { include: ['/{game}/guides/*'] },
+        contents: { from: 'links' },
+        order: { from: 'menu' },
+        article: { content: '#guide-text' },
+        reading: { ways: ['window', 'browse'] },
+        offline: { scripts: true, hosts: ['files.example.org'], everyPage: true },
+      },
+    ],
+  };
+
+  it('offers the switch to keep every page only where the part keeps a copy', () => {
+    const { setting } = settingOf(text(GUIDES), 'parts[0].offline.everyPage');
+    expect(setting.value).toBe(true);
+    expect(setting.within?.title).toBe('Offline site');
+    expect(setting.control.type).toBe('yesNo');
+    expect(() => settingOf(SHIPPED_TEXT, 'parts[0].offline.everyPage')).toThrow();
+  });
+
+  it('says the minor version the switch needs, and shows the shipped value to put back', () => {
+    const plain = structuredClone(GUIDES) as Record<string, unknown> & typeof GUIDES;
+    delete (plain as { minor?: number }).minor;
+    delete (plain.parts[0]!.offline as { everyPage?: boolean }).everyPage;
+    const before = text(plain);
+    expect(parseSiteRules(before).ok).toBe(true);
+    const { group, setting } = settingOf(before, 'parts[0].offline.everyPage');
+    // Turned on, the file says "minor": 2, which the checker needs; nothing else changes.
+    const on = setSettingInText(before, setting, true, group.base.length);
+    expect(parseSiteRules(on).ok).toBe(true);
+    expect(JSON.parse(on)).toEqual({
+      ...plain,
+      minor: 2,
+      parts: [{ ...plain.parts[0], offline: { ...plain.parts[0]!.offline, everyPage: true } }],
+    });
+    // Against the shipped file it differs when turned off, and goes back to the shipped value.
+    const off = setSettingInText(text(GUIDES), setting, false, group.base.length);
+    const compared = compareWithShipped(read(off), GUIDES).get('parts[0].offline.everyPage')!;
+    expect(compared).toEqual({ shipped: true, changed: true });
+    const back = putBackText(off, group, setting, compared);
+    expect(JSON.parse(back)).toEqual(GUIDES);
   });
 });

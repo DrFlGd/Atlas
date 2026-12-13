@@ -51,7 +51,8 @@ import {
 } from '../state/windowRows';
 import { useImportStatus } from '../state/importStatus';
 import { isActive, isOver, type OpenPage, type QueueEntry } from '../state/jobQueue';
-import { JOB_STATUS_WORDS, diagnosticsLines } from '../state/jobWords';
+import { shownJobName, useJobSites } from '../state/jobSites';
+import { JOB_STATUS_WORDS, diagnosticsLines, sitesList, type JobSite } from '../state/jobWords';
 import { openSiteRules, showLibraryAdd } from '../state/libraryView';
 import { downloadLabel, gameTitle, runDone, sessionRun, videosNowText } from '../state/nowLine';
 import { WAY_WORDS, atOnceWords, hostOf, pauseWords, useSiteFacts } from '../state/siteFacts';
@@ -517,7 +518,7 @@ export function DownloadsScreen() {
                           {entry.job.state === 'cancelled'
                             ? `Stopped, ${count(entry.job.saved)} kept`
                             : `${count(entry.job.saved)} downloaded${entry.job.bytes ? `, ${formatBytes(entry.job.bytes)}` : ''}`}
-                          {entry.kind === 'photos' && entry.job.failed > 0
+                          {entry.kind !== 'images' && entry.job.failed > 0
                             ? `, ${count(entry.job.failed)} could not be kept`
                             : ''}
                         </span>
@@ -941,6 +942,9 @@ function JobItem({
       : null;
   const answers = d ? Object.entries(d.answers).sort(([a], [b]) => a.localeCompare(b)) : [];
   const failedCount = job.failed?.length ?? 0;
+  const sites = useJobSites(job.what);
+  const name = shownJobName(job, sites);
+  const several = sites !== null && sites.length > 1;
   return (
     <li
       className={active ? 'downloads-job' : 'downloads-job downloads-job-waiting'}
@@ -957,6 +961,7 @@ function JobItem({
         {editing === 'name' ? (
           <RenameJob
             job={job}
+            shown={name}
             onDone={() => {
               setEditing(null);
             }}
@@ -965,11 +970,12 @@ function JobItem({
           <JobTitle
             packId={packId}
             testId="saved-job-name"
+            about={several ? sitesList(sites).join('\n') : undefined}
             otherwise={() => {
               setMore(true);
             }}
           >
-            {job.name}
+            {name}
           </JobTitle>
         )}
         {active && d && d.pagesFound > 0 ? (
@@ -1071,7 +1077,7 @@ function JobItem({
               type="button"
               className="icon-button"
               data-testid="saved-job-up"
-              aria-label={`Move ${job.name} earlier`}
+              aria-label={`Move ${name} earlier`}
               title="Earlier"
               onClick={() => {
                 moveJob(job.id, -1);
@@ -1083,7 +1089,7 @@ function JobItem({
               type="button"
               className="icon-button"
               data-testid="saved-job-down"
-              aria-label={`Move ${job.name} later`}
+              aria-label={`Move ${name} later`}
               title="Later"
               onClick={() => {
                 moveJob(job.id, 1);
@@ -1097,7 +1103,7 @@ function JobItem({
           type="button"
           className="icon-button"
           aria-expanded={more}
-          aria-label={`More about ${job.name}`}
+          aria-label={`More about ${name}`}
           title="What it reads, its choices, Rename, Change and Remove"
           data-testid="saved-job-more"
           onClick={() => {
@@ -1194,7 +1200,7 @@ function JobItem({
       ) : null}
       {!active || more ? (
         <p className="downloads-job-lines muted" data-testid="saved-job-text">
-          {jobText(job.what)}
+          {jobText(job.what, sites)}
           {job.left && job.left.length > 0 && !active
             ? ` ${count(job.left.length)} left from last time: it reads those when it runs again.`
             : ''}
@@ -1208,6 +1214,7 @@ function JobItem({
       {failedCount > 0 && (more || !inQueue) && !active ? <FailedPages job={job} /> : null}
       {more || editing === 'what' || removing ? (
         <div className="downloads-job-more" data-testid="saved-job-details">
+          {several ? <JobSites sites={sites} /> : null}
           {job.last && !active ? (
             <p className="muted" data-testid="saved-job-last">
               Last session {localDate(job.last.at)}: {job.last.text}
@@ -1390,6 +1397,17 @@ function FailedPages({ job }: { job: ImportJob }) {
   );
 }
 
+/** Every site (and game) a job of several reads, with its pages: under More, as under the pointer. */
+function JobSites({ sites }: { sites: readonly JobSite[] }) {
+  return (
+    <ul className="downloads-job-sites muted" data-testid="saved-job-sites" aria-label="Its sites">
+      {sitesList(sites).map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
 /** A job that is over, under "Done today": what it brought, and the way to its import. */
 function DoneJob({
   job,
@@ -1404,6 +1422,8 @@ function DoneJob({
   const packMade = (entry.message ?? '').includes('Pack file written');
   // A job with no import yet: its title shows what it read.
   const [more, setMore] = useState(false);
+  const sites = useJobSites(job.what);
+  const several = sites !== null && sites.length > 1;
   return (
     <li
       className="downloads-done-row"
@@ -1416,11 +1436,12 @@ function DoneJob({
         <JobTitle
           packId={packId}
           testId="saved-job-name"
+          about={several ? sitesList(sites).join('\n') : undefined}
           otherwise={() => {
             setMore(!more);
           }}
         >
-          {job.name}
+          {shownJobName(job, sites)}
         </JobTitle>
         <span className="visually-hidden" data-testid="saved-job-status">
           {JOB_STATUS_WORDS[entry.status]}
@@ -1438,9 +1459,16 @@ function DoneJob({
         ) : null}
         {more ? (
           <span className="downloads-done-line muted" data-testid="saved-job-text">
-            {jobText(job.what)}
+            {jobText(job.what, sites)}
           </span>
         ) : null}
+        {more && several
+          ? sitesList(sites).map((line) => (
+              <span key={line} className="downloads-done-line muted" data-testid="saved-job-site">
+                {line}
+              </span>
+            ))
+          : null}
         <span className="imp-row downloads-done-actions">
           {state !== 'finished' ? <StateChip state={state} /> : null}
           {packMade ? <Chip tone="ok">Pack file made</Chip> : null}
@@ -1518,7 +1546,7 @@ function DownloadItem({
         {job.state === 'running' ? (
           <>
             <span className="muted" data-testid="downloads-job-count">
-              {entry.kind === 'photos'
+              {entry.kind !== 'images'
                 ? picturesLine(job)
                 : `${count(job.done)} of ${count(job.total)}`}
               , {downloadPercent(job)}%

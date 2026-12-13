@@ -269,7 +269,14 @@ export function downloadsOf(
   return jobs
     .filter((entry) => entry.packId === packId)
     .map((entry) => ({
-      noun: entry.kind === 'photos' ? (wiki ? 'pictures' : 'photos') : 'map images',
+      noun:
+        entry.kind === 'offline'
+          ? 'offline site pictures'
+          : entry.kind === 'photos'
+            ? wiki
+              ? 'pictures'
+              : 'photos'
+            : 'map images',
       job: entry.job,
     }));
 }

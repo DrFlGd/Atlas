@@ -19,7 +19,7 @@ const LOOK_AGAIN_MS = 400;
 
 /** What the line above the view says in full, when pointed at. */
 const ABOUT =
-  'Saved with the game. Nothing reaches the internet. Links to pages that were not saved open in your browser.';
+  'Saved with the game. Nothing reaches the internet. A link to a page of the site that was not saved shows a note with Open online; links to other sites open in your browser.';
 
 /**
  * "Offline site" in the reader's page area: a line that says what is shown,

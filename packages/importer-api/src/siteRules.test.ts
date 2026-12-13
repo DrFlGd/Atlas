@@ -88,8 +88,10 @@ describe('the guide', () => {
     // And a video part, a part that keeps the site's own look, a part with rules for answers,
     // and a part whose menu names its sections. And a part with an offline copy of the site.
     // And the limits of reading, the pace and sizes of pictures, a built-in reader's pages and
-    // limits, and the stills and frames of a video site.
-    expect(blocks.length).toBe(32);
+    // limits, and the stills and frames of a video site. And a file that follows a type of page
+    // only from some pages (`pages.onlyFrom`), and one whose offline copy takes the pictures
+    // a data file names (`offline.dataPictures`).
+    expect(blocks.length).toBe(34);
   });
 
   it('has every JSON example valid: a whole file as it is, a part inside the smallest file', () => {
@@ -181,7 +183,7 @@ describe('versions of the format', () => {
         {
           field: 'minor',
           message:
-            'is 3: this file uses version 1.3 of the format, and this app reads up to 1.1. A newer version of the app reads it',
+            'is 3: this file uses version 1.3 of the format, and this app reads up to 1.2. A newer version of the app reads it',
         },
       ],
     });

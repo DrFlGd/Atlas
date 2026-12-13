@@ -3236,6 +3236,118 @@ pub async fn import_keep_offline<R: Runtime>(
     .await
 }
 
+/// Every address the offline copy of game `pack_id` holds, for the web app
+/// to find the data files that name pictures (`offline.dataPictures` of a
+/// site rules file, see `offline/pictures.rs`).
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn offline_site_kept(
+    library: LibraryState<'_>,
+    pack_id: String,
+) -> Result<Vec<String>, String> {
+    let library = Arc::clone(&library);
+    blocking(move || {
+        Ok(library
+            .pack_folder(&pack_id)
+            .map(|dir| crate::offline::pictures::kept_addresses(&dir))
+            .unwrap_or_default())
+    })
+    .await
+}
+
+/// The text of the answer the offline copy of game `pack_id` holds at
+/// `url` (a data file that names pictures); none where it holds none.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn offline_site_data(
+    library: LibraryState<'_>,
+    pack_id: String,
+    url: String,
+) -> Result<Option<String>, String> {
+    let library = Arc::clone(&library);
+    blocking(move || match library.pack_folder(&pack_id) {
+        Some(dir) => crate::offline::pictures::data_text(&dir, &url),
+        None => Ok(None),
+    })
+    .await
+}
+
+/// Fetches the pictures at `addresses` that the offline copy of game
+/// `pack_id` does not hold yet, on the copy's hosts, as a download job of
+/// their own, and adds them to the copy (see `tiles/manager/offline.rs`).
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn offline_pictures_start(
+    manager: Manager<'_>,
+    library: LibraryState<'_>,
+    pack_id: String,
+    addresses: Vec<String>,
+) -> Result<Snapshot, String> {
+    if addresses.is_empty() || addresses.len() > crate::offline::pictures::MAX_PICTURES {
+        return Err("No pictures to fetch, or too many.".to_owned());
+    }
+    library.check_changeable(&pack_id)?;
+    let manager = Arc::clone(&manager);
+    blocking(move || manager.start_offline_pictures(&pack_id, &addresses)).await
+}
+
+/// Asks where to save a report of the offline copy of game `pack_id` (one
+/// ZIP file, see `offline/report.rs`) and writes it there, from what the
+/// game's folder holds, the activity log's lines about the copy and what
+/// the web app knows of the site (`ask`). Nothing is sent anywhere. `None`
+/// when the dialog was closed.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn offline_report_save<R: Runtime>(
+    window: Webview<R>,
+    library: LibraryState<'_>,
+    pack_id: String,
+    suggested_name: String,
+    ask: crate::offline::report::ReportAsk,
+) -> Result<Option<crate::offline::report::SavedReport>, String> {
+    use crate::offline::report;
+    let library = Arc::clone(&library);
+    let Some(dir) = library.pack_folder(&pack_id) else {
+        return Err("The game is not in the Library.".to_owned());
+    };
+    let looked = dir.clone();
+    if !blocking(move || Ok(crate::offline::store::read_index(&looked).is_some())).await? {
+        return Err("This game keeps no offline copy of its site.".to_owned());
+    }
+    let dialog = file_dialog(&window, "Save the report of the offline copy")
+        .set_file_name(safe_file_name_or(&suggested_name, "offline-report.zip"))
+        .add_filter("ZIP file", &["zip"]);
+    let Some(path) = chosen_path(|done| dialog.save_file(done)).await? else {
+        return Ok(None);
+    };
+    blocking(move || {
+        let lines = ActivityLog::global()
+            .read_recent(50_000, 16 << 20)
+            .map(|recent| recent.lines)
+            .unwrap_or_default();
+        let home = std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .ok();
+        let log = crate::offline::store::Store::read(&dir)
+            .map(|copy| report::offline_lines(&lines, &pack_id, &copy, home.as_deref()))
+            .unwrap_or_default();
+        let made_at = activity::timestamp(std::time::SystemTime::now());
+        let saved = report::save(&dir, &pack_id, &ask, &log, &made_at, &path)?;
+        activity::info(
+            Area::Import,
+            format!(
+                "Saved a report of the offline copy of {} as {}: {} files, {} answers left out",
+                short(&pack_id),
+                short(&saved.name),
+                saved.files,
+                saved.left_out
+            ),
+        );
+        Ok(Some(saved))
+    })
+    .await
+}
+
 /// Whether the game `pack_id` keeps an offline copy of its site that holds
 /// the page at `url`, and this system opens it.
 #[tauri::command]

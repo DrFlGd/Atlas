@@ -103,6 +103,12 @@ export interface Setting {
    * permission from a site); none for a setting that stands alone.
    */
   within?: SettingSet;
+  /**
+   * The minor version of the format the field needs (`SITE_RULES_MINOR`
+   * when it came): a file that sets it says so with `"minor"`, which
+   * {@link setSettingInText} raises to it.
+   */
+  minor?: number;
   /** Its value in the text; undefined when the text does not have it. */
   value: unknown;
 }
@@ -132,6 +138,12 @@ export const ANSWER_ACTION_WORDS: Record<AnswerAction, string> = {
 export const ANSWERS_SET: SettingSet = {
   title: 'When the site answers with an error',
   hint: 'What this app does for this site when it answers with one of these codes, or does not answer. A code left unset follows Settings, “When a site answers with an error”. Tries and waits, and other codes, are set in the JSON view.',
+};
+
+/** The settings of the offline copy of the site (`offline`), for a part that keeps one. */
+export const OFFLINE_SET: SettingSet = {
+  title: 'Offline site',
+  hint: 'The copy of the site, with its own scripts, that Atlas on Windows shows in the Offline site. Its hosts, tools and what it hides are set in the JSON view.',
 };
 
 /** The settings of the permission a site gave (`reading.permission`), in a file of the person's. */
@@ -292,6 +304,8 @@ const ALSO_WORDS: Record<string, string> = {
   'layout.headings': 'the size and length of lines made headings',
   'menu.headings': 'which elements are the titles of the home page’s blocks',
   'licence.stated': 'where a page states its licence',
+  offline:
+    'the offline copy of the site (its hosts, tools, what it hides and the pictures its data files name)',
   answers: 'what this app does for other answers, or how often and how long it tries again',
 };
 
@@ -949,6 +963,24 @@ export function readRulesForm(text: string): RulesFormRead {
             pages: part.type !== 'map',
             permission: true,
           }),
+          ...(isObject(part.offline)
+            ? [
+                {
+                  field: `${field}.offline.everyPage`,
+                  path: [...base, 'offline', 'everyPage'],
+                  label: 'Keep every page of the game',
+                  hint: 'Every page under the game’s address is kept in the offline copy, besides the pages read. A page with no text this app reads, such as a planner, is kept there alone, listed in Guides as “Offline site only”. Pages to sign in, search and news are best left out in the JSON view.',
+                  control: {
+                    type: 'yesNo' as const,
+                    yes: 'Yes: every page under the game’s address',
+                    no: 'No: the pages read, and the tools',
+                    unset: 'Not set: the pages read, and the tools',
+                  },
+                  within: OFFLINE_SET,
+                  minor: 2,
+                },
+              ]
+            : []),
           {
             field: `${field}.licence`,
             path: [...base, 'licence'],
@@ -1088,6 +1120,31 @@ export function setInText(text: string, path: FieldPath, value: unknown, floor =
   // No object to put it in: the object is made, with the field in it.
   if (typeof key !== 'string') return text;
   return setInText(text, parentPath, { [key]: value }, floor);
+}
+
+/**
+ * The text with a setting set to `value` ({@link setInText}), and the
+ * file's `minor` raised to the minor version the setting's field needs,
+ * where it says less: the checker refuses a field of a newer minor version
+ * in a file that does not say it.
+ */
+export function setSettingInText(
+  text: string,
+  setting: Pick<Setting, 'path' | 'minor'>,
+  value: unknown,
+  floor = 0,
+): string {
+  const next = setInText(text, setting.path, value, floor);
+  return value === undefined || setting.minor === undefined ? next : withMinor(next, setting.minor);
+}
+
+/** The text with `minor` at least `minor`. */
+function withMinor(text: string, minor: number): string {
+  const root = parsed(text);
+  if (!isObject(root)) return text;
+  const said = root.minor;
+  if (typeof said === 'number' && said >= minor) return text;
+  return setInText(text, ['minor'], minor);
 }
 
 // ---------------------------------------------------------------------------
@@ -1264,7 +1321,7 @@ export function putBackText(
   setting: Setting,
   shipped: ShippedSetting,
 ): string {
-  return setInText(text, setting.path, shipped.shipped, group.base.length);
+  return setSettingInText(text, setting, shipped.shipped, group.base.length);
 }
 
 // ---------------------------------------------------------------------------

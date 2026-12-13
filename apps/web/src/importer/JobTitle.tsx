@@ -13,14 +13,18 @@ export function JobTitle({
   tab = 'overview',
   otherwise,
   testId,
+  about,
 }: {
   children: ReactNode;
   packId: string | null;
   tab?: ImportTab;
   otherwise?: () => void;
   testId?: string;
+  /** Said first under the pointer: every site and game it reads, say, where the title names a few. */
+  about?: string;
 }) {
   const opens = packId !== null || otherwise !== undefined;
+  const does = packId !== null ? 'Opens its import' : opens ? 'Shows more about it' : undefined;
   return (
     <button
       type="button"
@@ -28,7 +32,7 @@ export function JobTitle({
       data-testid={testId}
       data-opens={packId !== null ? 'import' : opens ? 'details' : undefined}
       disabled={!opens}
-      title={packId !== null ? 'Opens its import' : opens ? 'Shows more about it' : undefined}
+      title={about ? (does ? `${about}\n\n${does}` : about) : does}
       onClick={() => {
         if (packId !== null) openImport(packId, tab);
         else otherwise?.();

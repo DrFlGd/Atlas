@@ -124,6 +124,38 @@ describe('the offline section of a wiki or guide part', () => {
     expect(fields(fetched)).toEqual(['parts[0].offline']);
   });
 
+  it('keeps every page of the game when everyPage says so, a field of version 1.2', () => {
+    const every = fileWith({ scripts: true, everyPage: true });
+    // A file of 1.1 that uses it says it needs 1.2, in one problem.
+    expect(problems(every)).toEqual([
+      {
+        field: 'parts[0].offline.everyPage',
+        message:
+          'is a field of version 1.2 of the format: the file says so with "minor": 2 (keep every page)',
+      },
+    ]);
+    expect(problems({ ...every, minor: 2 })).toEqual([]);
+    expect(problems({ ...fileWith({ scripts: true, everyPage: false }), minor: 2 })).toEqual([]);
+    expect(fields({ ...fileWith({ scripts: true, everyPage: 'yes' }), minor: 2 })).toEqual([
+      'parts[0].offline.everyPage',
+    ]);
+  });
+
+  it('takes the words of a page not found, a field of version 1.2', () => {
+    const words = fileWith({ scripts: true }, (part) => {
+      part.article = { content: '#guide-text', missingWords: ['Page not found'] };
+    });
+    expect(fields(words)).toEqual(['parts[0].article.missingWords']);
+    expect(problems({ ...words, minor: 2 })).toEqual([]);
+    const many = fileWith({ scripts: true }, (part) => {
+      part.article = {
+        content: '#guide-text',
+        missingWords: Array.from({ length: 11 }, (_, n) => `Not here ${n}`),
+      };
+    });
+    expect(fields({ ...many, minor: 2 })).toEqual(['parts[0].article.missingWords']);
+  });
+
   it('is only for a wiki or guide part', () => {
     const file = {
       format: 'atlas-site-rules',
