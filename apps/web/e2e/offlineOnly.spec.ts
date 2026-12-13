@@ -11,8 +11,9 @@ import { expect, test } from './layout';
  * guides marked `offlineOnly`. The menu and the page tree mark them, such a
  * page opens in the Offline site where the shell shows one (or says why
  * not), the import's Pages tab lists them under a filter of their own, and
- * the rules file's settings have the switch under "Offline site".
- * Everything is made up: Lantern Quest, read from a made-up build site
+ * the rules file's settings have the switch under "Offline site". The
+ * import's Overview saves a report of the copy for whoever writes the
+ * site's rules file. Everything is made up: Lantern Quest, read from a made-up build site
  * (builds.example.org).
  *
  * Set ATLAS_OFFLINE_ONLY_SHOTS to a folder to keep screenshots there.
@@ -62,7 +63,18 @@ const RULES = {
       order: { from: 'menu' },
       article: { content: '#guide-text', title: 'h1' },
       reading: { ways: ['window', 'browse'] },
-      offline: { scripts: true, hosts: ['files.example.org'], everyPage: true },
+      offline: {
+        scripts: true,
+        hosts: ['files.example.org'],
+        everyPage: true,
+        dataPictures: [
+          {
+            data: ['https://files.example.org/planner/data.json'],
+            ids: ['items[*][1]'],
+            address: 'https://files.example.org/icons/{id}.png',
+          },
+        ],
+      },
     },
   ],
 };
@@ -136,6 +148,29 @@ export default {
 };
 `;
 
+/**
+ * The same importer, saying the offline copy its rules file asks for (as an
+ * importer of rules files does once they are applied), with the pictures
+ * its planner's data file names and no tool pages to open.
+ */
+const LANTERN_WITH_COPY = LANTERN_IMPORTER.replace(
+  "pageReader: '() => null',",
+  `pageReader: '() => null',
+  siteInfo: (url) =>
+    url.startsWith(SITE)
+      ? {
+          key: 'builds.example.org',
+          ways: ['window', 'browse'],
+          offline: {
+            hosts: ['builds.example.org', 'files.example.org'],
+            tools: [],
+            hide: [],
+            pictures: ${JSON.stringify(RULES.parts[0]!.offline.dataPictures)},
+          },
+        }
+      : null,`,
+);
+
 interface Call {
   command: string;
   url?: string;
@@ -144,10 +179,10 @@ interface Call {
 const calls = async (page: Page) => (await mock(page)).offline.calls as Call[];
 
 /** Adds Lantern Quest from its made-up site, whose copy holds `held`, and shows its Guides. */
-async function addLantern(page: Page, held: string[] | null) {
+async function addLantern(page: Page, held: string[] | null, source = LANTERN_IMPORTER) {
   await setUp(page, undefined, {
     pages: { [SITE]: '<!doctype html><html><body><h1>Lantern Quest</h1></body></html>' },
-    importers: [{ id: 'lantern-builds', title: 'Lantern builds', source: LANTERN_IMPORTER }],
+    importers: [{ id: 'lantern-builds', title: 'Lantern builds', source }],
   });
   if (held) {
     await page.evaluate((pages) => {
@@ -264,5 +299,104 @@ test('switches keeping every page of a game in the rules file’s settings, agai
   await setting.getByTestId('rules-form-put-back').click();
   await expect(setting.getByTestId('rules-form-shipped')).toHaveCount(0);
   await expect(setting.getByRole('combobox')).toHaveValue('yes');
+  expect(realErrors(errors)).toEqual([]);
+});
+
+const DATA = 'https://files.example.org/planner/data.json?v=4';
+
+test('saves a report of the offline copy from the import’s Overview, for whoever writes the rules file', async ({
+  page,
+}) => {
+  test.skip(!DOWNLOADS_BUILD, 'Only Atlas Importer keeps offline copies.');
+  const errors = collectErrors(page);
+  await addLantern(
+    page,
+    [SITE, PLANNER, DATA, 'https://files.example.org/icons/7.png'],
+    LANTERN_WITH_COPY,
+  );
+  await page.evaluate((data) => {
+    (
+      window as unknown as {
+        __mockShell: { offline: { data: Record<string, Record<string, string>> } };
+      }
+    ).__mockShell.offline.data = {
+      lq: { [data]: JSON.stringify({ items: { lantern: [0, 7], wick: [1, 8], plain: [2] } }) },
+    };
+  }, DATA);
+  const view = await openImport(page, 'lq', 'overview');
+  const card = view.getByTestId('import-offline-card');
+  const button = card.getByTestId('import-offline-report');
+  await expect(button).toHaveText('Export a report of the offline copy…');
+  await card.scrollIntoViewIfNeeded();
+  await shots(page, 'importer-offline-report-button');
+  await shots(page, 'importer-offline-report-card', card);
+
+  await button.click();
+  const said = card.getByTestId('import-offline-report-state');
+  await expect(said).toHaveText(
+    /^Saved the report lq-offline-report-\d{4}-\d{2}-\d{2}\.zip: 14 files of the copy; 238 other answers, such as pictures and scripts, counted in report\.json but not included\. Send it to whoever writes the site’s rules file\.$/u,
+  );
+  const reports = (await mock(page)).offline.reports as {
+    packId: string;
+    suggestedName: string;
+    ask: {
+      title: string;
+      apps: { name: string; id?: string }[];
+      site: { name: string; host: string };
+      rules: { name: string; own: boolean; comesWith: string | null; text: string };
+      tools: string[];
+      dataPictures: { files: string[]; named: string[] }[];
+    };
+  }[];
+  expect(reports).toHaveLength(1);
+  const [report] = reports;
+  expect(report!.packId).toBe('lq');
+  expect(report!.suggestedName).toMatch(/^lq-offline-report-\d{4}-\d{2}-\d{2}\.zip$/u);
+  expect(report!.ask.title).toBe('Lantern Quest');
+  expect(report!.ask.apps.map((app) => app.id ?? app.name)).toEqual([
+    expect.any(String),
+    'lantern-builds',
+  ]);
+  expect(report!.ask.site).toEqual({ name: 'Lantern Builds', host: 'builds.example.org' });
+  expect(report!.ask.rules).toMatchObject({
+    name: 'lantern-builds.atlas-site.json',
+    own: false,
+    comesWith: 'Lantern builds',
+  });
+  expect(JSON.parse(report!.ask.rules.text)).toMatchObject({ site: { id: 'lantern-builds' } });
+  // The pictures the copy's data file names, held or not, read from the copy alone.
+  expect(report!.ask.dataPictures).toEqual([
+    expect.objectContaining({
+      files: [DATA],
+      named: ['https://files.example.org/icons/7.png', 'https://files.example.org/icons/8.png'],
+    }),
+  ]);
+  await shots(page, 'importer-offline-report-saved', card);
+
+  // The dialog closed: nothing is said. The shell failing: its words.
+  await page.evaluate(() => {
+    (
+      window as unknown as { __mockShell: { offline: { reportDialog: string } } }
+    ).__mockShell.offline.reportDialog = 'closed';
+  });
+  await button.click();
+  await expect(said).toHaveCount(0);
+  await page.evaluate(() => {
+    (
+      window as unknown as { __mockShell: { offline: { reportDialog: string } } }
+    ).__mockShell.offline.reportDialog = 'fails';
+  });
+  await button.click();
+  await expect(said).toHaveText('Could not save lq-offline-report.zip: the disk is full.');
+  expect(realErrors(errors)).toEqual([]);
+});
+
+test('offers no report for a game that keeps no offline copy', async ({ page }) => {
+  test.skip(!DOWNLOADS_BUILD, 'Only Atlas Importer keeps offline copies.');
+  const errors = collectErrors(page);
+  await addLantern(page, null, LANTERN_WITH_COPY);
+  const view = await openImport(page, 'lq', 'overview');
+  await expect(view.getByTestId('import-pack-card')).toBeVisible();
+  await expect(view.getByTestId('import-offline-card')).toHaveCount(0);
   expect(realErrors(errors)).toEqual([]);
 });

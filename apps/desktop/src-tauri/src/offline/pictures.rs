@@ -63,6 +63,19 @@ fn file_of(url: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// The record, in `incoming` ([`INCOMING_DIR`]), that the picture at
+/// `url` was not found on the site.
+pub fn missing_marker(incoming: &Path, url: &str) -> PathBuf {
+    let mut marker = incoming.join(file_of(url)).into_os_string();
+    marker.push(MISSING_SUFFIX);
+    PathBuf::from(marker)
+}
+
+/// Whether the picture at `url` was not found on the site, as a job recorded it in `incoming`.
+pub fn recorded_missing(incoming: &Path, url: &str) -> bool {
+    missing_marker(incoming, url).is_file()
+}
+
 /// Every address the copy of the game in `pack` holds; none without a copy.
 pub fn kept_addresses(pack: &Path) -> Vec<String> {
     store::read_index(pack)
@@ -126,12 +139,10 @@ pub fn wanted(pack: &Path, addresses: &[String]) -> Result<Vec<Wanted>, String> 
         if held.contains(url.as_str()) || !seen.insert(url.clone()) {
             continue;
         }
-        let file = file_of(&url);
-        let mut marker = incoming.join(&file).into_os_string();
-        marker.push(MISSING_SUFFIX);
-        if Path::new(&marker).is_file() {
+        if recorded_missing(&incoming, &url) {
             continue;
         }
+        let file = file_of(&url);
         out.push(Wanted { url, file });
     }
     Ok(out)

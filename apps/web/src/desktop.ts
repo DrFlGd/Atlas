@@ -907,6 +907,42 @@ export interface OfflineKept {
   bytes: number;
 }
 
+/**
+ * What the app knows of a game and its site for a report of its offline
+ * copy (`ReportAsk` of the shell's `offline/report.rs`): the apps and their
+ * versions, the site, its rules file in use, its tool pages and the
+ * pictures its data files name.
+ */
+export interface OfflineReportAsk {
+  title: string;
+  address: string;
+  apps: { name: string; id?: string; version: string }[];
+  site: { name: string; host: string } | null;
+  rules: { name: string; own: boolean; comesWith: string | null; text: string } | null;
+  tools: string[];
+  dataPictures: {
+    data: string[];
+    ids: string[];
+    address: string;
+    /** The data files the copy holds for the entry. */
+    files: string[];
+    /** Every picture address they name. */
+    named: string[];
+  }[];
+}
+
+/** A report of an offline copy, saved (`SavedReport` of the shell). */
+export interface SavedOfflineReport {
+  /** The file's name. */
+  name: string;
+  /** Answers and pages in it. */
+  files: number;
+  /** Answers of the copy left out of it. */
+  leftOut: number;
+  /** The file's size. */
+  bytes: number;
+}
+
 /** Whether a game keeps an offline copy of its site that holds a page, and this system opens it. */
 export interface OfflineFacts {
   supported: boolean;
@@ -2163,6 +2199,19 @@ export interface DesktopBridge {
      */
     offlinePictures?(packId: string, addresses: readonly string[]): Promise<DownloadSnapshot>;
     /**
+     * Asks where to save a report of the offline copy of game `packId` (one
+     * ZIP file, `suggestedName` offered) and saves it: the copy's index,
+     * its JSON answers, the pages kept as "Offline site only", the rules
+     * file in use and the activity log's lines about the copy. Nothing is
+     * sent anywhere. Null when the dialog was closed. Only in a build with
+     * downloads.
+     */
+    offlineReport?(
+      packId: string,
+      suggestedName: string,
+      ask: OfflineReportAsk,
+    ): Promise<SavedOfflineReport | null>;
+    /**
      * Brings the page window of `slot` to the front, because the person
      * asked to see it ("Show its window"): false when it is not open.
      */
@@ -2867,6 +2916,12 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
               call<DownloadSnapshot>('offline_pictures_start', {
                 packId,
                 addresses: [...addresses],
+              }),
+            offlineReport: (packId: string, suggestedName: string, ask: OfflineReportAsk) =>
+              call<SavedOfflineReport | null>('offline_report_save', {
+                packId,
+                suggestedName,
+                ask,
               }),
           }
         : {}),

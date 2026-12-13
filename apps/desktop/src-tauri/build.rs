@@ -188,6 +188,7 @@ const DOWNLOAD_COMMANDS: &[&str] = &[
     "offline_site_kept",
     "offline_site_data",
     "offline_pictures_start",
+    "offline_report_save",
     "import_fetch_look_file",
     "import_keep_look_text",
     "download_settings_get",

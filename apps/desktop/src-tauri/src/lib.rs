@@ -319,6 +319,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         commands::offline_site_kept,
         commands::offline_site_data,
         commands::offline_pictures_start,
+        commands::offline_report_save,
         commands::import_fetch_look_file,
         commands::import_keep_look_text,
         commands::download_settings_get,
