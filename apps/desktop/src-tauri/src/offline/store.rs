@@ -916,7 +916,10 @@ mod tests {
             .replace("&amp;", "&");
         assert_eq!(open_online_of(&online).as_deref(), Some(url.as_str()));
         assert_eq!(open_online_of("https://builds.example.org/?url=x"), None);
-        assert_eq!(open_online_of("http://open-online.atlas.invalid/?url=x"), None);
+        assert_eq!(
+            open_online_of("http://open-online.atlas.invalid/?url=x"),
+            None
+        );
         assert_eq!(open_online_of("https://open-online.atlas.invalid/"), None);
     }
 
