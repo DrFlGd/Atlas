@@ -172,6 +172,16 @@ export const SETTINGS = {
   wikiPageLinks: (importerId: string, key: string) => `wikiPageLinks:${importerId}:${key}`,
   /** The start of the keys of {@link SETTINGS.wikiPageLinks}, to read them all. */
   wikiPageLinksOf: (importerId: string) => `wikiPageLinks:${importerId}:`,
+  /**
+   * What a site said of a wiki's page when it was last read, by its page
+   * key: its `ETag`, `Last-Modified`, revision and a hash of its text, for
+   * "Check for changes" (see `pageMarks.ts`). A record per page.
+   */
+  wikiPageMarks: (importerId: string, key: string) => `wikiPageMarks:${importerId}:${key}`,
+  /** The start of the keys of {@link SETTINGS.wikiPageMarks}, to read them all. */
+  wikiPageMarksOf: (importerId: string) => `wikiPageMarks:${importerId}:`,
+  /** What the last "Check for changes" of an import found, by its game id (see `importChanges.ts`). */
+  importChanges: (packId: string) => `importChanges:${packId}`,
   /** Other names of a wiki's pages read: the page key asked, with the address the page was read from. */
   wikiOtherNames: (importerId: string) => `wikiOtherNames:${importerId}`,
   /** Pages of a wiki the person left out. */

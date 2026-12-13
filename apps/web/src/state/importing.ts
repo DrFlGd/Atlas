@@ -26,6 +26,7 @@ import {
   ownPageReaderOf,
   pageKey,
   readsInWindow,
+  revisionOfPage,
   pageMeasureStep,
   pageTilesFit,
   readsAsGeneral,
@@ -102,6 +103,7 @@ import {
   type ImportReport,
   type Listing,
   type OfflineAsk,
+  type FetchConditions,
   type ShellFetchedPage,
   type StoredPage,
 } from '../desktop';
@@ -162,6 +164,7 @@ import {
   type PageLayouts,
 } from './pageLayouts';
 import { fetchPagePictures } from './pagePictures';
+import { flushPageMarks, notePageMark, pageHash, type PageMark } from './pageMarks';
 import {
   fetchSessionStyles,
   gameOfSite,
@@ -1585,6 +1588,8 @@ async function fetchPage(
   const named = fetchAddresses(fetcher, url);
   if (!named.ok) return { state: 'failed', message: named.message };
   const fetched: FetchedPage[] = [];
+  /** The answer to the page's own first address, for what its site said of it. */
+  let first: ShellFetchedPage | null = null;
   const stop = (message: string): PageRead => {
     report({ importerId: importer.id, outcome: 'failed', message });
     return { state: 'refused', message };
@@ -1606,23 +1611,29 @@ async function fetchPage(
         fetched.push(before);
         continue;
       }
-      const limits = limitsOf(importer, address);
-      const asked = await askAsApp(shell, address, id, limits, undefined, pace, {
-        importerId: importer.id,
-        page: true,
-        ...(note ? { note } : {}),
-      });
-      if (asked.kind === 'cancelled') return { state: 'cancelled' };
-      if (asked.kind === 'kept-off') return { state: 'failed', message: keptOffMessage(address) };
-      if (asked.kind === 'refused') return stop(asked.refusal);
-      if (asked.kind === 'failed') return { state: 'failed', message: asked.message };
-      if (asked.kind === 'robots')
-        return { state: 'failed', message: robotsStopMessage(address, limits, false) };
-      const answer = asked.answer;
-      if (asked.skipped && [401, 403, 407, 451].includes(answer.status)) {
-        return { state: 'failed', message: asked.skipped };
+      // The page's own answer that "Check for changes" got just before, when it had changed.
+      let answer = at === 0 ? takePrefetched(id, address) : undefined;
+      if (!answer) {
+        const limits = limitsOf(importer, address);
+        const asked = await askAsApp(shell, address, id, limits, undefined, pace, {
+          importerId: importer.id,
+          page: true,
+          ...(note ? { note } : {}),
+        });
+        if (asked.kind === 'cancelled') return { state: 'cancelled' };
+        if (asked.kind === 'kept-off') return { state: 'failed', message: keptOffMessage(address) };
+        if (asked.kind === 'refused') return stop(asked.refusal);
+        if (asked.kind === 'failed') return { state: 'failed', message: asked.message };
+        if (asked.kind === 'robots')
+          return { state: 'failed', message: robotsStopMessage(address, limits, false) };
+        answer = asked.answer;
+        if (asked.skipped && [401, 403, 407, 451].includes(answer.status)) {
+          return { state: 'failed', message: asked.skipped };
+        }
       }
-      const { retryAfter: _, ...page } = answer;
+      if (at === 0) first = answer;
+      // What the site says of the answer is kept beside the page, never in its data.
+      const { retryAfter: _, etag: _etag, lastModified: _modified, ...page } = answer;
       fetched.push(page);
       if (live(id)) anchoredPages.keep(id, url, address, page);
       // An address besides the page's own (a wiki's site information) is the same for its other
@@ -1639,7 +1650,31 @@ async function fetchPage(
   if (data.length > MAX_PAGE_DATA_CHARS) {
     return { state: 'failed', message: 'The page provided more data than this app accepts.' };
   }
-  return { state: 'ready', data };
+  // What the site said of the page, kept for "Check for changes" once the page is saved.
+  const revision = revisionOfPage(fetcher, url, fetched);
+  const own = first;
+  const mark: NonNullable<Extract<PageRead, { state: 'ready' }>['mark']> = {
+    ...(own?.etag ? { etag: own.etag } : {}),
+    ...(own?.lastModified ? { lastModified: own.lastModified } : {}),
+    ...(revision ?? {}),
+    ...(own && own.status >= 200 && own.status < 300 ? { hash: await pageHash(own.text) } : {}),
+  };
+  return { state: 'ready', data, mark };
+}
+
+/**
+ * The answers "Check for changes" got for pages that changed, by session,
+ * by address: the session that reads those pages again takes each once,
+ * rather than asking the site for it a second time.
+ */
+const prefetchedOf = new Map<number, Map<string, ShellFetchedPage>>();
+
+/** The answer kept for `address` in session `id`, taken out; none when there is none. */
+function takePrefetched(id: number, address: string): ShellFetchedPage | undefined {
+  const kept = prefetchedOf.get(id);
+  const answer = kept?.get(address);
+  if (answer) kept!.delete(address);
+  return answer;
 }
 
 // ---------------------------------------------------------------------------
@@ -2720,6 +2755,10 @@ async function runPages(
     shownJob?: string;
     /** The videos the pages show, as chosen when they were read from Add (else as chosen now). */
     pageVideos?: PageVideoChoice | null;
+    /** The answers "Check for changes" got for the pages that changed, by address, to use once. */
+    prefetched?: ReadonlyMap<string, ShellFetchedPage>;
+    /** Hears what the site said of each page saved (see `pageMarks.ts`), for "Check for changes". */
+    onMark?: (url: string, mark: PageMark) => void;
   } = {},
 ): Promise<RunState | null> {
   const { update = false, firstPauseMs = 0, follow, show = true, job, shownJob } = options;
@@ -2744,6 +2783,9 @@ async function runPages(
   // A job's session goes on beside the session shown; any other takes over from it.
   const id = job ? -++lastJobSession : ++session;
   if (job) jobSessions.set(id, job);
+  if (options.prefetched && options.prefetched.size > 0) {
+    prefetchedOf.set(id, new Map(options.prefetched));
+  }
   if (job && shownJob !== undefined && pendingShownJob === shownJob) {
     pendingShownJob = null;
     shownJobRun = id;
@@ -2934,6 +2976,15 @@ async function runPages(
             if (kept) await keepOfflineAfter(shell, importer, url, outcome.packId, id, window);
           }
           if (importer.fetch && outcome.kind === 'done') {
+            // What the site said of the page, for "Check for changes": a hash of what a window read.
+            const mark: PageMark = {
+              url,
+              at: new Date().toISOString(),
+              ...read.mark,
+              ...(read.mark?.hash ? {} : { hash: await pageHash(read.data) }),
+            };
+            notePageMark(importer.id, mark);
+            options.onMark?.(url, mark);
             // The game shown takes in the page now and then during a long go.
             packWritten(outcome.packId, { duringGo: true });
             const { links = [], menuLinks = [], writtenAgain = [], pageAddress } = outcome;
@@ -3162,6 +3213,7 @@ async function runPages(
   // for what follows its pages (style sheets); removing the job ends it.
   const final = await run.run().finally(() => {
     jobRuns.delete(id);
+    prefetchedOf.delete(id);
   });
   if (currentRun === run) currentRun = null;
   // The window kept for the go's pages closes with it, however it ended.
@@ -3182,6 +3234,7 @@ async function runPages(
   }
   // The links of the pages read, written every few seconds during the go, are all written now.
   void flushWikiNotes();
+  void flushPageMarks();
   // The pictures of the pages added, once the pages are all read: one download a game.
   const withPictures = new Set(
     final.pages.flatMap(({ state }) =>
@@ -5497,6 +5550,9 @@ export async function runJobPages(
     shownJob?: string;
     /** The videos the pages show, as chosen in Add when the pages were read now. */
     pageVideos?: PageVideoChoice | null;
+    /** For "Check for changes": the answers it got for the pages that changed, and what each page saved said. */
+    prefetched?: ReadonlyMap<string, ShellFetchedPage>;
+    onMark?: (url: string, mark: PageMark) => void;
   } = {},
 ): Promise<RunState | null> {
   const importers = await loadImporters();
@@ -5527,6 +5583,8 @@ export async function runJobPages(
         job: options.job,
         ...(options.shownJob ? { shownJob: options.shownJob } : {}),
         ...(options.pageVideos !== undefined ? { pageVideos: options.pageVideos } : {}),
+        ...(options.prefetched ? { prefetched: options.prefetched } : {}),
+        ...(options.onMark ? { onMark: options.onMark } : {}),
       })
     : startRun(checked, leftOut, settings);
 }
@@ -5741,6 +5799,134 @@ export async function readWikiContents(source: WikiSource): Promise<string | nul
     return null;
   }
   return listingFailure(read.run, result);
+}
+
+// ---------------------------------------------------------------------------
+// "Check for changes" on an import (see `importChanges.ts`)
+
+/** How asking for one address for "Check for changes" ended. */
+export type ChangesAnswer =
+  /** An answer: a success, a 304, or an error code its rule skips (`skipped` says so). */
+  | { kind: 'answer'; answer: ShellFetchedPage; skipped: string | null }
+  /** It could not be asked, or had no answer: the page is not checked (`message` says why). */
+  | { kind: 'failed'; message: string }
+  /** An answer stopped the session, as it would stop any session (a refusal, a person check). */
+  | { kind: 'stopped'; message: string }
+  /** The job was removed, or paused, meanwhile. */
+  | { kind: 'cancelled' };
+
+/** Asking the site of one game for its changes, in a session of a job's own. */
+export interface ChangesAsker {
+  /**
+   * Asks for `address` as the app asks for every page ({@link askAsApp}:
+   * the site's rules file, `robots.txt`, the pause, which a 304 counts for
+   * too, the app's own name, the rules of its answers), saying what it has
+   * of the page already (`conditions`), when given.
+   */
+  ask(address: string, conditions?: FetchConditions): Promise<ChangesAnswer>;
+  /** Ends its session: what it waits for ends at once. */
+  end(): void;
+}
+
+/**
+ * The session in which "Check for changes" asks the site of a game whose
+ * pages `importer` reads, for a job (`job` hears its answers); `stopped`
+ * says when its job was paused.
+ */
+export function changesAsker(
+  importer: AtlasImporter,
+  pageUrl: string,
+  job: JobSessionHooks,
+  stopped: () => boolean,
+): ChangesAsker {
+  const shell = desktop;
+  const id = -++lastJobSession;
+  jobSessions.set(id, job);
+  const pauseMs = sitePauseMs(importer, pageUrl);
+  return {
+    async ask(address, conditions) {
+      if (!shell) return { kind: 'failed', message: 'This app cannot read pages here.' };
+      if (!live(id) || stopped()) return { kind: 'cancelled' };
+      const limits = limitsOf(importer, address);
+      try {
+        const asked = await askAsApp(
+          shell,
+          address,
+          id,
+          limits,
+          { ask: (at) => shell.tiles.fetchPage(at, conditions), pauseMs },
+          undefined,
+          { importerId: importer.id, page: true },
+        );
+        switch (asked.kind) {
+          case 'answer':
+            return asked;
+          case 'cancelled':
+            return { kind: 'cancelled' };
+          case 'kept-off':
+            return { kind: 'failed', message: keptOffMessage(address) };
+          case 'robots':
+            return { kind: 'failed', message: robotsStopMessage(address, limits, false) };
+          case 'failed':
+            return { kind: 'failed', message: asked.message };
+          case 'refused':
+            report({ importerId: importer.id, outcome: 'failed', message: asked.refusal });
+            return { kind: 'stopped', message: asked.refusal };
+        }
+      } catch (error) {
+        if (!live(id)) return { kind: 'cancelled' };
+        return { kind: 'failed', message: `It could not be asked: ${errorText(error)}` };
+      }
+    },
+    end() {
+      jobSessions.delete(id);
+      rateStopped.delete(id);
+      sharedAnswers.forget(id);
+    },
+  };
+}
+
+/** How the pages of a site are read, for "Check for changes": the way, those offered, and its rules file's choice. */
+export async function changesWayOf(
+  importer: AtlasImporter,
+  url: string,
+): Promise<{ way: ReadingWay; ways: readonly ReadingWay[]; conditional: boolean }> {
+  const site = await readingOf(importer, url);
+  const info = site?.info ?? siteInfoOf(importer, url);
+  const way: ReadingWay = site?.way ?? (fetcherFor(importer, 'map', url) ? 'fetch' : 'window');
+  return {
+    way,
+    ways: site?.info.ways ?? (importer.fetch ? ['fetch'] : []),
+    conditional: info.conditionalRequests !== false,
+  };
+}
+
+/**
+ * Reads a wiki's contents again for "Check for changes", in a session of
+ * its job (`job`), as "Read the contents again" reads it: the pages it
+ * lists, kept with the wiki's notes; or why it could not be read.
+ */
+export async function readContentsForChanges(
+  importerId: string,
+  address: string,
+  job: JobSessionHooks,
+): Promise<{ pages: ListedPage[] } | { problem: string; stopped?: boolean }> {
+  const importer = (await loadImporters()).find((one) => one.id === importerId);
+  if (!importer?.games) return { problem: 'The importer of this wiki gives no contents page.' };
+  const read = await readListings(
+    [{ url: address, importer, reading: 'game' }],
+    'update',
+    undefined,
+    job,
+  );
+  if (!read) return { problem: 'The contents were not read.', stopped: true };
+  const result = read.results[0];
+  if (result?.ok && 'pages' in result) return { pages: result.pages };
+  const state = read.run.pages[0]?.state;
+  return {
+    problem: result && !result.ok ? result.message : 'The contents gave no list of pages.',
+    ...(state?.kind === 'failed' && state.cause === 'refused' ? { stopped: true } : {}),
+  };
 }
 
 /**

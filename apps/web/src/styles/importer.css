@@ -3041,3 +3041,29 @@
 .downloads-job-head > .muted {
   flex: none;
 }
+
+/* "Changes on the site": what the last check for changes found, with its lists. */
+.changes-found {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+}
+.changes-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.changes-list summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.changes-list ul {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+  max-height: 220px;
+  overflow: auto;
+}
+.changes-list li {
+  padding: 2px 0;
+}

@@ -174,7 +174,7 @@ describe('versions of the format', () => {
     expect(checkSiteRules({ ...SMALLEST, minor: 0 }).ok).toBe(true);
     const newer = checkSiteRules({
       ...SMALLEST,
-      minor: 3,
+      minor: 4,
       parts: [{ ...SMALLEST.parts[0], laterField: true }],
     });
     expect(newer).toEqual({
@@ -183,7 +183,7 @@ describe('versions of the format', () => {
         {
           field: 'minor',
           message:
-            'is 3: this file uses version 1.3 of the format, and this app reads up to 1.2. A newer version of the app reads it',
+            'is 4: this file uses version 1.4 of the format, and this app reads up to 1.3. A newer version of the app reads it',
         },
       ],
     });

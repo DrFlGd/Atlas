@@ -16,6 +16,13 @@
 //! the connections to a site are kept and used again between its pages.
 //! It keeps no cookies, and asks for compressed answers (gzip), as any
 //! program does; what is handed back is the text as the site meant it.
+//!
+//! "Check for changes" on an import asks a page again with what the site
+//! said of it last time (`If-None-Match` with its `ETag`,
+//! `If-Modified-Since` with its `Last-Modified`, see [`Conditions`]): a
+//! site that answers 304 has not changed the page, and nothing is read.
+//! Those two headers are the only ones a request may add, and each answer
+//! hands back the site's `ETag` and `Last-Modified` for next time.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -48,6 +55,52 @@ pub struct FetchedPage {
     /// be whole. Left out of the answer when false.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cut: bool,
+    /// The `ETag` the site gave the answer, for asking again only if it
+    /// changed. Left out of the answer when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    /// The `Last-Modified` the site gave the answer. Left out when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_modified: Option<String>,
+}
+
+/// What the app says it has of a page already, to be answered 304 when
+/// the page has not changed: the site's own `ETag` and `Last-Modified`
+/// from the last answer, sent back as they came.
+#[derive(Clone, Debug, Default, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Conditions {
+    pub if_none_match: Option<String>,
+    pub if_modified_since: Option<String>,
+}
+
+/// The longest value of a condition sent back: what a site gives is short.
+const MAX_CONDITION_CHARS: usize = 512;
+
+impl Conditions {
+    /// The headers to add: each value as the site gave it, when it is one a
+    /// header can carry (visible ASCII and spaces, not too long). A value
+    /// that is not is left out, so the page is asked for in full.
+    fn headers(&self) -> Vec<(header::HeaderName, header::HeaderValue)> {
+        let usable = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| {
+                    !value.is_empty()
+                        && value.len() <= MAX_CONDITION_CHARS
+                        && value.bytes().all(|b| b == b' ' || b.is_ascii_graphic())
+                })
+                .and_then(|value| header::HeaderValue::from_str(value).ok())
+        };
+        [
+            (header::IF_NONE_MATCH, usable(&self.if_none_match)),
+            (header::IF_MODIFIED_SINCE, usable(&self.if_modified_since)),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| value.map(|value| (name, value)))
+        .collect()
+    }
 }
 
 /// The site of a host: without a leading `www.`, lowercase.
@@ -137,11 +190,21 @@ fn shared_client() -> reqwest::Result<Client> {
 }
 
 /// Fetches `address`: its answer, whatever the status, or why there is none.
+/// The app asks through [`fetch_page_if`]; the tests ask this way.
+#[cfg(test)]
 pub async fn fetch_page(address: &str) -> Result<FetchedPage, String> {
-    let (url, mut response) = request(
+    fetch_page_if(address, &Conditions::default()).await
+}
+
+/// Fetches `address`: its answer, whatever the status, or why there is none,
+/// saying what the app has of it already (`conditions`): a site whose page
+/// has not changed answers 304, with no text.
+pub async fn fetch_page_if(address: &str, conditions: &Conditions) -> Result<FetchedPage, String> {
+    let (url, mut response) = request_with(
         address,
         "text/html, application/json;q=0.9, application/xml;q=0.8, text/*;q=0.5",
         TIMEOUT,
+        &conditions.headers(),
     )
     .await?;
     let head = Head::of(&response);
@@ -180,6 +243,8 @@ pub async fn fetch_page(address: &str) -> Result<FetchedPage, String> {
         text: String::from_utf8_lossy(&body).into_owned(),
         retry_after: head.retry_after,
         cut,
+        etag: head.etag,
+        last_modified: head.last_modified,
     })
 }
 
@@ -190,6 +255,8 @@ pub(crate) struct Head {
     /// Lowercase, without parameters; empty when absent.
     pub content_type: String,
     pub retry_after: Option<String>,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
 }
 
 impl Head {
@@ -215,6 +282,10 @@ impl Head {
                 })
                 .unwrap_or_default(),
             retry_after: text_header(header::RETRY_AFTER),
+            etag: text_header(header::ETAG)
+                .filter(|value| !value.is_empty() && value.len() <= MAX_CONDITION_CHARS),
+            last_modified: text_header(header::LAST_MODIFIED)
+                .filter(|value| !value.is_empty() && value.len() <= MAX_CONDITION_CHARS),
         }
     }
 }
@@ -226,6 +297,17 @@ pub(crate) async fn request(
     address: &str,
     accept: &str,
     timeout: Duration,
+) -> Result<(Url, reqwest::Response), String> {
+    request_with(address, accept, timeout, &[]).await
+}
+
+/// [`request`], with headers of its own added to each request (the
+/// conditions of [`fetch_page_if`]; nothing else is ever added).
+pub(crate) async fn request_with(
+    address: &str,
+    accept: &str,
+    timeout: Duration,
+    extra: &[(header::HeaderName, header::HeaderValue)],
 ) -> Result<(Url, reqwest::Response), String> {
     let url = Url::parse(address.trim()).map_err(|_| "That is not a web address.".to_owned())?;
     if !is_allowed(&url) {
@@ -240,19 +322,17 @@ pub(crate) async fn request(
         if left.is_zero() {
             return Err("The site did not answer in time.".to_owned());
         }
-        let response = client
-            .get(at.clone())
-            .header(header::ACCEPT, accept)
-            .timeout(left)
-            .send()
-            .await
-            .map_err(|error| {
-                if error.is_timeout() {
-                    "The site did not answer in time.".to_owned()
-                } else {
-                    "The site could not be reached.".to_owned()
-                }
-            })?;
+        let mut asked = client.get(at.clone()).header(header::ACCEPT, accept);
+        for (name, value) in extra {
+            asked = asked.header(name.clone(), value.clone());
+        }
+        let response = asked.timeout(left).send().await.map_err(|error| {
+            if error.is_timeout() {
+                "The site did not answer in time.".to_owned()
+            } else {
+                "The site could not be reached.".to_owned()
+            }
+        })?;
         let location = response
             .status()
             .is_redirection()
@@ -366,6 +446,60 @@ mod tests {
         assert!(!exact.cut);
         // Not cut: the field is left out of the answer.
         assert!(!serde_json::to_string(&page).unwrap().contains("cut"));
+    }
+
+    #[tokio::test]
+    async fn sends_back_what_the_site_said_and_hands_over_a_304() {
+        ensure_crypto();
+        let server = MockServer::start(Arc::new(|path, count| match (path, count) {
+            ("/wiki/Bells", 0) => Reply {
+                body: "<p>Ring</p>".into(),
+                ..Reply::status(200)
+            }
+            .header("Content-Type", "text/html")
+            .header("ETag", "\"v1\"")
+            .header("Last-Modified", "Tue, 01 Dec 2026 10:00:00 GMT"),
+            ("/wiki/Bells", _) => Reply::status(304).header("ETag", "\"v1\""),
+            _ => Reply::status(404),
+        }))
+        .await;
+        let first = fetch_page(&server.url("/wiki/Bells")).await.unwrap();
+        assert_eq!(first.etag.as_deref(), Some("\"v1\""));
+        assert_eq!(
+            first.last_modified.as_deref(),
+            Some("Tue, 01 Dec 2026 10:00:00 GMT")
+        );
+        let conditions = Conditions {
+            if_none_match: first.etag.clone(),
+            if_modified_since: first.last_modified.clone(),
+        };
+        let again = fetch_page_if(&server.url("/wiki/Bells"), &conditions)
+            .await
+            .unwrap();
+        assert_eq!(again.status, 304);
+        assert_eq!(again.text, "");
+        let seen = server.seen();
+        // The first request says nothing it does not have; the second sends back what the site said.
+        assert!(!seen[0].headers.contains_key("if-none-match"));
+        assert!(!seen[0].headers.contains_key("if-modified-since"));
+        assert_eq!(seen[1].headers["if-none-match"], "\"v1\"");
+        assert_eq!(
+            seen[1].headers["if-modified-since"],
+            "Tue, 01 Dec 2026 10:00:00 GMT"
+        );
+        for one in &seen {
+            assert_eq!(one.headers["user-agent"], USER_AGENT);
+            assert!(!one.headers.contains_key("cookie"));
+        }
+        // A value no header can carry is not sent: the page is asked for in full.
+        let odd = Conditions {
+            if_none_match: Some("a\nb".to_owned()),
+            if_modified_since: Some(String::new()),
+        };
+        assert!(odd.headers().is_empty());
+        // Nothing to say: left out of the answer.
+        let json = serde_json::to_string(&again).unwrap();
+        assert!(!json.contains("lastModified"), "{json}");
     }
 
     #[tokio::test]

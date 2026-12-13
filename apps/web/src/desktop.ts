@@ -323,7 +323,9 @@ export interface ImportReport {
     /** A video a page shows was not kept (it stays a link), or a site stopped the download. */
     | 'page-video-not-kept'
     /** A session reached a limit its site's rules file sets: `message` says which. */
-    | 'limit';
+    | 'limit'
+    /** "Check for changes" on an import ended: `changes` counts what it found, `message` how it asked. */
+    | 'changes-checked';
   packId?: string;
   mapId?: string;
   message?: string;
@@ -342,6 +344,8 @@ export interface ImportReport {
   picture?: PictureSummary;
   /** What a site answered, when it was an error code or no answer, and the rule that decided what came next. */
   answer?: AnswerReport;
+  /** What "Check for changes" found, in counts (never which pages). */
+  changes?: { changed: number; new: number; gone: number; unchanged: number; failed: number };
   /** A run's figures. */
   run?: {
     added?: number;
@@ -1754,6 +1758,20 @@ export interface ShellFetchedPage {
   contentType: string;
   text: string;
   retryAfter: string | null;
+  /** The site's `ETag` of the answer, when it gave one (for "Check for changes"). */
+  etag?: string;
+  /** The site's `Last-Modified` of the answer, when it gave one. */
+  lastModified?: string;
+}
+
+/**
+ * What "Check for changes" says it has of a page already: the site's own
+ * `ETag` and `Last-Modified` of the last answer, sent back as they came,
+ * so that a page that has not changed is answered 304.
+ */
+export interface FetchConditions {
+  ifNoneMatch?: string;
+  ifModifiedSince?: string;
 }
 
 /** How often the folder of kept packs is checked, besides after each change. */
@@ -1961,7 +1979,7 @@ export interface DesktopBridge {
      * as the app (see `fetching.ts` in the importer contract): the answer,
      * whatever its status. Rejects when the site could not be reached.
      */
-    fetchPage(url: string): Promise<ShellFetchedPage>;
+    fetchPage(url: string, conditions?: FetchConditions): Promise<ShellFetchedPage>;
     /**
      * Reads one whole picture of a map for an importer, as the app, and
      * keeps it until it is cut (`ImportContext.wholePicture`): the answer,
@@ -2791,7 +2809,8 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           setSettings: (settings) => call('download_settings_set', { settings }),
           pictureTiles: (request) => call('picture_tiles', { request }),
           cancelPicture: () => call('picture_cancel'),
-          fetchPage: (url) => call('import_fetch', { url }),
+          fetchPage: (url, conditions) =>
+            call('import_fetch', conditions ? { url, conditions } : { url }),
           fetchPicture: (url) => call('import_fetch_picture', { url }),
           fetchLookFile: (packId, url, file, most) =>
             call('import_fetch_look_file', { packId, url, file, most }),

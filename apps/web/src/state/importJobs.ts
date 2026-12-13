@@ -7,6 +7,8 @@ import { loadAddingDefaults, usedAdding } from './addingDefaults';
 import { isActive as downloadGoing } from './downloads';
 import { askSite, loadFindSites, useFind } from './findSources';
 import { isFollowLinks, type FollowLinks } from './followLinks';
+import { checkableGames, isChangesJob, runChangesJob, type ChangesJob } from './importChangesJob';
+import { EVERY_PAGE_WARNING } from './importChanges';
 import { titleFromAddress } from './gameChoice';
 import {
   gamesLeft,
@@ -96,8 +98,14 @@ import { SETTINGS, progressStore } from './services';
 
 /** What a job reads. */
 export type JobWhat =
-  /** Map pages, one go; `update`: those in the maps folder already are refreshed (Update). */
-  | { kind: 'pages'; site: string; pages: JobPage[]; update?: boolean }
+  /**
+   * Map pages, one go; `update`: those in the maps folder already are
+   * refreshed (Update). With `changes`, "Check for changes" of the games it
+   * names, all of one site (see `importChanges.ts`): `pages` then holds
+   * where each game is read from, for the queue and the person, and only
+   * what changed is read.
+   */
+  | { kind: 'pages'; site: string; pages: JobPage[]; update?: boolean; changes?: ChangesJob }
   /** Games of a site's list, one at a time (see `gameSession.ts`). */
   | {
       kind: 'games';
@@ -188,6 +196,10 @@ const plural = (count: number, one: string, many: string) =>
  * games (see `jobSites.ts`), named in place of the importer's name.
  */
 export function jobText(what: JobWhat, sites?: readonly JobSite[] | null): string {
+  if (what.kind === 'pages' && what.changes) {
+    const games = what.pages.map((page) => page.title);
+    return `Checks ${games.length === 1 ? games[0] : plural(games.length, 'game', 'games')} on ${what.site} for changes, and reads only the pages that changed and the new ones.`;
+  }
   if (what.kind === 'pages') {
     const where = sites && sites.length > 0 ? sitesInWords(sites) : what.site;
     return `Reads ${plural(what.pages.length, 'page', 'pages')} on ${where}.`;
@@ -206,6 +218,7 @@ export function jobText(what: JobWhat, sites?: readonly JobSite[] | null): strin
 
 /** The name a job gets when it is saved. */
 export function jobName(what: JobWhat): string {
+  if (what.kind === 'pages' && what.changes) return `${what.site}: check for changes`;
   return what.kind === 'pages'
     ? `${what.site}: ${plural(what.pages.length, 'page', 'pages')}`
     : `${what.site}: ${plural(what.games.length, 'game', 'games')}`;
@@ -234,7 +247,13 @@ export function keptJobs(value: unknown): ImportJob[] {
     })
     .slice(0, MAX_JOBS)
     .map((job) => {
-      const { follow, autoPack, left, once, going, interrupted, progress, failed, ...rest } = job;
+      const { follow, autoPack, left, once, going, interrupted, progress, failed, ...kept } = job;
+      // A check for changes names its games; one that names none is a plain job of its pages.
+      const what = kept.what;
+      const rest =
+        what.kind === 'pages' && what.changes !== undefined && !isChangesJob(what.changes)
+          ? { ...kept, what: (({ changes: _, ...plain }) => plain)(what) }
+          : kept;
       const place = (value: unknown): value is number =>
         typeof value === 'number' && Number.isInteger(value) && value >= 0;
       const keptFailed = Array.isArray(failed)
@@ -974,6 +993,17 @@ export async function showJobWindow(id: string): Promise<void> {
 function startOne(id: string, controls: JobControls): RunningJob {
   const job = get().jobs.find((one) => one.id === id);
   if (!job) throw new Error('The job is not kept any more.');
+  if (job.what.kind === 'pages' && job.what.changes) {
+    const first = job.what.pages[0];
+    void loadImporters().then((importers) => {
+      const importer = importers.find((one) => one.id === first?.importerId);
+      if (importer && first) sitePauses.set(siteOfJob(job.what), sitePauseMs(importer, first.url));
+    });
+    return runChangesJob(job.id, job.what.changes, controls, noteRun, (run) => {
+      if (run) jobRunsById.set(job.id, run);
+      else jobRunsById.delete(job.id);
+    });
+  }
   return job.what.kind === 'pages'
     ? runPagesJob(job, job.what, controls)
     : runGamesJob(job, job.what, controls);
@@ -1493,4 +1523,82 @@ export async function addBulkJobs(
   }
   if (options.start) for (const job of made) await startJob(job.id);
   return made.length;
+}
+
+// ---------------------------------------------------------------------------
+// "Check for changes" (see `importChanges.ts`)
+
+/**
+ * "Check for changes" on imports: a job of Downloads for each site, which
+ * checks its games one after the other and reads only what changed. A job
+ * of the same site kept from an earlier check is used again. Says what it
+ * started, and what it could not check; the number of jobs started.
+ */
+export async function checkForChanges(packIds?: readonly string[]): Promise<number> {
+  await loadJobs();
+  const games = await checkableGames(packIds);
+  const checkable = games.filter((game) => game.way !== 'browse');
+  if (checkable.length === 0) {
+    notify(
+      games.length > 0
+        ? 'These games are read only as you browse their sites, so Atlas cannot check them for changes.'
+        : packIds?.length === 1
+          ? 'This game was not read from a site Atlas can check for changes.'
+          : 'None of your games was read from a site Atlas can check for changes.',
+      'error',
+    );
+    return 0;
+  }
+  const bySite = new Map<string, typeof checkable>();
+  for (const game of checkable) bySite.set(game.site, [...(bySite.get(game.site) ?? []), game]);
+  let started = 0;
+  for (const [site, ofSite] of bySite) {
+    const what: JobWhat = {
+      kind: 'pages',
+      site,
+      pages: ofSite.map((game) => ({
+        url: game.start,
+        title: game.title,
+        importerId: game.importerId,
+      })),
+      changes: { packIds: ofSite.map((game) => game.packId) },
+    };
+    const kept = get().jobs.find(
+      (job) =>
+        job.what.kind === 'pages' &&
+        job.what.changes !== undefined &&
+        siteOfJob(job.what) === site &&
+        job.going === undefined,
+    );
+    let id = kept?.id ?? null;
+    if (kept) {
+      write(
+        get().jobs.map((job) =>
+          job.id === kept.id ? { ...job, what, updatedAt: new Date().toISOString() } : job,
+        ),
+      );
+    } else {
+      const job = await saveJob(what, { quiet: true, autoPack: false });
+      id = job?.id ?? null;
+    }
+    if (!id) continue;
+    await startJob(id);
+    started++;
+  }
+  if (started > 0) {
+    const every = checkable.some((game) => game.way === 'every-page');
+    notify(
+      `${checkable.length === 1 ? `Checking ${checkable[0]!.title}` : `Checking ${plural(checkable.length, 'game', 'games')}`} for changes in Downloads.${every ? ` ${EVERY_PAGE_WARNING}` : ''}`,
+      'info',
+      {
+        action: {
+          label: 'Open Downloads',
+          run: () => {
+            setDownloadsOpen(true);
+          },
+        },
+      },
+    );
+  }
+  return started;
 }

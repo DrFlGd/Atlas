@@ -43,6 +43,7 @@ import { loadImportVideos, useImportVideoRows, videoCounts } from '../state/impo
 import { usePageVideos } from '../state/pageVideos';
 import type { WikiFailure } from '../state/wikiNotes';
 import { ReaderRows } from './DownloadsScreen';
+import { ChangesCard } from './ChangesCard';
 import { SiteSettingsTab } from './SiteSettingsTab';
 import { VideosTab } from './VideosTab';
 import {
@@ -423,7 +424,9 @@ export function ImportView({ row, rows }: { row: ImportRow; rows: readonly Impor
         {shownTab === 'site' && __ATLAS_DOWNLOADS__ ? (
           <SiteSettingsTab row={row} rows={rows} />
         ) : null}
-        {shownTab === 'activity' ? <ActivityTab entries={activity} /> : null}
+        {shownTab === 'activity' ? (
+          <ActivityTab entries={activity} row={kind === 'wiki' && wiki ? row : null} />
+        ) : null}
       </div>
     </section>
   );
@@ -670,6 +673,9 @@ function Overview({
           <Lately entries={activity} />
         )}
         <Session row={row} />
+        {kind === 'wiki' && wiki && downloads ? (
+          <ChangesCard row={row} importerId={wiki.importerId} />
+        ) : null}
         {groups.length > 0 ? <Lately entries={activity} /> : null}
         {downloads && photos && photos.total > 0 ? (
           <Card label="Pictures" testId="import-pictures-card">
@@ -944,9 +950,13 @@ function Lately({ entries }: { entries: LogEntry[] | null }) {
 }
 
 /** The Activity tab: what the activity log says of this import, newest first. */
-function ActivityTab({ entries }: { entries: LogEntry[] | null }) {
+function ActivityTab({ entries, row }: { entries: LogEntry[] | null; row: ImportRow | null }) {
+  const downloads = useAtlas((s) => __ATLAS_DOWNLOADS__ && downloadsOffered(s));
   return (
     <div className="import-activity touch-scroll" data-scroll-root>
+      {row && downloads ? (
+        <ChangesCard row={row} importerId={row.pack.imported?.importerId ?? null} />
+      ) : null}
       <Card label="Activity" testId="import-activity">
         <Heading
           level={2}
