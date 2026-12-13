@@ -66,6 +66,7 @@ import {
   dataPathSteps,
   fillPieces,
   HOST_GAME_PIECE,
+  holdsNumberMark,
   isGameHost,
   pagePathProblem,
   patternProblem,
@@ -98,8 +99,9 @@ export const SITE_RULES_VERSION = 1;
  * The newest minor version of the format this app reads: version 1.0 is
  * every field of version 1 up to Atlas 1.0; 1.1 adds a host written `*.`
  * and a domain in `pictures.hosts` and `offline.hosts` (see
- * {@link fileHostProblem}); 1.2 adds `offline.everyPage` and
- * `article.missingWords` (see {@link minorTwoProblems}). A file that uses a field or a form added
+ * {@link fileHostProblem}); 1.2 adds `offline.everyPage`,
+ * `article.missingWords`, `pages.onlyFrom` and the mark `{number}` of an
+ * address pattern (see {@link minorTwoProblems}). A file that uses a field or a form added
  * later says so with `"minor"` (its minor version), so an app that does
  * not know that field refuses the file with one sentence that a newer app
  * reads it, rather than a problem for each field it does not know. A file
@@ -230,35 +232,103 @@ function wildcardMinorProblems(
 
 /**
  * The problems of the fields version 1.2 of the format adds
- * (`offline.everyPage`, `article.missingWords`) in a file that does not say
- * it uses 1.2: an older app would refuse each such field on its own, so
- * the file says `"minor": 2` and such an app refuses it in one sentence.
+ * (`offline.everyPage`, `article.missingWords`, `pages.onlyFrom`, and the
+ * mark `{number}` in an address pattern) in a file that does not say it
+ * uses 1.2: an older app would refuse each such field on its own, so the
+ * file says `"minor": 2` and such an app refuses it in one sentence.
+ * `parts` are the parts, or a reader's defaults, each with where it stands.
  */
 function minorTwoProblems(
   minor: number | undefined,
-  parts: readonly Record<string, unknown>[],
+  parts: readonly [Path, Record<string, unknown>][],
+  find?: { ways: readonly { include?: readonly string[] }[] },
 ): SiteRulesProblem[] {
   if ((minor ?? 0) >= 2) return [];
   const problems: SiteRulesProblem[] = [];
   const says = (field: string) =>
     `is a field of version 1.2 of the format: the file says so with "minor": 2 (${field})`;
-  parts.forEach((part, n) => {
+  // An address pattern with {number}, which 1.2 adds.
+  const marked = (at: Path, pattern: unknown) => {
+    if (typeof pattern === 'string' && holdsNumberMark(pattern)) {
+      problems.push({
+        field: fieldPath(at),
+        message:
+          'holds {number}, which version 1.2 of the format adds: the file says so with "minor": 2',
+      });
+    }
+  };
+  (find?.ways ?? []).forEach((way, w) => {
+    (way.include ?? []).forEach((one, m) => {
+      marked(['find', 'ways', w, 'include', m], one);
+    });
+  });
+  for (const [here, part] of parts) {
+    for (const [at, pattern] of patternsOf(part)) marked([...here, ...at], pattern);
+    const pages = part.pages as { onlyFrom?: unknown } | undefined;
+    if (pages?.onlyFrom !== undefined) {
+      problems.push({
+        field: fieldPath([...here, 'pages', 'onlyFrom']),
+        message: says('pages followed only from some pages'),
+      });
+    }
     const offline = part.offline as { everyPage?: unknown } | undefined;
     if (offline?.everyPage !== undefined) {
       problems.push({
-        field: fieldPath(['parts', n, 'offline', 'everyPage']),
+        field: fieldPath([...here, 'offline', 'everyPage']),
         message: says('keep every page'),
       });
     }
     const article = part.article as { missingWords?: unknown } | undefined;
     if (article?.missingWords !== undefined) {
       problems.push({
-        field: fieldPath(['parts', n, 'article', 'missingWords']),
+        field: fieldPath([...here, 'article', 'missingWords']),
         message: says('words of a page not found'),
       });
     }
-  });
+  }
   return problems;
+}
+
+/**
+ * The address patterns of a part (or of a reader's defaults), each with
+ * where it stands: `pages.include` and `exclude`, `pages.onlyFrom`, the
+ * pages of `menu.sections` and `article.toolLinks`.
+ */
+function patternsOf(part: Record<string, unknown>): [Path, unknown][] {
+  const found: [Path, unknown][] = [];
+  const list = (at: Path, patterns: readonly unknown[] | undefined) => {
+    (patterns ?? []).forEach((one, n) => {
+      found.push([[...at, n], one]);
+    });
+  };
+  const pages = part.pages as
+    | {
+        include?: unknown[];
+        exclude?: unknown[];
+        onlyFrom?: { pages?: unknown; from?: unknown[] }[];
+      }
+    | undefined;
+  list(['pages', 'include'], pages?.include);
+  list(['pages', 'exclude'], pages?.exclude);
+  (pages?.onlyFrom ?? []).forEach((rule, n) => {
+    found.push([['pages', 'onlyFrom', n, 'pages'], rule.pages]);
+    list(['pages', 'onlyFrom', n, 'from'], rule.from);
+  });
+  const menu = part.menu as
+    | { sections?: { page?: unknown; pages?: unknown[]; groups?: { pages?: unknown[] }[] }[] }
+    | undefined;
+  (menu?.sections ?? []).forEach((section, n) => {
+    found.push([['menu', 'sections', n, 'page'], section.page]);
+    list(['menu', 'sections', n, 'pages'], section.pages);
+    (section.groups ?? []).forEach((group, g) => {
+      list(['menu', 'sections', n, 'groups', g, 'pages'], group.pages);
+    });
+  });
+  const article = part.article as { toolLinks?: { address?: unknown }[] } | undefined;
+  (article?.toolLinks ?? []).forEach((link, n) => {
+    found.push([['article', 'toolLinks', n, 'address'], link.address]);
+  });
+  return found;
 }
 
 /** A host of a site's files: a host name, or `*.` and a domain (see {@link fileHostProblem}). */
@@ -1160,11 +1230,33 @@ const pageLimitsSchema = z.strictObject({
 
 export type PageLimits = z.infer<typeof pageLimitsSchema>;
 
+/** Entries `pages.onlyFrom` holds at most, and patterns of the pages it is followed from. */
+export const MAX_ONLY_FROM = 10;
+export const MAX_ONLY_FROM_PAGES = 20;
+
+/**
+ * One entry of `pages.onlyFrom` (version 1.2): a type of page followed only
+ * from some pages. A link to an address whose path `pages` matches is
+ * followed only where it is found on a page whose path one of `from`
+ * matches (a list of the site's best, say); found anywhere else, it is not
+ * followed (nor listed from a sitemap or a menu page `from` does not
+ * match). Both are address patterns matched against the path alone, so a
+ * pattern of `from` covers every further part of that page (`?page=2`).
+ * Such a page is still a page of the part, read when the owner ticks it or
+ * opens it as they browse.
+ */
+const onlyFromSchema = z.strictObject({
+  pages: pattern,
+  from: once(pattern, 'pattern').min(1).max(MAX_ONLY_FROM_PAGES),
+});
+export type OnlyFromRule = z.infer<typeof onlyFromSchema>;
+
 const pagesSchema = z.strictObject({
   include: z.array(pattern).min(1).max(20),
   exclude: z.array(pattern).max(50).optional(),
   query: once(queryName, 'parameter').max(20).optional(),
   limits: pageLimitsSchema.optional(),
+  onlyFrom: z.array(onlyFromSchema).min(1).max(MAX_ONLY_FROM).optional(),
 });
 
 /**
@@ -3628,7 +3720,7 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     }
     const pieces = startPieces(part);
     const onlyStartPieces = (path: Path, text: string) => {
-      for (const piece of piecesOf(text.replaceAll(MAP_LINK_ID_MARK, 'id')).pieces) {
+      for (const piece of piecesOf(text.replaceAll(MAP_LINK_ID_MARK, 'id'), true).pieces) {
         if (!pieces.includes(piece)) {
           add(path, `holds {${piece}}, which the part's start does not hold`);
         }
@@ -3685,6 +3777,18 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
     });
     (pages.exclude ?? []).forEach((pattern, n) => {
       onlyStartPieces([...at, 'pages', 'exclude', n], pattern);
+    });
+    (pages.onlyFrom ?? []).forEach((rule, n) => {
+      onlyStartPieces([...at, 'pages', 'onlyFrom', n, 'pages'], rule.pages);
+      rule.from.forEach((pattern, m) => {
+        onlyStartPieces([...at, 'pages', 'onlyFrom', n, 'from', m], pattern);
+        if (pattern === rule.pages) {
+          add(
+            [...at, 'pages', 'onlyFrom', n, 'from', m],
+            'is the same as pages: name the pages such a page is followed from, such as a list of the best',
+          );
+        }
+      });
     });
     (article.toolLinks ?? []).forEach((link, n) => {
       onlyStartPieces([...at, 'article', 'toolLinks', n, 'address'], link.address);
@@ -3817,6 +3921,11 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
       ...wildcardMinorProblems(full.value.minor, [
         [['readerDefaults', 'pictures', 'hosts'], full.value.readerDefaults.pictures?.hosts],
       ]),
+      ...minorTwoProblems(
+        full.value.minor,
+        [[['readerDefaults'], full.value.readerDefaults]],
+        full.value.find,
+      ),
       ...sameAsProblems(
         full.value.readerDefaults.pictures?.sameAs,
         ['readerDefaults', 'pictures', 'sameAs'],
@@ -3876,7 +3985,14 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
         [['parts', n, 'offline', 'hosts'], 'offline' in part ? part.offline?.hosts : undefined],
       ]),
     ),
-    ...minorTwoProblems(full.value.minor, full.value.parts),
+    ...minorTwoProblems(
+      full.value.minor,
+      full.value.parts.map((part, n): [Path, Record<string, unknown>] => [
+        ['parts', n],
+        part as Record<string, unknown>,
+      ]),
+      full.value.find,
+    ),
     ...siteFileProblems(full.value),
     ...findProblems(full.value.find, full.value),
   ];

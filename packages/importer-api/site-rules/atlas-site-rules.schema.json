@@ -1427,6 +1427,29 @@
                           }
                         },
                         "additionalProperties": false
+                      },
+                      "onlyFrom": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "pages": {
+                              "type": "string"
+                            },
+                            "from": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["pages", "from"],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": ["include"],
@@ -2412,6 +2435,29 @@
                           }
                         },
                         "additionalProperties": false
+                      },
+                      "onlyFrom": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "pages": {
+                              "type": "string"
+                            },
+                            "from": {
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["pages", "from"],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": ["include"],

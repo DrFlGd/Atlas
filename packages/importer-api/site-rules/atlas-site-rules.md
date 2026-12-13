@@ -110,7 +110,7 @@ Here `example-engine` stands for the name of a built-in reader of your Importer.
 
 **Strict by design.** A field this guide does not name, a value of the wrong form, or a version the Importer does not know makes it refuse the whole file and say which field is wrong. Nothing is guessed and nothing is half used.
 
-**Versions of the format.** This guide describes version 1.2 of the format: every field of version 1 up to Atlas 1.0, and what 1.1 and 1.2 added. `version` changes only for a change an older Importer could not read right, which no change has needed so far. A field added to the format later raises the minor version instead, and a file that uses such a field says so with `minor`: `"minor": 2` for a field of version 1.2. An Importer that reads up to an older minor version refuses such a file with one sentence, that a newer version of the app reads it, rather than a problem for each field it does not know; a file is still checked strictly at every minor version, so a limit an Importer does not know is never skipped. Leave `minor` out of a file that uses only the fields of 1.0 (it then counts as 0). A reader's defaults and a refusal take `minor` too. The minor versions so far: 0, every field of version 1 up to Atlas 1.0; 1, a host written `*.` and a domain in `pictures.hosts` and `offline.hosts` (see "Every host under a domain"), so a file that writes one says `"minor": 1`; 2, `offline.everyPage` (see "Every page of the game in the offline copy") and `article.missingWords`, so a file that writes either says `"minor": 2`.
+**Versions of the format.** This guide describes version 1.2 of the format: every field of version 1 up to Atlas 1.0, and what 1.1 and 1.2 added. `version` changes only for a change an older Importer could not read right, which no change has needed so far. A field added to the format later raises the minor version instead, and a file that uses such a field says so with `minor`: `"minor": 2` for a field of version 1.2. An Importer that reads up to an older minor version refuses such a file with one sentence, that a newer version of the app reads it, rather than a problem for each field it does not know; a file is still checked strictly at every minor version, so a limit an Importer does not know is never skipped. Leave `minor` out of a file that uses only the fields of 1.0 (it then counts as 0). A reader's defaults and a refusal take `minor` too. The minor versions so far: 0, every field of version 1 up to Atlas 1.0; 1, a host written `*.` and a domain in `pictures.hosts` and `offline.hosts` (see "Every host under a domain"), so a file that writes one says `"minor": 1`; 2, `offline.everyPage` (see "Every page of the game in the offline copy"), `article.missingWords`, `pages.onlyFrom` (see "A type of page followed only from some pages") and the mark `{number}` of an address pattern (see "Address patterns"), so a file that writes any of them says `"minor": 2`.
 
 ## Parts
 
@@ -170,18 +170,18 @@ A part with a built-in reader may leave out `reading`, `pictures`, `licence` and
 
 ### `reading`
 
-| Field             | Form                                                            | Meaning                                                                                                                                                                            |
-| ----------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ways`            | list of 1 to 3 of `fetch`, `window`, `browse`, each once        | The ways offered to the owner, the first being the one used unless they choose another                                                                                             |
-| `pauseMs`         | whole number of milliseconds, 0 or more                         | The pause each worker waits after a page. The reader's defaults supply the value when the site does not.                                                                           |
-| `concurrency`     | whole number, 1 or more                                         | The number of pages that may be read at once; in a window, each one has a window of its own. The default is 1.                                                                     |
-| `pause`           | legacy seconds field, 1 to 60                                   | Old files are still read: the value is converted to milliseconds. Use `pauseMs` in new files.                                                                                      |
-| `keepOff`         | list of at most 50 beginnings of addresses, such as `/private/` | Addresses the app never opens on its own for this site (see "Addresses the app keeps off, and a permission from the site")                                                         |
-| `permission`      | object with `from`, `on` and `allows`                           | In a file of the owner's only: the site's own permission for the app to read some addresses by itself where its `robots.txt` does not allow them (see the same section)            |
-| `answers`         | object of rules by code, such as `{"403": {"do": "stop"}}`      | What the app does when the site answers with an error code or not at all (see "When the site answers with an error"). Settings decides for every code the file leaves out          |
-| `waitSeconds`     | whole number of seconds, 30 to 900                              | How long a window of the app waits for a page to hand over what its reader reads before it says the page did not load. 300 when neither the file nor the reader says               |
-| `stopAfterNoData` | whole number, 1 to 20                                           | The pages in a row that end without what their reader reads before a session stops, so that a site that shows a check on every page is not opened page after page. 2 when left out |
-| `windowPauseMs`   | whole number of milliseconds, 0 or more                         | The pause before the window kept for a session moves to the next page of the same site, where `pauseMs` is not set. 1,000 when left out                                            |
+| Field             | Form                                                            | Meaning                                                                                                                                                                                                                                        |
+| ----------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ways`            | list of 1 to 3 of `fetch`, `window`, `browse`, each once        | The ways offered to the owner, the first being the one used unless they choose another                                                                                                                                                         |
+| `pauseMs`         | whole number of milliseconds, 0 or more                         | The pause each worker waits after a page, as written: the app sets no shorter or longer floor of its own (read by itself, it waits at least the `Crawl-delay` of `robots.txt`). The reader's defaults supply the value when the site does not. |
+| `concurrency`     | whole number, 1 or more                                         | The number of pages that may be read at once; in a window, each one has a window of its own. The default is 1.                                                                                                                                 |
+| `pause`           | legacy seconds field, 1 to 60                                   | Old files are still read: the value is converted to milliseconds. Use `pauseMs` in new files.                                                                                                                                                  |
+| `keepOff`         | list of at most 50 beginnings of addresses, such as `/private/` | Addresses the app never opens on its own for this site (see "Addresses the app keeps off, and a permission from the site")                                                                                                                     |
+| `permission`      | object with `from`, `on` and `allows`                           | In a file of the owner's only: the site's own permission for the app to read some addresses by itself where its `robots.txt` does not allow them (see the same section)                                                                        |
+| `answers`         | object of rules by code, such as `{"403": {"do": "stop"}}`      | What the app does when the site answers with an error code or not at all (see "When the site answers with an error"). Settings decides for every code the file leaves out                                                                      |
+| `waitSeconds`     | whole number of seconds, 30 to 900                              | How long a window of the app waits for a page to hand over what its reader reads before it says the page did not load. 300 when neither the file nor the reader says                                                                           |
+| `stopAfterNoData` | whole number, 1 to 20                                           | The pages in a row that end without what their reader reads before a session stops, so that a site that shows a check on every page is not opened page after page. 2 when left out                                                             |
+| `windowPauseMs`   | whole number of milliseconds, 0 or more                         | The pause before the window kept for a session moves to the next page of the same site, where `pauseMs` is not set. 1,000 when left out                                                                                                        |
 
 The three ways, as the owner sees them:
 
@@ -398,7 +398,7 @@ A part with `"reader": "rules"` and the type `wiki` or `guide` answers three que
 
 **What a page needs.** The general reader reads a saved page only when three things hold. "Try on a saved page" and the editor check them in this order and list each as done, missing or not checked yet, with what to change:
 
-1. **The host.** `site.hosts` holds the host the page was saved from, and the general reader reads that host. A file of the owner's may name the host of a wiki that one of the Importer's own readers reads: while it is switched on, it takes the place of that reader for that host, and before it is switched on the Sites screen says so, with every way and limit of the shipped file it leaves. Starting from a copy of that reader's defaults is often simpler, and the trial says which reader that is.
+1. **The host.** `site.hosts` holds the host the page was saved from, and the general reader reads that host. A file of the owner's may name the host of a wiki that one of the Importer's own readers reads: while it is switched on, it takes the place of that reader for that host, and before it is switched on the Site rules screen says so, with every way and limit of the shipped file it leaves. Starting from a copy of that reader's defaults is often simpler, and the trial says which reader that is.
 2. **The address.** The page's path is the part's `start`, its contents page, or a path `pages.include` fits and no `pages.exclude` does. The start is read as a page only when `pages.include` fits it too: for a page saved from a site's start address, `start` is `"/"` and `pages.include` holds `"/"`.
 3. **Where the title and text are.** `article.content` matches the element that holds the text, and `article.title` matches the page's heading.
 
@@ -423,12 +423,13 @@ The examples "New rules file…" starts from hold made-up values for all three, 
 
 ### `pages`
 
-| Field     | Needed | Form                                                       | Meaning                                                                                                    |
-| --------- | ------ | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `include` | yes    | list of 1 to 20 address patterns                           | The paths that are pages of this part                                                                      |
-| `exclude` | no     | list of at most 50 address patterns                        | Paths that are not, although `include` matches them: search, sign-in, news, the map                        |
-| `query`   | no     | list of parameter names                                    | Parameters after `?` that are part of a page's address. All others are dropped, as is everything after `#` |
-| `limits`  | no     | object with `linksAway`, `pagesPerSession`, `linksPerPage` | The limits of a session (next table)                                                                       |
+| Field      | Needed | Form                                                       | Meaning                                                                                                                                                  |
+| ---------- | ------ | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `include`  | yes    | list of 1 to 20 address patterns                           | The paths that are pages of this part                                                                                                                    |
+| `exclude`  | no     | list of at most 50 address patterns                        | Paths that are not, although `include` matches them: search, sign-in, news, the map                                                                      |
+| `query`    | no     | list of parameter names                                    | Parameters after `?` that are part of a page's address. All others are dropped, as is everything after `#`                                               |
+| `limits`   | no     | object with `linksAway`, `pagesPerSession`, `linksPerPage` | The limits of a session (next table)                                                                                                                     |
+| `onlyFrom` | no     | list of 1 to 10 objects with `pages` and `from`            | Pages followed only from some pages, such as the builds of the site's list of the best (see "A type of page followed only from some pages"). Version 1.2 |
 
 **`pages.limits`**, each optional:
 
@@ -443,6 +444,51 @@ The app writes in its activity log when a session reaches one of them. The owner
 An address is a page of the part when it is on one of `site.hosts`, matches an `include` pattern and matches no `exclude` pattern. When two parts of a file both match, the first in the file has it. Leave out every page that is a tool and not an article, such as a calculator or a page that loads the reader's own files, unless the part keeps every page of the game in its offline copy (`offline.everyPage`): such a page is then kept there alone. Never include a page to sign in or of an account, a search, or the site's news: leave them out with `exclude`, under the part's start too where it keeps every page.
 
 Whatever the patterns say, the reader never follows a wiki's link to a page not written yet or to an editing form: an address whose query holds `redlink=1`, `action=edit` or `action=submit`.
+
+#### A type of page followed only from some pages
+
+Some sites hold far more pages of one type than anyone reads, such as the builds a site's users saved, hundreds of thousands of them, with a list of the best. A file then either leaves that type out with `exclude`, or keeps only those a named page links to, with `pages.onlyFrom` (version 1.2, so the file says `"minor": 2`):
+
+```json
+{
+  "format": "atlas-site-rules",
+  "version": 1,
+  "minor": 2,
+  "site": {
+    "id": "example-planners",
+    "name": "Example Planners",
+    "hosts": ["planner.example.org"]
+  },
+  "parts": [
+    {
+      "type": "wiki",
+      "reader": "rules",
+      "start": "/{game}",
+      "pages": {
+        "include": ["/{game}", "/{game}/**"],
+        "exclude": ["/{game}/builds", "/{game}/share", "/users/**"],
+        "onlyFrom": [{ "pages": "/{game}/{number}", "from": ["/{game}/top"] }]
+      },
+      "contents": { "from": "links" },
+      "article": { "content": "main article", "title": "h1" },
+      "reading": { "ways": ["window", "browse"], "pauseMs": 5000 },
+      "offline": { "scripts": true, "everyPage": true }
+    }
+  ]
+}
+```
+
+Here a build (`/lantern-quest/902507`) is followed only from the list of the best (`/lantern-quest/top`, and its further pages); a link to it on a planner page is not followed, and the list of every build is left out. To leave every build out instead, drop `onlyFrom` and add `"/{game}/{number}"` to `exclude`.
+
+| Field   | Needed | Form                             | Meaning                                                                  |
+| ------- | ------ | -------------------------------- | ------------------------------------------------------------------------ |
+| `pages` | yes    | an address pattern               | The pages of the type, such as `/{game}/{number}` for one build          |
+| `from`  | yes    | list of 1 to 20 address patterns | The pages whose links to them are followed, such as the list of the best |
+
+- A link to an address `pages` matches is followed only when it is on a page whose path one of `from` matches. Found on any other page, in a sitemap, or on a menu page `from` does not match, it is not followed and not listed.
+- Both are matched against the path alone, so `/{game}/top` covers the further pages of the list too (`/lantern-quest/top?page=2`). Where those further pages should be pages of their own, name the parameter in `pages.query`.
+- Such a page is still a page of the part (it must be one `include` names and `exclude` does not): the owner may tick it or open it as they browse, and it is read.
+- A pattern of `from` is not the same as `pages`, and holds only the pieces of the part's start.
 
 ### `contents`
 
@@ -2019,22 +2065,26 @@ A selector is a CSS selector, as a style sheet or `querySelectorAll` takes it, o
 
 ### Address patterns
 
-An address pattern begins with `/` and is compared with the whole path of an address. Two signs are special, and nothing else is.
+An address pattern begins with `/` and is compared with the whole path of an address. Three signs are special, besides the named pieces of a part (see "One file for every game of a site"), and nothing else is.
 
-| Sign | Stands for                          |
-| ---- | ----------------------------------- |
-| `*`  | Any run of characters without `/`   |
-| `**` | Any run of characters, `/` included |
+| Sign       | Stands for                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------- |
+| `*`        | Any run of characters without `/`                                                        |
+| `**`       | Any run of characters, `/` included                                                      |
+| `{number}` | One whole part of the path made only of the digits 0 to 9, such as `902507`. Version 1.2 |
 
-| Pattern     | Matches                             | Does not match             |
-| ----------- | ----------------------------------- | -------------------------- |
-| `/**`       | Every page of the host              |                            |
-| `/wiki/**`  | `/wiki/Swords`, `/wiki/Items/Rings` | `/forum/1`                 |
-| `/guides/*` | `/guides/chapter-1`                 | `/guides/chapter-1/part-2` |
-| `/map`      | `/map`, `/map/`                     | `/map/world`               |
-| `/**/edit`  | `/wiki/Swords/edit`                 | `/wiki/Editing`            |
+| Pattern            | Matches                             | Does not match                             |
+| ------------------ | ----------------------------------- | ------------------------------------------ |
+| `/**`              | Every page of the host              |                                            |
+| `/wiki/**`         | `/wiki/Swords`, `/wiki/Items/Rings` | `/forum/1`                                 |
+| `/guides/*`        | `/guides/chapter-1`                 | `/guides/chapter-1/part-2`                 |
+| `/map`             | `/map`, `/map/`                     | `/map/world`                               |
+| `/**/edit`         | `/wiki/Swords/edit`                 | `/wiki/Editing`                            |
+| `/{game}/{number}` | `/lantern-quest/902507`             | `/lantern-quest/top`, `/lantern-quest/12a` |
 
 Upper and lower case count, and a `/` at the end of a path is ignored.
+
+`{number}` stands between two `/` (or at the end), never inside a part (`/build-{number}` is refused), and may stand more than once. Unlike a named piece it names nothing, and it is only for patterns: `start`, `contents.address` and every other address of one page never hold it, nor do the addresses of `mapLinks`. A file that writes it says `"minor": 2`.
 
 ### Data paths
 

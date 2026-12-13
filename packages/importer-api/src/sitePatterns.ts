@@ -6,7 +6,9 @@
  *   module only checks the form of: a file's selectors are stored, and only
  *   a reader that reads a page runs them;
  * - an address pattern, `/` and a path in which `*` stands for any run of
- *   characters without `/` and `**` for any run of characters with them;
+ *   characters without `/`, `**` for any run of characters with them, and
+ *   `{number}` (version 1.2) for one whole part of the path made of digits
+ *   only;
  * - a data path, field names with `.` between them, each name followed by
  *   `[*]` (every entry of that list, or every value of that object) or
  *   `[<n>]` (one entry) where needed, or by `[json]` where a field's text
@@ -98,12 +100,20 @@ export type PieceValues = Partial<Record<PieceName, string>>;
  * `/`, or at its end) and there once. Which pieces a part may hold is the
  * checker's to say, by the part's type.
  */
-export function piecesOf(text: string): { pieces: PieceName[]; problem: string | null } {
+export function piecesOf(
+  text: string,
+  marks = false,
+): { pieces: PieceName[]; problem: string | null } {
   const pieces: PieceName[] = [];
   const path = text.replace(/^https:\/\/[^/]*/u, '');
   if (!/[{}]/u.test(path)) return { pieces, problem: /[{}]/u.test(text) ? BRACES : null };
   for (const segment of path.split(/[/?#]/u)) {
     if (!/[{}]/u.test(segment)) continue;
+    // `{number}` is a mark of an address pattern, not a piece: it may stand more than once.
+    if (segment === NUMBER_MARK) {
+      if (marks) continue;
+      return { pieces, problem: NUMBER_IN_ADDRESS };
+    }
     const named = /^\{([a-z]+)\}$/u.exec(segment)?.[1];
     if (!named || !(PIECE_NAMES as readonly string[]).includes(named)) {
       return { pieces, problem: BRACES };
@@ -118,6 +128,21 @@ export function piecesOf(text: string): { pieces: PieceName[]; problem: string |
 
 const BRACES =
   'may hold { and } only as the named pieces {game}, {guide}, {map} and {system}, each a whole part of the path between two /';
+
+/**
+ * The mark of an address pattern (version 1.2 of the format) for one whole
+ * part of a path made only of digits, such as the `123456` of
+ * `/lantern-quest/123456`. Unlike a named piece it names nothing and may
+ * stand more than once; an address of one page never holds it.
+ */
+export const NUMBER_MARK = '{number}';
+
+const NUMBER_IN_ADDRESS =
+  'may hold {number} only in an address pattern, such as pages.include: an address names one page';
+
+/** Whether an address pattern holds the mark {@link NUMBER_MARK}, which version 1.2 of the format adds. */
+export const holdsNumberMark = (pattern: string): boolean =>
+  pattern.split('/').includes(NUMBER_MARK);
 
 /** An address or pattern with its named pieces filled in; a piece with no value is left as it is. */
 export function fillPieces(text: string, values: PieceValues): string {
@@ -195,15 +220,20 @@ export const hostIsNamed = (hosts: readonly string[], host: string): boolean =>
 /**
  * Why `text` cannot be an address pattern, in a few plain words, or null.
  * A pattern begins with `/`, holds no query (`?`), fragment (`#`), space or
- * backslash, and no run of three `*`.
+ * backslash, and no run of three `*`. It may hold the named pieces and
+ * {@link NUMBER_MARK}, each a whole part of the path.
  */
 export function patternProblem(text: string): string | null {
   if (!text.startsWith('/')) return 'must begin with /';
   if (text.length > MAX_PATTERN_CHARS) return `must be at most ${MAX_PATTERN_CHARS} characters`;
   if (/[?#\s\\]/u.test(text)) return 'must be a path only, without ?, #, spaces or backslashes';
   if (text.includes('***')) return 'may hold * or **, but not three * in a row';
-  return piecesOf(text).problem;
+  const { problem } = piecesOf(text, true);
+  return problem === BRACES ? PATTERN_BRACES : problem;
 }
+
+const PATTERN_BRACES =
+  'may hold { and } only as {number} and the named pieces {game}, {guide}, {map} and {system}, each a whole part of the path between two /';
 
 /** The longest address beginning a file may hold ({@link addressBeginningProblem}). */
 export const MAX_ADDRESS_BEGINNING_CHARS = 300;
@@ -283,7 +313,9 @@ export function beginningsOverlap(a: string, b: string): boolean {
  * Whether the path of an address matches an address pattern: the whole
  * path, upper and lower case counting, a `/` at the end of either ignored.
  * `*` stands for any run of characters without `/`, `**` for any run of
- * characters, `/` included; every other character stands for itself.
+ * characters, `/` included, `{number}` for one whole part of the path of
+ * the digits 0 to 9 alone (at least one); every other character stands
+ * for itself.
  * A pattern with a problem ({@link patternProblem}) matches nothing.
  */
 export function patternMatches(pattern: string, path: string): boolean {
@@ -299,10 +331,11 @@ export function patternPieces(pattern: string, path: string): PieceValues | null
   if (patternProblem(pattern) !== null) return null;
   const names: PieceName[] = [];
   const source = withoutEndSlash(pattern)
-    .split(/(\*\*|\*|\{(?:game|guide|map|system)\})/u)
+    .split(/(\*\*|\*|\{(?:game|guide|map|system|number)\})/u)
     .map((part) => {
       if (part === '**') return '.*';
       if (part === '*') return '[^/]*';
+      if (part === NUMBER_MARK) return '[0-9]+';
       const named = /^\{(game|guide|map|system)\}$/u.exec(part)?.[1] as PieceName | undefined;
       if (named) {
         names.push(named);
