@@ -55,6 +55,8 @@ import {
   type QueueEntry,
   type RunningJob,
 } from './jobQueue';
+import { jobShownName } from './jobSites';
+import { sitesInWords, type JobSite } from './jobWords';
 import { setDownloadsOpen } from './libraryView';
 import { localDay } from './packFile';
 import { whyItWaits } from './pageWindow';
@@ -181,10 +183,14 @@ const set = useImportJobs.setState;
 const plural = (count: number, one: string, many: string) =>
   `${count.toLocaleString('en')} ${count === 1 ? one : many}`;
 
-/** What a job reads, in a sentence. */
-export function jobText(what: JobWhat): string {
+/**
+ * What a job reads, in a sentence. `sites`: those of its pages, with their
+ * games (see `jobSites.ts`), named in place of the importer's name.
+ */
+export function jobText(what: JobWhat, sites?: readonly JobSite[] | null): string {
   if (what.kind === 'pages') {
-    return `Reads ${plural(what.pages.length, 'page', 'pages')} on ${what.site}.`;
+    const where = sites && sites.length > 0 ? sitesInWords(sites) : what.site;
+    return `Reads ${plural(what.pages.length, 'page', 'pages')} on ${where}.`;
   }
   const maps = what.games.reduce((sum, game) => sum + (game.maps ?? 0), 0);
   const unknown = what.games.filter((game) => game.maps === undefined).length;
@@ -396,14 +402,18 @@ export async function saveJob(
   };
   write([...get().jobs, job]);
   if (options.quiet) return job;
-  notify(`Saved as a job: ${job.name}. Start it from Downloads whenever you like.`, 'info', {
-    action: {
-      label: 'Open Downloads',
-      run: () => {
-        setDownloadsOpen(true);
+  notify(
+    `Saved as a job: ${await jobShownName(job)}. Start it from Downloads whenever you like.`,
+    'info',
+    {
+      action: {
+        label: 'Open Downloads',
+        run: () => {
+          setDownloadsOpen(true);
+        },
       },
     },
-  });
+  );
   return job;
 }
 
@@ -812,7 +822,7 @@ export async function addChoiceToDownloads(): Promise<void> {
   await startJob(job.id);
   resetImport();
   notify(
-    `${job.name} is in Downloads: it starts when the job that reads its site now is done.`,
+    `${await jobShownName(job)} is in Downloads: it starts when the job that reads its site now is done.`,
     'info',
     {
       action: {
@@ -836,7 +846,7 @@ export async function startJob(id: string): Promise<void> {
   const why = await whyJobNeedsPerson(job.what);
   if (why) {
     noteRun(job.id, `Cannot run as a job. ${why}`);
-    notify(`${job.name} cannot run as a job. ${why}`, 'error');
+    notify(`${await jobShownName(job)} cannot run as a job. ${why}`, 'error');
     return;
   }
   // Every job reads in sessions of its own: none waits for the steps of Add.
@@ -928,7 +938,7 @@ async function readNowJob(read: ReadNow): Promise<boolean> {
     resetImport();
     if (status === 'queued') {
       notify(
-        `${job.name} waits in Downloads: another job reads its site now, and it starts when that job is done.`,
+        `${await jobShownName(job)} waits in Downloads: another job reads its site now, and it starts when that job is done.`,
         'info',
         {
           action: {

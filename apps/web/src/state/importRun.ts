@@ -93,7 +93,12 @@ export const tooManyMessage = (count: number) =>
 export interface CheckedAddress<T> {
   url: string;
   /** How the page was listed, when it was chosen from a game's list of pages. */
-  listed?: { title: string; group?: string };
+  listed?: {
+    title: string;
+    group?: string;
+    /** The game the list of pages was of. */
+    game?: string;
+  };
   /** The importer that recognises the address, or null. */
   importer: T | null;
   /** Why the address is left out, when no importer recognises it. */

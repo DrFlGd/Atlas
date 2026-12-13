@@ -1393,6 +1393,15 @@
   font-size: 13.5px;
 }
 
+/* Every site (and game) of a job of several, under More. */
+.downloads-job-sites {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 18px;
+}
+
 .downloads-done {
   display: flex;
   flex-direction: column;

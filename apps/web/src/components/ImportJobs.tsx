@@ -28,7 +28,8 @@ import {
   type JobWhat,
 } from '../state/importJobs';
 import { isActive, type QueueEntry } from '../state/jobQueue';
-import { JOB_STATUS_WORDS, diagnosticsLines } from '../state/jobWords';
+import { shownJobName, useJobSites } from '../state/jobSites';
+import { JOB_STATUS_WORDS, diagnosticsLines, sitesList } from '../state/jobWords';
 import { useAtlas } from '../state/store';
 import { localDate } from './packFileText';
 
@@ -165,6 +166,8 @@ function JobRow({
   const lines = entry
     ? diagnosticsLines(entry, ahead, job.what.kind === 'games' ? 'game' : 'page')
     : [];
+  const sites = useJobSites(job.what);
+  const name = shownJobName(job, sites);
   return (
     <li
       className="saved-job"
@@ -176,13 +179,18 @@ function JobRow({
         {editing === 'name' ? (
           <RenameJob
             job={job}
+            shown={name}
             onDone={() => {
               setEditing(null);
             }}
           />
         ) : (
-          <span className="library-job-title" data-testid="saved-job-name">
-            {job.name}
+          <span
+            className="library-job-title"
+            data-testid="saved-job-name"
+            title={sites && sites.length > 1 ? sitesList(sites).join('\n') : undefined}
+          >
+            {name}
           </span>
         )}
         {status ? (
@@ -195,7 +203,7 @@ function JobRow({
         ) : null}
       </span>
       <span className="muted small" data-testid="saved-job-text">
-        {jobText(job.what)}
+        {jobText(job.what, sites)}
         {job.left && job.left.length > 0 && !active
           ? ` ${job.left.length.toLocaleString('en')} left from last time: it reads those when it runs again.`
           : ''}
@@ -707,16 +715,26 @@ function BulkJobs() {
   );
 }
 
-export function RenameJob({ job, onDone }: { job: ImportJob; onDone: () => void }) {
+export function RenameJob({
+  job,
+  onDone,
+  shown = job.name,
+}: {
+  job: ImportJob;
+  onDone: () => void;
+  /** The name it is shown with (its sites and pages, unless the person named it): the field's start. */
+  shown?: string;
+}) {
   const id = useId();
-  const [name, setName] = useState(job.name);
+  const [name, setName] = useState(shown);
   return (
     <form
       className="saved-job-form"
       onSubmit={(event) => {
         event.preventDefault();
         if (!name.trim()) return;
-        renameJob(job.id, name);
+        // Unchanged, the name it is given keeps naming its sites as they are.
+        if (name.trim() !== shown) renameJob(job.id, name);
         onDone();
       }}
     >
