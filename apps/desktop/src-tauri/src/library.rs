@@ -2005,6 +2005,18 @@ impl Library {
                 ),
             );
         }
+        // The progress kept as a file of each game, with its backups.
+        let progress =
+            crate::progressfile::carry_over(&current, &target, move_packs && failure.is_none());
+        if !progress.is_empty() {
+            activity::info(
+                Area::Library,
+                format!(
+                    "Carried the person's progress files to the new maps folder: {}",
+                    progress.join(", ")
+                ),
+            );
+        }
         // The games shown under one title: one file of the whole folder.
         if crate::gamegroups::carry_over(&current, &target, move_packs && failure.is_none()) {
             activity::info(

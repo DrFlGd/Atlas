@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "progress-file.schema.json",
+  "title": "Atlas <game id>.progress.json",
+  "description": "The progress file of one game, beside its folder in the maps folder. Written strictly; see docs/file-formats.md.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "atlas-progress-file"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "gameId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "savedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    },
+    "savedBy": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "gameId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "createdAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": ["id", "gameId", "name", "createdAt", "updatedAt", "deleted"],
+        "additionalProperties": false
+      }
+    },
+    "progress": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "profileId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "targetId": {
+            "type": "string",
+            "pattern": "^([a-z0-9][a-z0-9-]*):(map|layer|region|catgroup|cat|loc|entity|checklist|checkitem|guide|link|preset|section|picture|route|video|media):([A-Za-z0-9][A-Za-z0-9_.-]*)$"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["found"]
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "enum": ["manual", "save", "memory"]
+          }
+        },
+        "required": ["profileId", "targetId", "state", "updatedAt", "deleted", "source"],
+        "additionalProperties": false
+      }
+    },
+    "presets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "gameId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "categoryIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*:cat:[A-Za-z0-9][A-Za-z0-9_.-]*$"
+            }
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": ["id", "gameId", "name", "categoryIds", "updatedAt", "deleted"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["format", "version", "gameId", "savedAt", "profiles", "progress", "presets"],
+  "additionalProperties": false
+}

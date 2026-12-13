@@ -73,6 +73,12 @@ pub struct DesktopInfo {
     /// system's save and open dialogs. On Android those give `content://`
     /// addresses, which are read and written through the fs plugin.
     progress_files: bool,
+    /// Each game's progress is also kept as a file in the maps folder
+    /// (`progress_file_sync`), with dated backups (`progress_file_backups`):
+    /// shared by the apps that share the folder. True in every build of
+    /// this shell, Android included, where the maps folder is in the app's
+    /// own storage.
+    progress_file: bool,
     /// Web pages can be opened in the import window, for importers. False on
     /// Android.
     imports: bool,
@@ -158,6 +164,7 @@ pub fn desktop_info<R: Runtime>(app: AppHandle<R>) -> DesktopInfo {
         folders: DESKTOP_ONLY,
         maps: true,
         progress_files: true,
+        progress_file: true,
         imports: DESKTOP_ONLY,
         copy_picked_files: !DESKTOP_ONLY,
         own_list_files: DESKTOP_ONLY,
@@ -360,6 +367,17 @@ const LIST_FILE: TextFileKind = TextFileKind {
     fallback_name: "atlas-list.atlaslist",
 };
 
+/// A table of a game's locations, types or lists, saved as a spreadsheet
+/// (CSV) or as JSON, and a spreadsheet of locations to add.
+const TABLE_FILE: TextFileKind = TextFileKind {
+    save_title: "Export to a spreadsheet",
+    open_title: "Add locations from a spreadsheet",
+    filter: "Spreadsheet (CSV) or JSON",
+    extensions: &["csv", "json", "txt"],
+    what: "a spreadsheet",
+    fallback_name: "atlas-locations.csv",
+};
+
 /// The report of the 3D trial in Settings: plain text, named `.txt`.
 const TRIAL_REPORT_FILE: TextFileKind = TextFileKind {
     save_title: "Save the 3D trial report",
@@ -395,6 +413,29 @@ pub async fn trial_report_save<R: Runtime>(
     contents: String,
 ) -> Result<Option<SavedFile>, String> {
     save_text(app, window, &TRIAL_REPORT_FILE, suggested_name, contents).await
+}
+
+/// Asks where to save a table of a game (locations, types or lists, as
+/// CSV or JSON) and writes it there, as [`save_text_file`] does for
+/// progress.
+#[tauri::command]
+pub async fn table_file_save<R: Runtime>(
+    app: AppHandle<R>,
+    window: Webview<R>,
+    suggested_name: String,
+    contents: String,
+) -> Result<Option<SavedFile>, String> {
+    save_text(app, window, &TABLE_FILE, suggested_name, contents).await
+}
+
+/// Asks for a spreadsheet of locations to add and returns its text, as
+/// [`open_text_file`] does for progress. The web app checks it.
+#[tauri::command]
+pub async fn table_file_open<R: Runtime>(
+    app: AppHandle<R>,
+    window: Webview<R>,
+) -> Result<Option<OpenedFile>, String> {
+    open_text(app, window, &TABLE_FILE).await
 }
 
 /// Asks where to save one of the person's own lists and writes it there,

@@ -179,16 +179,28 @@ function newerThan<T extends { updatedAt: number }>(incoming: T, existing: T | u
   return existing === undefined || incoming.updatedAt > existing.updatedAt;
 }
 
-function planMerge(local: StoreSnapshot, file: ExportFile): ImportPlan {
+/**
+ * The records of `incoming` that are newer than the same records of
+ * `local` (or that `local` does not have): what to write so `local` holds
+ * the newest copy of each, a change or a deletion. Writing them twice
+ * changes nothing.
+ */
+export function mergeRecords(
+  local: StoreSnapshot,
+  incoming: Pick<StoreSnapshot, 'profiles' | 'progress' | 'presets'>,
+): Required<WriteBatch> {
   const profiles = new Map(local.profiles.map((p) => [p.id, p]));
   const progress = new Map(local.progress.map((r) => [progressKey(r), r]));
   const presets = new Map(local.presets.map((p) => [p.id, p]));
-  const batch = {
-    profiles: file.profiles.filter((p) => newerThan(p, profiles.get(p.id))),
-    progress: file.progress.filter((r) => newerThan(r, progress.get(progressKey(r)))),
-    presets: file.presets.filter((p) => newerThan(p, presets.get(p.id))),
+  return {
+    profiles: incoming.profiles.filter((p) => newerThan(p, profiles.get(p.id))),
+    progress: incoming.progress.filter((r) => newerThan(r, progress.get(progressKey(r)))),
+    presets: incoming.presets.filter((p) => newerThan(p, presets.get(p.id))),
   };
-  return summarize(batch, file);
+}
+
+function planMerge(local: StoreSnapshot, file: ExportFile): ImportPlan {
+  return summarize(mergeRecords(local, file), file);
 }
 
 function planReplace(local: StoreSnapshot, file: ExportFile, now: number): ImportPlan {

@@ -21,9 +21,11 @@ Two pages go deeper and stay the reference for their format: `docs/pack-file-for
 | Guide links                                             | `<game>.guide-links.json` beside the game       | `atlas-guide-links` 3              | Atlas                                | In a pack file (`mine/`), when asked |
 | Own lists, locations, pages, notes, routes, game groups | beside the game in the maps folder              | `atlas-own-*` (see below)          | Atlas                                | In a pack file (`mine/`), when asked |
 | Progress export                                         | any `.json` file the person saves               | `atlas-progress` 1                 | Atlas                                | Yes: other devices                   |
+| Progress file and its backups                           | `<game>.progress.json` beside the game          | `atlas-progress-file` 1            | Atlas, Atlas Importer                | Every Atlas app on the computer      |
+| Game tables                                             | any `.csv` or `.json` file the person saves     | CSV, or `atlas-game-tables` 1      | Atlas                                | Yes: spreadsheets, other programs    |
 | Shared settings                                         | `settings.json` in the shared Atlas folder      | `atlas-settings` 1                 | Every Atlas app; read by Game Repo   | Read by other apps on the computer   |
 
-The person's progress (found marks, ticks, profiles) lives in the app's own storage and leaves it only as a progress export.
+The person's progress (found marks, ticks, profiles) lives in the app's own storage and, in the desktop and Android apps, in a progress file of each game beside it in the maps folder (below); it leaves the computer only as a progress export.
 
 ## Rules every format follows from 1.0
 
@@ -209,6 +211,34 @@ What "Export profile" and "Export all profiles" save, and "Import progress" read
 
 An import merges row by row (the newer `updatedAt` wins) or replaces. From 1.0 a reader ignores fields it does not know and leaves out a row or preset it cannot read (a state or a source added later), counting them, rather than refusing the file; a row whose target is content of a kind it does not know (progress on media, say) is kept and travels on in its next export. A new state of progress (such as "heard" for audio) is therefore an addition, not a new version.
 
+## The progress file (`atlas-progress-file`)
+
+Each game's progress, kept as `<game>.progress.json` in the maps folder beside the game's folder, by the desktop apps (Atlas and Atlas Importer share it) and the Android app (where the maps folder is in the app's own storage). The app's own storage stays its working copy; the two are merged when the game is shown, when the window comes back to the front, and before each write. JSON Schema: `docs/schemas/progress-file.schema.json` (made from `progressFileSchema` in `packages/core/src/progress/progressFile.ts` by its test).
+
+| Field                             | Form                                                | Meaning                                                                      |
+| --------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `format`, `version`               | `atlas-progress-file`, `1`                          |                                                                              |
+| `gameId`                          | the game's id                                       | A file of another game is not this game's: it is kept aside as unreadable.   |
+| `savedAt`                         | ISO 8601 time                                       | When it was last written.                                                    |
+| `savedBy`                         | text, optional, at most 100 characters              | The app and version that wrote it last (`Atlas Importer 1.0.0`).             |
+| `profiles`, `progress`, `presets` | lists of the records of the progress export (above) | This game's only, tombstones included, so two copies merge record by record. |
+
+- **Merged, never overwritten.** A write reads the file, keeps for each record (a profile and a preset by `id`, a progress row by `profileId` and `targetId`) the copy with the newer `updatedAt` (the file's on a tie), and writes the result whole as a `.part` file renamed over it, under a lock file (`<game>.progress.lock`, taken over after 30 seconds) that every app honours. So two apps writing at once lose nothing. A record or field the writer does not know is kept as it is in the file (rule 6).
+- **Backups.** Before the file is written over, it is copied to `<game>.progress-backups/<game>.progress.<time>.json` (time as `2026-12-13T09-30-00Z`) when the newest backup is older than ten minutes, and always before "Go back to a backup" in Profiles. The newest five are kept, and the newest of each of the last seven days. Going back makes the game's progress what the backup holds, as replacing with a whole-device export does, with every record stamped with the time so it wins later merges.
+- **Unreadable files.** A file that is not JSON, not a progress file, of another game, or has a list that is not a list is never written over: it is renamed `<game>.progress.<time>.unreadable.json` beside it, the app says so, and a new file is written from the app's own copy. A file of a newer `version` is read as far as it can be and never written by the older app.
+- **With the game.** Changing the maps folder carries the files and the backup folders over; deleting a game with its progress deletes its file and backups. In a browser there is no file: progress stays in the browser's storage.
+
+## Game tables (CSV, `atlas-game-tables`)
+
+"Export to a spreadsheet" in Lists saves a game's locations, types and lists, with what is found or done in the profile chosen, as CSV files a spreadsheet opens, or all three in one JSON file. They are for looking at and working on elsewhere; Atlas reads back only a spreadsheet of locations, in Edit locations (below).
+
+- **CSV.** UTF-8 with a byte order mark, a comma between fields, CR LF line ends, every text field in double quotes, numbers as they are, `yes` and `no` for switches. A text that starts with `=`, `+`, `-` or `@` gets an apostrophe before it so a spreadsheet never runs it as a formula; reading takes it away.
+  - Locations: `id`, `name`, `type`, `map`, `layer`, `x`, `y` (map pixels from the top left), `region`, `note` (the person's note), `found` (empty for a type that is not tracked).
+  - Types: `id`, `name`, `group`, `color`, `icon`, `tracked`, `locations`, `found`.
+  - Lists: `list id`, `list`, `section`, `item id`, `item`, `done`, `optional`, `locations` (names, joined with `; `), `note`.
+- **JSON.** `{ "format": "atlas-game-tables", "version": 1, "gameId", "title", "profile", "exportedAt", "locations", "types", "lists" }`, the rows above with the same fields in camelCase (`locations` of a list row is a list of names, `found` of a location `null` for a type not tracked).
+- **Reading a spreadsheet of locations** ("Add locations from a spreadsheet…"): a comma, a semicolon or a tab between fields (whichever the first row has most of), with or without the byte order mark, a decimal comma where semicolons separate fields; at most 10,000 rows. The first row names the columns; `name`, `x` and `y` are needed, `type`, `map`, `layer` and `note` are taken when there, each found by the names people use (`Location name`, `X coordinate`, `Category`, `Level`, `Notes`…) and chosen again by the person. What would be added is shown first; types the game does not have are made as the person's own.
+
 ## The shared settings file (`atlas-settings`)
 
 One small file every Atlas app on the computer reads and writes: `%LOCALAPPDATA%\Atlas\settings.json` on Windows, `~/Library/Application Support/Atlas/settings.json` on macOS, `$XDG_DATA_HOME/atlas/settings.json` on Linux, and the app's own data folder on Android. At most 1 MB.
@@ -228,4 +258,4 @@ Every change reads the file again first and writes it whole as `.part` renamed o
 
 ## Checks
 
-Each rule above has tests: made-up packs and files of older and newer forms (`packages/core/src/pack/loadPack.test.ts`, `packages/schema/src/media.test.ts`, `packages/pipeline/src/pack/validateFolder.test.ts`, `packages/core/src/progress/exchange.test.ts`, `packages/importer-api/src/siteRules.test.ts`, `crates/atlas-pack/src/tests.rs`, `apps/desktop/src-tauri/src/packfile/tests.rs`, `apps/desktop/src-tauri/src/settings.rs`), and the committed JSON Schemas are compared with the code's at each test run.
+Each rule above has tests: made-up packs and files of older and newer forms (`packages/core/src/pack/loadPack.test.ts`, `packages/schema/src/media.test.ts`, `packages/pipeline/src/pack/validateFolder.test.ts`, `packages/core/src/progress/exchange.test.ts`, `packages/core/src/progress/progressFile.test.ts`, `packages/core/src/tables/tables.test.ts`, `apps/desktop/src-tauri/src/progressfile.rs`, `packages/importer-api/src/siteRules.test.ts`, `crates/atlas-pack/src/tests.rs`, `apps/desktop/src-tauri/src/packfile/tests.rs`, `apps/desktop/src-tauri/src/settings.rs`), and the committed JSON Schemas are compared with the code's at each test run.

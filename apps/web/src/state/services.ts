@@ -1,4 +1,4 @@
-import { createClock, createMemoryStore, type ProgressStore } from '@atlas/core';
+import { createClock, createMemoryStore, type ProgressStore, type WriteBatch } from '@atlas/core';
 import { createDexieStore } from '@atlas/core/dexie';
 
 /** `updatedAt` values for records written in this session. */
@@ -37,6 +37,21 @@ export function saveWaits(who: string, waiting: boolean): void {
   showSaving();
 }
 
+/** Who is told of each write of records (see {@link onProgressWrite}). */
+const writeListeners = new Set<(batch: WriteBatch) => void>();
+
+/**
+ * Calls `listener` after each write of profiles, progress or presets has
+ * been stored (the progress file of a game is written after them, see
+ * `progressFile.ts`). Returns a function that stops it.
+ */
+export function onProgressWrite(listener: (batch: WriteBatch) => void): () => void {
+  writeListeners.add(listener);
+  return () => {
+    writeListeners.delete(listener);
+  };
+}
+
 /** `inner`, with its saves counted while they run (see {@link showSaving}). */
 function counted(inner: ProgressStore): ProgressStore {
   const track = async <T>(work: Promise<T>): Promise<T> => {
@@ -53,7 +68,10 @@ function counted(inner: ProgressStore): ProgressStore {
     ...inner,
     putSetting: (key, value) => track(inner.putSetting(key, value)),
     putSettings: (entries) => track(inner.putSettings(entries)),
-    write: (batch) => track(inner.write(batch)),
+    write: (batch) =>
+      track(inner.write(batch)).then(() => {
+        for (const listener of writeListeners) listener(batch);
+      }),
   };
 }
 
