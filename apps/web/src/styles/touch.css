@@ -3668,3 +3668,92 @@ button.photo-card-text {
   background: var(--atlas-surface-raised);
   color: var(--atlas-text);
 }
+
+/* "Keep on top" (Companion.tsx): the small window that stays above the game. Its window is
+   transparent, so the app shows itself as see-through as the person chose; its bar stays on top. */
+html[data-companion],
+html[data-companion] body {
+  background: transparent;
+}
+
+html[data-companion] {
+  --companion-bar-height: 40px;
+}
+
+html[data-companion] .touch {
+  top: var(--companion-bar-height);
+  opacity: var(--companion-opacity, 1);
+  /* What is fixed in the app (its bars, sheets and dialogs) stays under the bar. */
+  contain: layout;
+}
+
+.companion-bar {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--companion-bar-height, 40px);
+  padding: 0 4px 0 10px;
+  border-bottom: 1px solid var(--atlas-border);
+  background: var(--atlas-surface);
+  color: var(--atlas-text);
+  font-size: 13px;
+  opacity: max(var(--companion-opacity, 1), 0.85);
+  /* The bar moves the window, where the system lets a page say so. */
+  user-select: none;
+}
+
+.companion-bar > .ui-icon {
+  flex: none;
+  color: var(--atlas-muted);
+}
+
+.companion-bar-title {
+  margin-right: auto;
+  font-weight: 600;
+}
+
+.companion-bar-opacity {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--atlas-muted);
+}
+
+.companion-bar-opacity input {
+  width: 96px;
+  accent-color: var(--atlas-accent);
+}
+
+.companion-bar [aria-pressed='true'] {
+  background: var(--atlas-accent-soft);
+  color: var(--atlas-accent);
+}
+
+/* In the app's window, while presses go through the small window: how to stop it. */
+.companion-note {
+  position: fixed;
+  z-index: 1000;
+  bottom: calc(16px + var(--atlas-inset-bottom));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--atlas-accent);
+  border-radius: var(--atlas-radius);
+  background: var(--atlas-surface-raised);
+  box-shadow: var(--atlas-shadow);
+  color: var(--atlas-text);
+  transform: translateX(-50%);
+}
+
+.companion-note > .ui-icon {
+  flex: none;
+  color: var(--atlas-accent);
+}

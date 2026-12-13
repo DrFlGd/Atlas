@@ -32,10 +32,30 @@ function showSaving(): void {
  * failed): until then, a save is under way.
  */
 export function saveWaits(who: string, waiting: boolean): void {
+  const was = waits.has(who);
   if (waiting) waits.add(who);
   else waits.delete(who);
   showSaving();
+  // A save of `who` ended: another window of the app reads it again (see `windowSync.ts`).
+  if (was && !waiting) for (const watcher of watchers) watcher(who);
 }
+
+/** Whether `who` holds changes not saved yet (see {@link saveWaits}). */
+export function savePending(who: string): boolean {
+  return waits.has(who);
+}
+
+const watchers = new Set<(who: string) => void>();
+
+/** Who is told when a part of the app ends a save (see {@link saveWaits}); `add` returns a way to stop. */
+export const saveWatchers = {
+  add(watcher: (who: string) => void): () => void {
+    watchers.add(watcher);
+    return () => {
+      watchers.delete(watcher);
+    };
+  },
+};
 
 /** `inner`, with its saves counted while they run (see {@link showSaving}). */
 function counted(inner: ProgressStore): ProgressStore {
@@ -106,6 +126,12 @@ export const SETTINGS = {
   captions: 'captions',
   /** Whether the contents beside a page in Guides is open (`false`: folded away), for every game (see `touch/guidesBar.ts`). */
   guidesBar: 'guidesBar',
+  /** The pages read lately in a game's Guides on this device, the latest first (see `pageMarks.ts`). */
+  recentPages: (gameId: string) => `recentPages:${gameId}`,
+  /** How large the text of guide pages is and how far apart their lines are, on this device (see `touch/readingComfort.ts`). */
+  readingComfort: 'readingComfort',
+  /** How opaque the small window that stays on top is shown, on this device (see `companion.ts`). */
+  companionOpacity: 'companionOpacity',
   /** The page read last in a guide read in order, by the game id of its pages (see `guideSources.ts`). */
   guideReadLast: (sourceId: string) => `guideReadLast:${sourceId}`,
   /**

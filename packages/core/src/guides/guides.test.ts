@@ -163,4 +163,34 @@ describe('GuideSearch', () => {
     const own = new GuideSearch(pack.guides, () => 'nothing to see');
     expect(own.search('nothing').length).toBe(pack.guides.length);
   });
+
+  it('can be made ready a few pages at a time, and finds the same once ready', () => {
+    const read: string[] = [];
+    const slow = new GuideSearch(pack.guides, (body) => {
+      read.push(body);
+      return guidePlainText(body);
+    });
+    expect(slow.size).toBe(pack.guides.length);
+    expect(slow.indexed).toBe(0);
+    let budget = 2;
+    expect(slow.indexSome(() => budget-- > 0)).toBe(false);
+    expect(slow.indexed).toBe(2);
+    expect(slow.indexSome(() => true)).toBe(true);
+    expect(slow.indexed).toBe(pack.guides.length);
+    // Each page was read once, and is not read again to search.
+    expect(read).toHaveLength(pack.guides.length);
+    expect(slow.search('bell').map((hit) => hit.guide.id)).toEqual(
+      search.search('bell').map((hit) => hit.guide.id),
+    );
+    expect(read).toHaveLength(pack.guides.length);
+    expect(slow.indexSome(() => false)).toBe(true);
+  });
+
+  it('reads the pages left when searched before it is ready', () => {
+    const half = new GuideSearch(pack.guides);
+    let budget = 1;
+    half.indexSome(() => budget-- > 0);
+    expect(half.search('tower').map((hit) => hit.guide.title)).toContain('The tower');
+    expect(half.indexed).toBe(pack.guides.length);
+  });
 });

@@ -2224,3 +2224,109 @@ img[data-opens-large]:focus-visible {
   font-size: 13px;
   line-height: 22px;
 }
+
+/* "Text size and spacing" (ReadingMenu.tsx): the size scales the whole page, its pictures too, as zooming does; the spacing is that of the page's text. */
+.guides-column[data-text-size] .guides-page {
+  zoom: var(--guides-text-zoom, 1);
+}
+
+.guides-column[data-spacing] .guides-page-body {
+  line-height: var(--guides-line, 1.6);
+}
+
+.guides-comfort-menu {
+  gap: 4px;
+  padding: 8px;
+}
+
+.guides-comfort-title {
+  margin: 2px 4px;
+  color: var(--atlas-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.guides-comfort-choices {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.guides-comfort-choice {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 6px;
+  border: 1px solid var(--atlas-border);
+  border-radius: var(--atlas-radius-small);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.guides-comfort-choice:hover,
+.guides-comfort-choice:focus-visible {
+  background: var(--atlas-surface-hover);
+}
+
+.guides-comfort-choice[aria-pressed='true'] {
+  border-color: var(--atlas-accent);
+  background: var(--atlas-accent-soft);
+  font-weight: 600;
+}
+
+.guides-comfort-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.guides-comfort-foot .guides-width-note {
+  margin: 0 4px;
+}
+
+/* The star of a page (a bookmark on it): filled while the page has one. */
+.guides-page-head > .guides-title {
+  flex: 1 1 12em;
+}
+
+.guides-bookmark {
+  flex: none;
+}
+
+.guides-bookmark[aria-pressed='true'] {
+  color: var(--atlas-accent);
+}
+
+.guides-bookmark[aria-pressed='true'] .ui-icon path {
+  fill: currentColor;
+}
+
+/* "Bookmarks and recent" under the search field: in the bar, and on a phone. */
+.guides-marks-row {
+  flex: none;
+  width: auto;
+  margin: 0 8px 6px;
+  color: var(--atlas-text);
+}
+
+.guides-compact .guides-marks-row {
+  margin: 8px 0 0;
+}
+
+.guides-marks-row > .ui-icon {
+  flex: none;
+  color: var(--atlas-muted);
+}
+
+/* The star and "Edit the page" beside the title, together at the end of the line. */
+.guides-page-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}

@@ -332,6 +332,17 @@ export interface MockShell {
    * Settings, "Atlas in the background" (the app without downloads on
    * Windows), as the shell's `background` module answers it.
    */
+  /**
+   * "Keep on top" (the shell's `companion`): whether the small window is
+   * open and lets presses through, why click-through is refused (the key
+   * that stops it is taken), and the commands called, in order.
+   */
+  companion: {
+    open: boolean;
+    clickThrough: boolean;
+    refuse: string | null;
+    calls: { command: string; args: Record<string, unknown> }[];
+  };
   background: {
     /** What `background_state` answers (`BackgroundState`). */
     state: {
@@ -413,6 +424,7 @@ function installFakeShell({
   pages,
   listed,
   background,
+  companion,
   packsFolder,
   steamLaunch,
   steam,
@@ -426,6 +438,7 @@ function installFakeShell({
   pages: Record<string, string>;
   listed: Record<string, unknown>[];
   background: boolean;
+  companion: boolean | 'linux';
   packsFolder: boolean;
   steamLaunch: Record<string, string> | null;
   steam: Record<string, unknown> | null;
@@ -490,6 +503,7 @@ function installFakeShell({
       games: [],
       calls: [],
     },
+    companion: { open: false, clickThrough: false, refuse: null, calls: [] },
     background: {
       state: {
         keepRunning: false,
@@ -852,6 +866,21 @@ function installFakeShell({
           downloads,
           sites: downloads,
           ...(background ? { background: true } : {}),
+          ...(companion
+            ? {
+                companion: {
+                  seeThrough: true,
+                  clickThrough: companion !== 'linux',
+                  leaveKeys: 'Ctrl+Alt+T',
+                  ...(companion === 'linux'
+                    ? {
+                        whyNot:
+                          'Only on Windows can presses go through the small window, since only there Atlas is sure to hear the key that stops it.',
+                      }
+                    : {}),
+                },
+              }
+            : {}),
           ...(steamLaunch ? { steamLaunch } : {}),
           ...(steam ? { steam: true } : {}),
           ...(exit ? { exit: true } : {}),
@@ -909,6 +938,27 @@ function installFakeShell({
         kept.status.waiting = false;
         kept.status.inSteam = kept.status.wanted;
         return null;
+      }
+      case 'companion_open':
+      case 'companion_close':
+      case 'companion_state':
+      case 'companion_click_through': {
+        const kept = shell.companion;
+        kept.calls.push({ command, args: structuredClone(args) });
+        if (command === 'companion_open') kept.open = true;
+        if (command === 'companion_close') {
+          kept.open = false;
+          kept.clickThrough = false;
+        }
+        if (command === 'companion_click_through') {
+          if (args.on === true && kept.refuse) {
+            // Tauri rejects with the command's error value, a string.
+            // eslint-disable-next-line @typescript-eslint/only-throw-error
+            throw kept.refuse;
+          }
+          kept.clickThrough = args.on === true && kept.open;
+        }
+        return { open: kept.open, clickThrough: kept.clickThrough };
       }
       case 'background_state':
       case 'background_set':
@@ -1625,6 +1675,7 @@ export async function setUp(
     others = null,
     listed = [],
     background = false,
+    companion = false,
     packsFolder = false,
     served = {},
     steamLaunch = null,
@@ -1641,6 +1692,11 @@ export async function setUp(
     listed?: Record<string, unknown>[];
     /** The shell offers "Atlas in the background" (the app without downloads on Windows). */
     background?: boolean;
+    /**
+     * The shell offers "Keep on top", see-through and click-through (as on
+     * Windows), or (`'linux'`) see-through only, with why.
+     */
+    companion?: boolean | 'linux';
     /** The shell lists the packs folder, which can be changed (see {@link MockShell.packsFolder}). */
     packsFolder?: boolean;
     /**
@@ -1773,6 +1829,7 @@ export async function setUp(
     pages,
     listed,
     background,
+    companion,
     packsFolder,
     steamLaunch,
     steam,

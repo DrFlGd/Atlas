@@ -50,6 +50,11 @@ import { LOOK_CHOICES, type LookChoice } from './wikiLook';
  *   see `wikiLook.ts`) or in the app's (`atlas`), whatever the pack's look
  *   says. Absent where the person never chose. Apps before it
  *   ignore the field, and drop it when they write the file again.
+ * - `bookmarks`: the pages the person keeps a bookmark on (a star on the
+ *   page in Guides), the latest first, each with when it was set. A page
+ *   may be of another game read with this one, so its id need not be of
+ *   the file's game. Absent where there are none. Apps before it ignore
+ *   the field, and drop it when they write the file again.
  *
  * In the desktop app it is a file beside the game's folder in the maps
  * folder (`<game id>.my-pages.json`); elsewhere it is kept where progress
@@ -70,6 +75,8 @@ export const MAX_PAGE_BODY_LENGTH = 2_000_000;
 export const MAX_OWN_PAGES = 5_000;
 /** The most sections one file may hold. */
 export const MAX_OWN_SECTIONS = 2_000;
+/** The most bookmarks one file may hold; the oldest go first past it. */
+export const MAX_PAGE_BOOKMARKS = 500;
 
 /**
  * What the app does when the wiki's text of a page the person changed has
@@ -157,6 +164,12 @@ function ownPageSchemas(mode: SchemaMode) {
     'must be an own picture: an own id, with pictures/<its local id>.jpg, .png or .webp',
   );
 
+  /** A page with a bookmark on it: any game's page shown with this game, and when it was set. */
+  const bookmarkSchema = record({
+    id: idOf('guide'),
+    at: isoTime,
+  });
+
   const ownPagesFileSchema = record({
     format: z.literal(OWN_PAGES_FORMAT),
     version: reading ? z.int().positive() : z.literal(OWN_PAGES_VERSION),
@@ -183,9 +196,20 @@ function ownPageSchemas(mode: SchemaMode) {
     look: reading
       ? z.enum(LOOK_CHOICES).optional().catch(undefined)
       : z.enum(LOOK_CHOICES).optional(),
+    // Read one by one too (see `readOwnPagesFile`).
+    bookmarks: reading
+      ? z.array(z.unknown()).optional().catch(undefined)
+      : z.array(bookmarkSchema).min(1).max(MAX_PAGE_BOOKMARKS).optional(),
   });
 
-  return { ownPageSchema, ownSectionSchema, contentsSchema, ownPictureSchema, ownPagesFileSchema };
+  return {
+    ownPageSchema,
+    ownSectionSchema,
+    contentsSchema,
+    ownPictureSchema,
+    bookmarkSchema,
+    ownPagesFileSchema,
+  };
 }
 
 /** The schemas this file is written with: strict. */
@@ -244,6 +268,14 @@ export interface OwnPages {
   pagesInOrder?: boolean;
   /** Whether the pages are shown in the wiki's own look or the app's; absent when the person never chose. */
   look?: LookChoice;
+  /** The pages with a bookmark on them, the latest first; absent when there are none. */
+  bookmarks?: PageBookmark[];
+}
+
+/** A page with a bookmark on it: its id (of any game read with this one) and when it was set. */
+export interface PageBookmark {
+  id: string;
+  at: string;
 }
 
 /** No changes. */
@@ -341,6 +373,19 @@ export function readOwnPagesFile(
   if (parsed.data.pageWidth) own.pageWidth = parsed.data.pageWidth;
   if (parsed.data.pagesInOrder !== undefined) own.pagesInOrder = parsed.data.pagesInOrder;
   if (parsed.data.look) own.look = parsed.data.look;
+  const bookmarks: PageBookmark[] = [];
+  const marked = new Set<string>();
+  for (const raw of parsed.data.bookmarks ?? []) {
+    const bookmark = read.bookmarkSchema.safeParse(raw);
+    if (!bookmark.success || marked.has(bookmark.data.id)) {
+      skipped++;
+      continue;
+    }
+    if (bookmarks.length >= MAX_PAGE_BOOKMARKS) break;
+    marked.add(bookmark.data.id);
+    bookmarks.push({ id: bookmark.data.id, at: bookmark.data.at });
+  }
+  if (bookmarks.length > 0) own.bookmarks = bookmarks;
   return { ok: true, file: { gameId, version: parsed.data.version, own, skipped } };
 }
 
@@ -378,8 +423,13 @@ export function writeOwnPagesFile(gameId: string, own: OwnPages, now: Date): str
   }
   const unique = (list: readonly { id: string }[]) =>
     new Set(list.map((item) => item.id)).size === list.length;
-  if (!unique(own.pages) || !unique(own.sections) || !unique(own.pictures ?? [])) {
-    throw new Error('A page, section or picture is named twice.');
+  if (
+    !unique(own.pages) ||
+    !unique(own.sections) ||
+    !unique(own.pictures ?? []) ||
+    !unique(own.bookmarks ?? [])
+  ) {
+    throw new Error('A page, section, picture or bookmark is named twice.');
   }
   const file = ownPagesFileSchema.parse({
     format: OWN_PAGES_FORMAT,
@@ -394,13 +444,15 @@ export function writeOwnPagesFile(gameId: string, own: OwnPages, now: Date): str
     ...(own.pageWidth ? { pageWidth: own.pageWidth } : {}),
     ...(own.pagesInOrder !== undefined ? { pagesInOrder: own.pagesInOrder } : {}),
     ...(own.look ? { look: own.look } : {}),
+    ...(own.bookmarks && own.bookmarks.length > 0 ? { bookmarks: own.bookmarks } : {}),
   });
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
 /**
  * Whether there is nothing in them: no page, section, contents, picture,
- * say on a list page, width, say on reading in order or choice of look.
+ * say on a list page, width, say on reading in order, choice of look or
+ * bookmark.
  */
 export function noOwnPages(own: OwnPages): boolean {
   return (
@@ -411,6 +463,7 @@ export function noOwnPages(own: OwnPages): boolean {
     Object.keys(own.listPages ?? {}).length === 0 &&
     own.pageWidth === undefined &&
     own.pagesInOrder === undefined &&
-    own.look === undefined
+    own.look === undefined &&
+    (own.bookmarks ?? []).length === 0
   );
 }

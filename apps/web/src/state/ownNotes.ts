@@ -147,9 +147,10 @@ function parse(text: string): unknown {
 }
 
 /** Reads the own notes of a game, once per game. */
-export function loadOwnNotes(game: LoadedGame): Promise<void> {
+export function loadOwnNotes(game: LoadedGame, again = false): Promise<void> {
   const gameId = game.pack.manifest.gameId;
-  if (loadingFor === gameId && loading) return loading;
+  // `again`: read once more, as another window of the app saved them (see `windowSync.ts`).
+  if (!again && loadingFor === gameId && loading) return loading;
   void flushOwnNotes();
   loadingFor = gameId;
   keepCopyNext = false;

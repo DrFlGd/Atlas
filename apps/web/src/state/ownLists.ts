@@ -139,9 +139,10 @@ let loading: Promise<void> | null = null;
 let loadingFor: string | null = null;
 
 /** Reads the own lists of a game, once per game. */
-export function loadOwnLists(game: LoadedGame): Promise<void> {
+export function loadOwnLists(game: LoadedGame, again = false): Promise<void> {
   const gameId = game.pack.manifest.gameId;
-  if (loadingFor === gameId && loading) return loading;
+  // `again`: read once more, as another window of the app saved them (see `windowSync.ts`).
+  if (!again && loadingFor === gameId && loading) return loading;
   void flushOwnLists();
   loadingFor = gameId;
   set({

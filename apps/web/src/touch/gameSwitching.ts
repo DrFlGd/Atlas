@@ -26,6 +26,7 @@ import {
   notePageRead,
   useRecentGames,
 } from '../state/recentGames';
+import { notePageReadRecently } from '../state/pageMarks';
 import { useAtlas, type LoadedGame } from '../state/store';
 import { listById, useLists } from './listViews';
 import { currentPlace, openPlace, useReader } from './reader';
@@ -92,7 +93,10 @@ export function useFollowRecentGames(): void {
       const game = useAtlas.getState().game;
       if (!game || place.kind !== 'page' || place === currentPlace(before)) return;
       const guide = guidesOf(game).contents.guide(place.guideId);
-      if (guide) notePageRead(game.entry.id, { id: guide.id, title: guide.title });
+      if (guide) {
+        notePageRead(game.entry.id, { id: guide.id, title: guide.title });
+        notePageReadRecently(game.pack.manifest.gameId, guide.id);
+      }
     });
     const stopLists = useLists.subscribe((state, before) => {
       const game = useAtlas.getState().game;
