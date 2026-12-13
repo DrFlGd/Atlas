@@ -192,6 +192,10 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.45.0
+
+          - Pages of a site kept for the Offline site only (planners, passive trees) are listed in the menu with that mark; the Offline site itself is on Windows only.
+
           ## New in 0.44.0
 
           - **Videos** has a section of its own: the game's video guides and the videos its pages show, apart, with search and a filter by site.

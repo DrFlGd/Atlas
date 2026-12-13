@@ -185,6 +185,26 @@ jobs:
 
           To start Atlas from your Steam library, open **Settings** in Atlas and press **Add Atlas to Steam** under **Atlas in Steam**. Atlas adds itself as a non-Steam game, with its own artwork, on Windows and on the Steam Deck. **Atlas-Steam-artwork.zip** has the same pictures, with a note on which goes where, if you would rather set them by hand.
 
+          ## New in 0.45.0
+
+          Fixes and additions from the second December 12 list.
+
+          ### Atlas
+          - **Pages kept for the Offline site only.** Pages of a site that have no article text, such as planners, passive trees and databases, are listed in the menu and page tree marked **Offline site only** and open in the Offline site (Windows).
+          - In the Offline site, a link to a page your copy does not hold shows a note with **Open online** and **Back**, instead of opening your browser without a word.
+
+          ### Importer
+          - Rules files 1.2 can keep **every page of a game** for the Offline site (`offline.everyPage`, also under the site's **Settings…**). maxroll's shipped file turns it on, so Path of Exile and every other maxroll game keep their build guides, planners and other pages offline. Wikis read exactly as before.
+          - maxroll's menu is read from each game's own top bar, and Path of Exile's guide videos become video links.
+          - The Offline site keeps every item picture a planner's data file names (`offline.dataPictures`), fetched once per game after a session like other pictures. Diablo III's planner gets its missing item pictures: read one of its pages again in the window.
+          - Rules files can mark a number in an address (`{number}`), follow a type of page only from named pages (`pages.onlyFrom`), and leave out pages that say they were not found.
+          - A shipped rules file for MugenMonkey's planners: user builds left out, with a note on keeping only those linked from Top.
+          - **Export a report of the offline copy…** on a game's import page saves one zip to send to whoever writes the site's rules file.
+          - **Downloads** names the sites and game of each job ("Path of Exile · Maxroll: 120 pages").
+          - The rules file tutorial explains fixing a link that leaves the Offline site, and how to write rules files for planners.
+
+          This version has passed the automatic checks only.
+
           ## New in 0.44.0
 
           Fixes and additions from the December 12 list.
