@@ -141,7 +141,15 @@ import {
   type Reading,
 } from './pageWindow';
 import { keptOffMessage, robotsStopMessage } from './siteLimits';
-import { TOOL_READER, TOOL_WAIT_SECONDS, keepOffline, offlineAskOf, toolsDue } from './offlineSite';
+import {
+  TOOL_READER,
+  TOOL_WAIT_SECONDS,
+  fetchOfflinePictures,
+  keepOffline,
+  noteOfflinePictures,
+  offlineAskOf,
+  toolsDue,
+} from './offlineSite';
 import { fetchMapPhotos, listsLocationPhotos, photosWithMapOn } from './mapPhotos';
 import { openLayoutFrame } from '../layoutFrame/frame';
 import type { KeptSheetText } from '../layoutFrame/frameText';
@@ -833,7 +841,8 @@ async function keepOfflineAfter(
   window?: { pages: PageWindows; bridge: ImportWindowBridge; slot: number },
 ): Promise<void> {
   if (!__ATLAS_DOWNLOADS__ || !offlineAskOf(importer, url)) return;
-  await keepOffline(shell, packId, window?.slot);
+  // Pictures its data files name: fetched once the session ends, where the rules file names them.
+  if (await keepOffline(shell, packId, window?.slot)) noteOfflinePictures(importer, url, packId);
   const pages = window?.pages ?? pageWindows;
   const pauseMs = sitePauseMs(importer, url);
   for (const tool of toolsDue(id, packId, importer, url)) {
@@ -858,7 +867,7 @@ async function keepOfflineAfter(
       },
       () => live(id),
     );
-    await keepOffline(shell, packId, window?.slot);
+    if (await keepOffline(shell, packId, window?.slot)) noteOfflinePictures(importer, url, packId);
   }
 }
 
@@ -2152,8 +2161,14 @@ async function importOne(text: string): Promise<void> {
       id,
       sheetsOf(importer, url, site, read, styles),
     );
-    // What the window kept for an offline copy of the site, where its rules file asks for one.
-    void keepOffline(shell, outcome.packId);
+    // What the window kept for an offline copy of the site, where its rules file asks for one,
+    // then the pictures its data files name that it does not hold yet.
+    const packId = outcome.packId;
+    void keepOffline(shell, packId).then((kept) => {
+      if (!kept) return;
+      noteOfflinePictures(importer, url, packId);
+      return fetchOfflinePictures(shell.importWindow);
+    });
   }
   afterSessionStyles(shell, id, false);
   // A map added: its images download at once, where the default settings of adding say so.
@@ -3156,6 +3171,8 @@ async function runPages(
   sessionLayouts.clear();
   // The style sheets its pages named, once its pages are all read.
   afterSessionStyles(shell, id, final.stopReason !== null);
+  // The pictures the data files of its games' offline copies name, not held yet: one download a game.
+  if (final.stopReason === null) void fetchOfflinePictures(shell.importWindow);
   // A job's session ends once what follows its pages is done: nothing of it is kept.
   if (job) {
     queueStyles(() => {

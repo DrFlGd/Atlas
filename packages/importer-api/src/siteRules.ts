@@ -77,6 +77,14 @@ import {
 import { answerRulesSchema } from './answers';
 import { READING_WAYS, type ReadingWay } from './fetching';
 import {
+  MAX_DATA_PICTURE_FILES,
+  MAX_DATA_PICTURE_LISTS,
+  MAX_DATA_PICTURE_PATHS,
+  dataAddressProblem,
+  dataPicturesOf,
+  pictureAddressProblem,
+} from './offlinePictures';
+import {
   CONFIRMABLE_LICENCES,
   MAX_NOTICE_CHARS,
   MAX_OFFLINE_SITE_HOSTS,
@@ -100,8 +108,8 @@ export const SITE_RULES_VERSION = 1;
  * every field of version 1 up to Atlas 1.0; 1.1 adds a host written `*.`
  * and a domain in `pictures.hosts` and `offline.hosts` (see
  * {@link fileHostProblem}); 1.2 adds `offline.everyPage`,
- * `article.missingWords`, `pages.onlyFrom` and the mark `{number}` of an
- * address pattern (see {@link minorTwoProblems}). A file that uses a field or a form added
+ * `offline.dataPictures`, `article.missingWords`, `pages.onlyFrom` and the
+ * mark `{number}` of an address pattern (see {@link minorTwoProblems}). A file that uses a field or a form added
  * later says so with `"minor"` (its minor version), so an app that does
  * not know that field refuses the file with one sentence that a newer app
  * reads it, rather than a problem for each field it does not know. A file
@@ -232,8 +240,8 @@ function wildcardMinorProblems(
 
 /**
  * The problems of the fields version 1.2 of the format adds
- * (`offline.everyPage`, `article.missingWords`, `pages.onlyFrom`, and the
- * mark `{number}` in an address pattern) in a file that does not say it
+ * (`offline.everyPage`, `offline.dataPictures`, `article.missingWords`,
+ * `pages.onlyFrom`, and the mark `{number}` in an address pattern) in a file that does not say it
  * uses 1.2: an older app would refuse each such field on its own, so the
  * file says `"minor": 2` and such an app refuses it in one sentence.
  * `parts` are the parts, or a reader's defaults, each with where it stands.
@@ -271,11 +279,17 @@ function minorTwoProblems(
         message: says('pages followed only from some pages'),
       });
     }
-    const offline = part.offline as { everyPage?: unknown } | undefined;
+    const offline = part.offline as { everyPage?: unknown; dataPictures?: unknown } | undefined;
     if (offline?.everyPage !== undefined) {
       problems.push({
         field: fieldPath([...here, 'offline', 'everyPage']),
         message: says('keep every page'),
+      });
+    }
+    if (offline?.dataPictures !== undefined) {
+      problems.push({
+        field: fieldPath([...here, 'offline', 'dataPictures']),
+        message: says('pictures a data file names'),
       });
     }
     const article = part.article as { missingWords?: unknown } | undefined;
@@ -1058,13 +1072,27 @@ export const MAX_OFFLINE_HIDE = 20;
  *   only" (a guide's `offlineOnly` in the pack) with its title, so
  *   Atlas lists it and opens it in the Offline site. A page with text is
  *   read as ever, and kept in the copy too. `false` or absent: as before.
+ * - `dataPictures` (version 1.2): pictures a kept data file names, for a
+ *   planner that fetches an item's picture only when the item is shown
+ *   (see `offlinePictures.ts`): each entry names the data files (`data`,
+ *   full addresses on the copy's hosts whose path is an address pattern),
+ *   where the ids are in them (`ids`, data paths) and the address of each
+ *   picture (`address`, with `{id}`, on the copy's hosts). After a session
+ *   that kept such a file, the app fetches each picture the copy does not
+ *   hold yet, as it fetches the pictures of pages, and adds it to the copy.
  */
+const dataPicturesSchema = z.strictObject({
+  data: once(address, 'address').min(1).max(MAX_DATA_PICTURE_FILES),
+  ids: once(dataPath, 'data path').min(1).max(MAX_DATA_PICTURE_PATHS),
+  address,
+});
 const offlineSchema = z.strictObject({
   scripts: z.literal(true, 'must be true: the site’s own scripts are kept and run offline'),
   hosts: once(fileHost, 'host').min(1).max(MAX_OFFLINE_HOSTS).optional(),
   tools: once(address, 'address').min(1).max(MAX_OFFLINE_TOOLS).optional(),
   hide: once(selector, 'selector').min(1).max(MAX_OFFLINE_HIDE).optional(),
   everyPage: z.boolean().optional(),
+  dataPictures: z.array(dataPicturesSchema).min(1).max(MAX_DATA_PICTURE_LISTS).optional(),
 });
 export type SiteOfflineRules = z.infer<typeof offlineSchema>;
 
@@ -1073,7 +1101,8 @@ export type SiteOfflineRules = z.infer<typeof offlineSchema>;
  * show: it is for a wiki or guide part read in a window or as the person
  * browses; a host of its own is not one of the site's (which are always
  * kept); a tool page is on the site's hosts, with the pieces of the part's
- * start only and no `*`.
+ * start only and no `*`; the addresses of `dataPictures` are on the hosts
+ * of the copy (the site's, and `hosts`).
  */
 function offlineProblems(
   part: { type: string; offline?: SiteOfflineRules; reading?: { ways?: readonly string[] } },
@@ -1113,6 +1142,17 @@ function offlineProblems(
         (tool.includes('*') ? 'must be the address of one page, without *' : null) ??
         (other ? `holds {${other}}, which the part's start does not hold` : null),
     );
+  });
+  const copyHosts = [
+    ...siteHosts.filter((name) => !isGameHost(name)),
+    ...siteHosts.filter(isGameHost).map((name) => `*.${name.slice(HOST_GAME_PIECE.length)}`),
+    ...(offline.hosts ?? []),
+  ];
+  (offline.dataPictures ?? []).forEach((entry, n) => {
+    entry.data.forEach((one, m) => {
+      add(['dataPictures', n, 'data', m], dataAddressProblem(one, copyHosts));
+    });
+    add(['dataPictures', n, 'address'], pictureAddressProblem(entry.address, copyHosts));
   });
   return problems;
 }
@@ -1170,7 +1210,14 @@ export function siteOfflineFor(
       // An address that cannot be made is left out.
     }
   }
-  return siteOfflineOf({ hosts: withWww(hosts), tools, hide: offline.hide ?? [] });
+  const named = withWww(hosts);
+  const pictures = dataPicturesOf(offline.dataPictures, named);
+  return siteOfflineOf({
+    hosts: named,
+    tools,
+    hide: offline.hide ?? [],
+    ...(pictures.length > 0 ? { pictures } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------

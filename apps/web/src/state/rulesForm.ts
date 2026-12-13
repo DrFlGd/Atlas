@@ -304,7 +304,8 @@ const ALSO_WORDS: Record<string, string> = {
   'layout.headings': 'the size and length of lines made headings',
   'menu.headings': 'which elements are the titles of the home page’s blocks',
   'licence.stated': 'where a page states its licence',
-  offline: 'the offline copy of the site (its hosts, tools and what it hides)',
+  offline:
+    'the offline copy of the site (its hosts, tools, what it hides and the pictures its data files name)',
   answers: 'what this app does for other answers, or how often and how long it tries again',
 };
 

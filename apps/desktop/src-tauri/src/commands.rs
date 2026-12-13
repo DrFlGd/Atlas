@@ -3236,6 +3236,61 @@ pub async fn import_keep_offline<R: Runtime>(
     .await
 }
 
+/// Every address the offline copy of game `pack_id` holds, for the web app
+/// to find the data files that name pictures (`offline.dataPictures` of a
+/// site rules file, see `offline/pictures.rs`).
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn offline_site_kept(
+    library: LibraryState<'_>,
+    pack_id: String,
+) -> Result<Vec<String>, String> {
+    let library = Arc::clone(&library);
+    blocking(move || {
+        Ok(library
+            .pack_folder(&pack_id)
+            .map(|dir| crate::offline::pictures::kept_addresses(&dir))
+            .unwrap_or_default())
+    })
+    .await
+}
+
+/// The text of the answer the offline copy of game `pack_id` holds at
+/// `url` (a data file that names pictures); none where it holds none.
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn offline_site_data(
+    library: LibraryState<'_>,
+    pack_id: String,
+    url: String,
+) -> Result<Option<String>, String> {
+    let library = Arc::clone(&library);
+    blocking(move || match library.pack_folder(&pack_id) {
+        Some(dir) => crate::offline::pictures::data_text(&dir, &url),
+        None => Ok(None),
+    })
+    .await
+}
+
+/// Fetches the pictures at `addresses` that the offline copy of game
+/// `pack_id` does not hold yet, on the copy's hosts, as a download job of
+/// their own, and adds them to the copy (see `tiles/manager/offline.rs`).
+#[cfg(feature = "downloads")]
+#[tauri::command]
+pub async fn offline_pictures_start(
+    manager: Manager<'_>,
+    library: LibraryState<'_>,
+    pack_id: String,
+    addresses: Vec<String>,
+) -> Result<Snapshot, String> {
+    if addresses.is_empty() || addresses.len() > crate::offline::pictures::MAX_PICTURES {
+        return Err("No pictures to fetch, or too many.".to_owned());
+    }
+    library.check_changeable(&pack_id)?;
+    let manager = Arc::clone(&manager);
+    blocking(move || manager.start_offline_pictures(&pack_id, &addresses)).await
+}
+
 /// Whether the game `pack_id` keeps an offline copy of its site that holds
 /// the page at `url`, and this system opens it.
 #[tauri::command]

@@ -4,6 +4,7 @@ import { downloadsOffered } from '../features';
 import { notify } from './actions';
 import { followJobs, jobGoing, loadGameFacts } from './gameFacts';
 import { stopRun, useImport } from './importing';
+import { retryOfflinePictures } from './offlineSite';
 import { useAtlas } from './store';
 
 /**
@@ -93,10 +94,14 @@ const shell = () => {
   return desktop.tiles;
 };
 
+const importWindow = () => {
+  if (!desktop) throw new Error('This app does not download.');
+  return desktop.importWindow;
+};
+
 export function pauseJob(entry: JobEntry): Promise<void> {
   return step(
-    () =>
-      entry.kind === 'photos' ? shell().photosPause(entry.packId) : shell().pause(entry.packId),
+    () => (entry.kind === 'photos' ? shell().photosPause(entry.packId) : shell().pause(entry.key)),
     entry.packId,
   );
 }
@@ -104,7 +109,7 @@ export function pauseJob(entry: JobEntry): Promise<void> {
 export function resumeJob(entry: JobEntry): Promise<void> {
   return step(
     () =>
-      entry.kind === 'photos' ? shell().photosResume(entry.packId) : shell().resume(entry.packId),
+      entry.kind === 'photos' ? shell().photosResume(entry.packId) : shell().resume(entry.key),
     entry.packId,
   );
 }
@@ -113,7 +118,7 @@ export function resumeJob(entry: JobEntry): Promise<void> {
 export function cancelJob(entry: JobEntry): Promise<void> {
   return step(
     () =>
-      entry.kind === 'photos' ? shell().photosCancel(entry.packId) : shell().cancel(entry.packId),
+      entry.kind === 'photos' ? shell().photosCancel(entry.packId) : shell().cancel(entry.key),
     entry.packId,
   );
 }
@@ -122,9 +127,11 @@ export function cancelJob(entry: JobEntry): Promise<void> {
 export function retryJob(entry: JobEntry): Promise<void> {
   return step(
     () =>
-      entry.kind === 'photos'
-        ? shell().photosStart(entry.packId)
-        : shell().start(entry.packId, entry.job.detail),
+      entry.kind === 'offline'
+        ? retryOfflinePictures(importWindow(), entry.packId)
+        : entry.kind === 'photos'
+          ? shell().photosStart(entry.packId)
+          : shell().start(entry.packId, entry.job.detail),
     entry.packId,
   );
 }
@@ -150,7 +157,7 @@ export async function pauseEverything(): Promise<void> {
     try {
       await (entry.kind === 'photos'
         ? shell().photosPause(entry.packId)
-        : shell().pause(entry.packId));
+        : shell().pause(entry.key));
     } catch (error) {
       notify(errorText(error), 'error');
     }

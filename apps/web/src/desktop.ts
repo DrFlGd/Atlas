@@ -118,10 +118,11 @@ export interface FailedPicture {
 
 /** One job of this app, for the Downloads panel (see {@link DesktopBridge.tiles.jobs}). */
 export interface JobEntry {
-  /** What steers it: the pack id, or the pack id and `#photos`. */
+  /** What steers it: the pack id, or the pack id and `#photos` or `#offline`. */
   key: string;
   packId: string;
-  kind: 'images' | 'photos';
+  /** Map images, pictures of a pack (photos), or the pictures of a game's offline copy's data files. */
+  kind: 'images' | 'photos' | 'offline';
   job: DownloadSnapshot;
 }
 
@@ -2147,6 +2148,21 @@ export interface DesktopBridge {
      */
     keepOffline(packId: string, slot?: number): Promise<OfflineKept | null>;
     /**
+     * Every address the offline copy of game `packId` holds (none without
+     * a copy), to find the data files that name pictures
+     * (`SiteOffline.pictures`). Only in a build with downloads.
+     */
+    offlineKept?(packId: string): Promise<string[]>;
+    /** The text of the answer the offline copy of game `packId` holds at `url`, or null. */
+    offlineData?(packId: string, url: string): Promise<string | null>;
+    /**
+     * Fetches the pictures at `addresses` that the offline copy of game
+     * `packId` does not hold yet, on the copy's hosts, as a download job of
+     * their own ("Offline site pictures of …", key `<pack id>#offline`),
+     * and adds them to the copy. Rejects when none is left to fetch.
+     */
+    offlinePictures?(packId: string, addresses: readonly string[]): Promise<DownloadSnapshot>;
+    /**
      * Brings the page window of `slot` to the front, because the person
      * asked to see it ("Show its window"): false when it is not open.
      */
@@ -2842,6 +2858,18 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
         ? (packId, slot) =>
             call('import_keep_offline', { packId, ...(slot !== undefined ? { slot } : {}) })
         : () => Promise.resolve(null),
+      ...(__ATLAS_DOWNLOADS__
+        ? {
+            offlineKept: (packId: string) => call<string[]>('offline_site_kept', { packId }),
+            offlineData: (packId: string, url: string) =>
+              call<string | null>('offline_site_data', { packId, url }),
+            offlinePictures: (packId: string, addresses: readonly string[]) =>
+              call<DownloadSnapshot>('offline_pictures_start', {
+                packId,
+                addresses: [...addresses],
+              }),
+          }
+        : {}),
       show: (slot) => (slot === undefined ? call('import_show') : call('import_show', { slot })),
       jobsGoing: (count) => call('import_jobs_going', { count }),
       close: (slot) => (slot === undefined ? call('import_close') : call('import_close', { slot })),

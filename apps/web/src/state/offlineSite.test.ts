@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { AtlasImporter } from '@atlas/importer-api';
 import { createBridge, offlineSiteFirstHeld, offlineSiteHolds } from '../desktop';
-import { keepOffline, offlineAskOf, toolsDue } from './offlineSite';
+import {
+  fetchOfflinePictures,
+  keepOffline,
+  noteOfflinePictures,
+  offlineAskOf,
+  offlinePictureAddresses,
+  retryOfflinePictures,
+  toolsDue,
+} from './offlineSite';
 
 /** An importer of a made-up site whose rules file asks for an offline copy. */
 function importer(offline: unknown): AtlasImporter {
@@ -115,5 +123,92 @@ describe('an offline copy of a site', () => {
       url: null,
     });
     expect(await offlineSiteFirstHeld('lq', [], held)).toBeNull();
+  });
+});
+
+/** Made-up pictures a planner's data file names (`offline.dataPictures`). */
+const PICTURES = {
+  data: ['https://data.example.org/planner/data.json'],
+  ids: ['items[*][1]', 'items[*][1][*]'],
+  address: 'https://data.example.org/icons/{id}.png',
+};
+
+/** A shell whose copy of game `lq` holds a page, a data file of a made-up planner and one picture. */
+function copyShell(data: string) {
+  const calls: [string, unknown][] = [];
+  const bridge = createBridge((command, args) => {
+    calls.push([command, args]);
+    if (command === 'import_keep_offline') return Promise.resolve({ written: 3 });
+    if (command === 'offline_site_kept') {
+      return Promise.resolve([
+        'https://builds.example.org/lq/planner',
+        'https://data.example.org/planner/data.json?v=7',
+        'https://data.example.org/icons/11.png',
+      ]);
+    }
+    if (command === 'offline_site_data') return Promise.resolve(data);
+    if (command === 'offline_pictures_start') return Promise.resolve({ total: 2 });
+    return Promise.resolve(null);
+  });
+  return { bridge, calls };
+}
+
+const DATA = JSON.stringify({ items: { a: [0, 11], b: [0, { 0: 12, 1: 13 }], c: [1] } });
+
+describe('the pictures the data files of an offline copy name', () => {
+  it('reads the copy’s data files and asks for the pictures it does not hold', async () => {
+    const { bridge, calls } = copyShell(DATA);
+    expect(await offlinePictureAddresses(bridge.importWindow, 'lq', [PICTURES])).toEqual([
+      'https://data.example.org/icons/12.png',
+      'https://data.example.org/icons/13.png',
+    ]);
+    expect(calls).toEqual([
+      ['offline_site_kept', { packId: 'lq' }],
+      [
+        'offline_site_data',
+        { packId: 'lq', url: 'https://data.example.org/planner/data.json?v=7' },
+      ],
+    ]);
+  });
+
+  it('names none from a data file that is not JSON', async () => {
+    const { bridge } = copyShell('<html>not data</html>');
+    expect(await offlinePictureAddresses(bridge.importWindow, 'lq', [PICTURES])).toEqual([]);
+  });
+
+  it('fetches them once per game, after a session that kept the copy', async () => {
+    const { bridge, calls } = copyShell(DATA);
+    const site = importer({ ...OFFLINE, pictures: [PICTURES] });
+    expect(await keepOffline(bridge, 'lq')).toBe(true);
+    noteOfflinePictures(site, 'https://builds.example.org/lq', 'lq');
+    noteOfflinePictures(site, 'https://builds.example.org/lq/guides/a', 'lq');
+    await fetchOfflinePictures(bridge.importWindow);
+    await fetchOfflinePictures(bridge.importWindow);
+    const started = calls.filter(([command]) => command === 'offline_pictures_start');
+    expect(started).toEqual([
+      [
+        'offline_pictures_start',
+        {
+          packId: 'lq',
+          addresses: [
+            'https://data.example.org/icons/12.png',
+            'https://data.example.org/icons/13.png',
+          ],
+        },
+      ],
+    ]);
+    // "Try again" in Downloads asks for the same pictures once more.
+    await retryOfflinePictures(bridge.importWindow, 'lq');
+    expect(calls.filter(([command]) => command === 'offline_pictures_start')).toHaveLength(2);
+    await expect(retryOfflinePictures(bridge.importWindow, 'other')).rejects.toThrow(
+      /session again/u,
+    );
+  });
+
+  it('notes nothing for a site whose rules file names no pictures', async () => {
+    const { bridge, calls } = copyShell(DATA);
+    noteOfflinePictures(importer(OFFLINE), 'https://builds.example.org/lq', 'lq');
+    await fetchOfflinePictures(bridge.importWindow);
+    expect(calls).toEqual([]);
   });
 });

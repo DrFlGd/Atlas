@@ -110,7 +110,7 @@ Here `example-engine` stands for the name of a built-in reader of your Importer.
 
 **Strict by design.** A field this guide does not name, a value of the wrong form, or a version the Importer does not know makes it refuse the whole file and say which field is wrong. Nothing is guessed and nothing is half used.
 
-**Versions of the format.** This guide describes version 1.2 of the format: every field of version 1 up to Atlas 1.0, and what 1.1 and 1.2 added. `version` changes only for a change an older Importer could not read right, which no change has needed so far. A field added to the format later raises the minor version instead, and a file that uses such a field says so with `minor`: `"minor": 2` for a field of version 1.2. An Importer that reads up to an older minor version refuses such a file with one sentence, that a newer version of the app reads it, rather than a problem for each field it does not know; a file is still checked strictly at every minor version, so a limit an Importer does not know is never skipped. Leave `minor` out of a file that uses only the fields of 1.0 (it then counts as 0). A reader's defaults and a refusal take `minor` too. The minor versions so far: 0, every field of version 1 up to Atlas 1.0; 1, a host written `*.` and a domain in `pictures.hosts` and `offline.hosts` (see "Every host under a domain"), so a file that writes one says `"minor": 1`; 2, `offline.everyPage` (see "Every page of the game in the offline copy"), `article.missingWords`, `pages.onlyFrom` (see "A type of page followed only from some pages") and the mark `{number}` of an address pattern (see "Address patterns"), so a file that writes any of them says `"minor": 2`.
+**Versions of the format.** This guide describes version 1.2 of the format: every field of version 1 up to Atlas 1.0, and what 1.1 and 1.2 added. `version` changes only for a change an older Importer could not read right, which no change has needed so far. A field added to the format later raises the minor version instead, and a file that uses such a field says so with `minor`: `"minor": 2` for a field of version 1.2. An Importer that reads up to an older minor version refuses such a file with one sentence, that a newer version of the app reads it, rather than a problem for each field it does not know; a file is still checked strictly at every minor version, so a limit an Importer does not know is never skipped. Leave `minor` out of a file that uses only the fields of 1.0 (it then counts as 0). A reader's defaults and a refusal take `minor` too. The minor versions so far: 0, every field of version 1 up to Atlas 1.0; 1, a host written `*.` and a domain in `pictures.hosts` and `offline.hosts` (see "Every host under a domain"), so a file that writes one says `"minor": 1`; 2, `offline.everyPage` (see "Every page of the game in the offline copy"), `offline.dataPictures` (see "Pictures a data file names"), `article.missingWords`, `pages.onlyFrom` (see "A type of page followed only from some pages") and the mark `{number}` of an address pattern (see "Address patterns"), so a file that writes any of them says `"minor": 2`.
 
 ## Parts
 
@@ -924,13 +924,14 @@ Some guide sites draw their most useful pages with their own scripts: a planner,
 }
 ```
 
-| Field       | Needed | Form                                                  | Meaning                                                                                                                                                                                                                                                                                                                                                            |
-| ----------- | ------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `scripts`   | yes    | `true`                                                | The site's own scripts are kept and run, offline only                                                                                                                                                                                                                                                                                                              |
-| `hosts`     | no     | list of 1 to 20 host names                            | Hosts whose answers are kept besides the site's own (which always are), such as the host of the site's files or of its data: each a host name, or `*.` and a domain for every host under it (see "Every host under a domain"), and no host of `site.hosts`. As everywhere in a file, each host includes the same host with `www.`: the copy keeps and answers both |
-| `tools`     | no     | list of 1 to 10 addresses (a path, or a full address) | The site's tool pages, opened once for each game in the app's window, with the part's pause, so that their code and data are kept. Pieces of the part's `start` only (`{game}`), no `*`. A tool page is never read as a page, but with `everyPage`                                                                                                                 |
-| `hide`      | no     | list of 1 to 20 selectors                             | Elements hidden in the offline window, such as a notice that advertising could not load                                                                                                                                                                                                                                                                            |
-| `everyPage` | no     | `true` or `false`, default `false`                    | Every page under the game's address is kept in the copy, see "Every page of the game in the offline copy". Version 1.2 (`"minor": 2`). A wiki's file leaves it out                                                                                                                                                                                                 |
+| Field          | Needed | Form                                                  | Meaning                                                                                                                                                                                                                                                                                                                                                            |
+| -------------- | ------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `scripts`      | yes    | `true`                                                | The site's own scripts are kept and run, offline only                                                                                                                                                                                                                                                                                                              |
+| `hosts`        | no     | list of 1 to 20 host names                            | Hosts whose answers are kept besides the site's own (which always are), such as the host of the site's files or of its data: each a host name, or `*.` and a domain for every host under it (see "Every host under a domain"), and no host of `site.hosts`. As everywhere in a file, each host includes the same host with `www.`: the copy keeps and answers both |
+| `tools`        | no     | list of 1 to 10 addresses (a path, or a full address) | The site's tool pages, opened once for each game in the app's window, with the part's pause, so that their code and data are kept. Pieces of the part's `start` only (`{game}`), no `*`. A tool page is never read as a page, but with `everyPage`                                                                                                                 |
+| `hide`         | no     | list of 1 to 20 selectors                             | Elements hidden in the offline window, such as a notice that advertising could not load                                                                                                                                                                                                                                                                            |
+| `everyPage`    | no     | `true` or `false`, default `false`                    | Every page under the game's address is kept in the copy, see "Every page of the game in the offline copy". Version 1.2 (`"minor": 2`). A wiki's file leaves it out                                                                                                                                                                                                 |
+| `dataPictures` | no     | list of 1 to 5 entries                                | Pictures a kept data file names, which a planner fetches only when an item is shown, see "Pictures a data file names". Version 1.2 (`"minor": 2`)                                                                                                                                                                                                                  |
 
 How it works.
 
@@ -950,6 +951,57 @@ How it works.
 - **The game's home.** The start's own address is opened once for each game, as a tool, so the copy holds it; where it lists the sections to tick, it is not read as a page.
 
 **How to check it.** Look at the saved pages: every host of the files and data the pages and tools load is the site's own or in `hosts`. Name each in full, or write `*.` and the site's domain when its files come from many hosts under it. For `hide`, find the notice's element in the saved page or in the site's style sheet, and name it by a class or an id that does not change with each build of the site.
+
+### Pictures a data file names
+
+Some planners fetch the picture of an item only when the item is shown, so the copy holds the pictures of the items shown while it was kept, and no other. Their list of items, a data file the copy does hold, names every picture by an id. `dataPictures` (version 1.2, so the file says `"minor": 2`) names that file and the address of each picture, and the app fetches the pictures the copy lacks into it.
+
+```json
+{
+  "format": "atlas-site-rules",
+  "version": 1,
+  "minor": 2,
+  "site": { "id": "example-builds", "name": "Example Builds", "hosts": ["builds.example.org"] },
+  "parts": [
+    {
+      "type": "guide",
+      "reader": "rules",
+      "start": "/{game}",
+      "pages": { "include": ["/{game}", "/{game}/guides/*"] },
+      "contents": { "from": "links" },
+      "order": { "from": "menu" },
+      "article": { "content": "#guide-text", "title": "h1" },
+      "reading": { "ways": ["window", "browse"] },
+      "offline": {
+        "scripts": true,
+        "hosts": ["files.example.org", "data.example.org"],
+        "tools": ["/{game}/planner"],
+        "dataPictures": [
+          {
+            "data": [
+              "https://data.example.org/planner/data.json",
+              "https://files.example.org/planner/data.json"
+            ],
+            "ids": ["itemPictures[*][1]", "itemPictures[*][1][*]", "skills[*].picture"],
+            "address": "https://files.example.org/pictures/{id}.png"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+| Field     | Needed | Form                                                       | Meaning                                                                                                                                                                                      |
+| --------- | ------ | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data`    | yes    | list of 1 to 5 full `https://` addresses                   | The data file, as the copy keeps it: on a host of the copy (`site.hosts` or `hosts`), its path an address pattern (`*`, `**`, `{number}`, no named piece), no `?`. Its query is not compared |
+| `ids`     | yes    | list of 1 to 10 data paths                                 | Where the ids are in the data file (see "Data paths")                                                                                                                                        |
+| `address` | yes    | a full `https://` address with `{id}` once, after the host | The address of each picture, on a host of the copy; no other mark and no `*`                                                                                                                 |
+
+- **Which ids.** Each value a path reaches is an id when it is a whole number of at least 0, or a text of letters, digits, `_`, `-` and `.` (not beginning with `.`), at most 100 characters; any other value (an object, a list, a fraction) names none. So where an item's picture is a number or an object of numbers (one for each look), write both paths: `itemPictures[*][1]` takes the numbers, `itemPictures[*][1][*]` the values of the objects. Each address is asked for once.
+- **When.** After a session read in the app's window that kept answers in a game's copy, the app reads each data file of `data` the copy holds and fetches every picture its ids name that the copy does not hold yet, once for that game, and adds it to the copy under its own address, with the type its first bytes show. A session read as the owner browses fetches none, as the app fetches nothing by itself then.
+- **How.** As the pictures of pages are fetched: a download job of its own ("Offline site pictures of …" in Downloads, with its progress, pause, resume and cancel, and the activity log), one picture at a time with the pause of the site's `pictures.pauseMs` (or the owner's download settings), the app's own name as User-Agent, no cookie and no referrer. A picture that is not there is recorded and not asked for again; one that cannot be kept is skipped; a refusal stops the job. Only addresses on the copy's hosts, at most 10,000 pictures for a game, each at most 2 MB. What came before a stop or a cancel is kept.
+- **How to check it.** Find the data file among the answers the planner loads (the browser's developer tools, Network tab) and save it; write the paths, then count the ids they reach by hand or with any JSON tool, and check one picture's address against one the planner loaded. Put the count in your report.
 
 ## A site that is not read
 
@@ -2088,7 +2140,7 @@ Upper and lower case count, and a `/` at the end of a path is ignored.
 
 ### Data paths
 
-A data path names a place in JSON data and is used only in a map part. It is a row of field names with `.` between them. `[*]` after a name means every entry of that list, or every value of that object, and `[0]` means its first entry. `[json]` after a name means that the name's value is text that is itself JSON, read as JSON: the rest of the path goes on inside it.
+A data path names a location in JSON data and is used only in a map part and in `offline.dataPictures`. It is a row of field names with `.` between them. `[*]` after a name means every entry of that list, or every value of that object, and `[0]` means its first entry, `[1]` its second, and so on. `[json]` after a name means that the name's value is text that is itself JSON, read as JSON: the rest of the path goes on inside it.
 
 | Path                             | Means                                                       |
 | -------------------------------- | ----------------------------------------------------------- |

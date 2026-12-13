@@ -192,6 +192,10 @@ function installFakeShell(downloads: boolean) {
     retried: [] as string[][],
     /** Photos kept by the photo downloads so far. */
     photosKept: 0,
+    /** The job of the pictures the data files of the game's offline copy name, steered by its key. */
+    offline: null as Job | null,
+    /** The keys each pause, resume and cancel of a job by its key named. */
+    keyed: [] as string[],
   };
   (window as unknown as { __mockShell: typeof shell }).__mockShell = shell;
   // Set by a test before this script: the pack is also listed as one added from a web page.
@@ -275,6 +279,9 @@ function installFakeShell(downloads: boolean) {
           shell.photos
             ? { key: 'remote#photos', packId: 'remote', kind: 'photos', job: shell.photos }
             : null,
+          shell.offline
+            ? { key: 'remote#offline', packId: 'remote', kind: 'offline', job: shell.offline }
+            : null,
         ]
           .filter((entry) => entry !== null)
           .map((entry) => {
@@ -319,12 +326,22 @@ function installFakeShell(downloads: boolean) {
       }
       case 'tiles_pause':
       case 'tiles_resume':
+        if (args.packId === 'remote#offline' && shell.offline) {
+          shell.keyed.push(`${command} ${args.packId}`);
+          shell.offline.state = command === 'tiles_pause' ? 'paused' : 'running';
+          return Promise.resolve(structuredClone(shell.offline));
+        }
         // Tauri rejects with the command's error value, a string.
         // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
         if (!shell.job) return Promise.reject('This pack is not downloading.');
         shell.job.state = command === 'tiles_pause' ? 'paused' : 'running';
         return Promise.resolve(snapshot());
       case 'tiles_cancel':
+        if (args.packId === 'remote#offline' && shell.offline) {
+          shell.keyed.push(`${command} ${args.packId}`);
+          shell.offline.state = 'cancelled';
+          return Promise.resolve(null);
+        }
         if (shell.job) shell.job.state = 'cancelled';
         return Promise.resolve(null);
       case 'photos_plan': {
@@ -1271,5 +1288,73 @@ test.describe('the Library', () => {
     await expect(panel).toBeHidden();
     await expect(page.getByTestId('library')).toBeVisible();
     expect(errors.filter((e) => !/Failed to load resource.*404/.test(e))).toEqual([]);
+  });
+
+  test.describe('the pictures of a game’s offline copy', () => {
+    /** Where its screenshots go: ATLAS_OFFLINE_PICTURE_SHOTS (at twice the pixels), or beside the other test results. */
+    const OFFLINE_SHOTS = process.env.ATLAS_OFFLINE_PICTURE_SHOTS ?? 'test-results/library';
+    if (process.env.ATLAS_OFFLINE_PICTURE_SHOTS) test.use({ deviceScaleFactor: 2 });
+
+    test('lists the offline site pictures of a game in Downloads, steered by their own key', async ({
+      page,
+    }) => {
+      test.skip(!DOWNLOADS_BUILD, 'only a build with ATLAS_ENABLE_DOWNLOADS=1 downloads pictures');
+      await mkdir(OFFLINE_SHOTS, { recursive: true });
+      const errors = collectErrors(page);
+      const offline = (state: string) => ({
+        packId: 'remote',
+        title: 'Offline site pictures of Remote test pack',
+        detail: 'full',
+        state,
+        reason: null,
+        stopDetail: null,
+        queuePosition: null,
+        waitingFor: null,
+        maps: [{ mapId: 'offline', name: 'Offline site pictures', done: 412, total: 1965 }],
+        done: 412,
+        total: 1965,
+        saved: 410,
+        missing: 2,
+        notAsked: 0,
+        failed: 0,
+        bytes: 1_804_000,
+        tilesPerSecond: 0.2,
+        bytesPerSecond: 880,
+        secondsLeft: 7765,
+        statusRevision: 410,
+        finishedAt: null,
+        failures: [],
+      });
+      // The job a session started for the game's offline copy, there when the Library opens.
+      await page.addInitScript(installFakeShell, true);
+      await page.addInitScript((job) => {
+        Object.assign((window as unknown as { __mockShell: object }).__mockShell, { offline: job });
+      }, offline('running'));
+      await servePack(page, () => null);
+      await page.goto('./');
+      await openLibraryGame(page, 'remote');
+      await page.getByTestId('all-downloads').click();
+      const panel = page.getByTestId('downloads-panel');
+      const now = panel.getByTestId('downloads-now');
+      await expect(now).toContainText('Offline site pictures of Remote test pack');
+      await expect(now).toContainText('412 of 1,965');
+      for (const theme of ['light', 'dark'] as const) {
+        await page.evaluate((theme) => {
+          document.documentElement.setAttribute('data-theme', theme);
+        }, theme);
+        await page.screenshot({ path: `${OFFLINE_SHOTS}/downloads-offline-pictures-${theme}.png` });
+      }
+      // Pause and resume name the job's own key, not the game's map images.
+      await now.getByTestId('downloads-pause').click();
+      const next = panel.getByTestId('downloads-next');
+      await expect(next.getByTestId('downloads-job')).toHaveAttribute('data-state', 'paused');
+      await next.getByTestId('downloads-resume').click();
+      await expect(panel.getByTestId('downloads-now')).toBeVisible();
+      const keyed = await page.evaluate(
+        () => (window as unknown as { __mockShell: { keyed: string[] } }).__mockShell.keyed,
+      );
+      expect(keyed).toEqual(['tiles_pause remote#offline', 'tiles_resume remote#offline']);
+      expect(errors.filter((e) => !/Failed to load resource.*404/.test(e))).toEqual([]);
+    });
   });
 });

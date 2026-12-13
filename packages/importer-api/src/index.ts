@@ -85,6 +85,7 @@ export * from './gameFiles';
 export * from './gameLists';
 export * from './hostNames';
 export * from './layoutNotes';
+export * from './offlinePictures';
 export * from './pageValues';
 export * from './sitePatterns';
 export * from './siteRules';

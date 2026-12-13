@@ -30,4 +30,13 @@ describe('what a download fetches, in words', () => {
       'Lantern Wiki',
     ]);
   });
+
+  it('calls the pictures of an offline copy’s data files offline site pictures', () => {
+    const offline = entry('offline', 'Offline site pictures of Lantern Builds');
+    expect([downloadLabel(offline), noun(offline), gameTitle(offline)]).toEqual([
+      'Offline site pictures',
+      'offline site pictures',
+      'Lantern Builds',
+    ]);
+  });
 });

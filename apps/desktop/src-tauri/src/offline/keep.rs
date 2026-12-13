@@ -194,7 +194,7 @@ impl Kept {
     }
 }
 
-fn plural(count: usize, word: &str) -> String {
+pub(crate) fn plural(count: usize, word: &str) -> String {
     if count == 1 {
         format!("1 {word}")
     } else if word.ends_with("ss") {
@@ -229,6 +229,16 @@ pub fn keep(
     // download or a pack being written rather than lose them.
     let _lock = PackLock::acquire_waiting(pack, std::time::Duration::from_secs(30))
         .map_err(|error| format!("{error} The offline copy of these pages is not kept."))?;
+    keep_locked(pack, answers, hosts, hide)
+}
+
+/// [`keep`], for a caller that holds the game folder's lock.
+pub fn keep_locked(
+    pack: &Path,
+    answers: Vec<Captured>,
+    hosts: &[String],
+    hide: &[String],
+) -> Result<Kept, String> {
     let dir = store::store_dir(pack);
     let bodies = dir.join(BODIES_DIR);
     fs::create_dir_all(&bodies)

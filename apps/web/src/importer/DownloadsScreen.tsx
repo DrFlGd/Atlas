@@ -518,7 +518,7 @@ export function DownloadsScreen() {
                           {entry.job.state === 'cancelled'
                             ? `Stopped, ${count(entry.job.saved)} kept`
                             : `${count(entry.job.saved)} downloaded${entry.job.bytes ? `, ${formatBytes(entry.job.bytes)}` : ''}`}
-                          {entry.kind === 'photos' && entry.job.failed > 0
+                          {entry.kind !== 'images' && entry.job.failed > 0
                             ? `, ${count(entry.job.failed)} could not be kept`
                             : ''}
                         </span>
@@ -1546,7 +1546,7 @@ function DownloadItem({
         {job.state === 'running' ? (
           <>
             <span className="muted" data-testid="downloads-job-count">
-              {entry.kind === 'photos'
+              {entry.kind !== 'images'
                 ? picturesLine(job)
                 : `${count(job.done)} of ${count(job.total)}`}
               , {downloadPercent(job)}%

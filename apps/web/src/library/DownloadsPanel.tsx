@@ -266,7 +266,7 @@ export function DownloadsPanel() {
                   {downloadLabel(entry)} of {gameTitle(entry)}
                 </span>
                 <span className="muted small">
-                  {entry.kind === 'photos'
+                  {entry.kind !== 'images'
                     ? picturesLine(entry.job, noun(entry))
                     : `${numberFormat.format(entry.job.done)} of ${numberFormat.format(entry.job.total)}`}
                   , {downloadPercent(entry.job)}%
@@ -470,7 +470,7 @@ export function DownloadsPanel() {
                     {entry.job.state === 'cancelled'
                       ? `Stopped, ${numberFormat.format(entry.job.saved)} kept`
                       : `${numberFormat.format(entry.job.saved)} downloaded${entry.job.bytes ? `, ${formatBytes(entry.job.bytes)}` : ''}`}
-                    {entry.kind === 'photos' && entry.job.failed > 0
+                    {entry.kind !== 'images' && entry.job.failed > 0
                       ? `, ${numberFormat.format(entry.job.failed)} could not be kept`
                       : ''}
                   </span>
