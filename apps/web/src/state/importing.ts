@@ -3426,6 +3426,8 @@ export function importContext(
     keepsUnheadedSections: true,
     // And whether the pages are one guide read in order.
     keepsPagesInOrder: true,
+    // And pages kept only in the game's offline copy of its site, listed "Offline site only".
+    keepsOfflineOnly: true,
     // And the icons of a map's types, where the site's rules file says where they are.
     keepsTypePictures: true,
     // An app that downloads names the videos the pages show, for the person to have them downloaded.

@@ -386,6 +386,17 @@ export interface ImportContext {
    */
   keepsPagesInOrder?: boolean;
   /**
+   * Optional: true when the app keeps a guide's `offlineOnly`, which marks
+   * a page kept only in the game's offline copy of its site (a page with
+   * no text where its rules file says, read where the file keeps every
+   * page, `offline.everyPage`): the app lists it marked "Offline site
+   * only" and opens it in the Offline site. An app that does not say so
+   * refuses a pack that has it, as any field it does not know, so an
+   * importer writes it only when this is true (and else writes such a page
+   * as a page whose text says where it is kept).
+   */
+  keepsOfflineOnly?: boolean;
+  /**
    * Optional: true when the app keeps a type's `picture`, the type's own
    * icon as the map it was read from draws it (read only where the site's
    * rules file says where the icons are, `types.picture`), and a picture's

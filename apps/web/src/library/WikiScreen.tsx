@@ -31,6 +31,7 @@ import { hasLibraryHost, openPageForEditing } from '../state/libraryView';
 import { canChangeOwnPages, changeOwnPages, useOwnPages } from '../state/ownPages';
 import { selectShown } from '../state/selectShown';
 import { useAtlas, type LoadedGame } from '../state/store';
+import { OfflineOnlyMark } from '../touch/OfflineOnly';
 import { loadWikiNotes, NO_WIKI_NOTES, setWikiLeftOut, useWikiNotes } from '../state/wikiNotes';
 import {
   WIKI_FILTERS,
@@ -235,7 +236,10 @@ export function WikiScreen({
   return (
     <div className="wiki-screen" data-testid="wiki-screen">
       <div className="wiki-filters" role="toolbar" aria-label="Show pages">
-        {WIKI_FILTERS.map((f) => (
+        {WIKI_FILTERS.filter(
+          // "Offline site only" is shown where the game has such pages (a site whose file keeps every page).
+          (f) => f.id !== 'offline-only' || counts[f.id] > 0 || filter === f.id,
+        ).map((f) => (
           <button
             key={f.id}
             type="button"
@@ -553,6 +557,7 @@ function readGuides(game: LoadedGame, own: OwnPages | null): ReadGuide[] {
         url: guide.source.url,
         section: contents.pathTo(guide.id).at(-1)?.title ?? null,
         changedByYou: pageChange(guide, page).changed,
+        ...(guide.offlineOnly === true ? { offlineOnly: true } : {}),
       },
     ];
   });
@@ -573,6 +578,7 @@ function stateText(row: WikiRow, inRun: ReadonlyMap<string, string>): string {
       return 'Not read';
     case 'read': {
       const parts = [readWhen(row.readAt)];
+      if (row.offlineOnly) parts.push('kept in the Offline site only');
       if (row.changedByYou) parts.push('changed by you');
       if (row.links.length > 0) parts.push(`links to ${plural(row.links.length, 'page')}`);
       return parts.join(', ');
@@ -780,6 +786,7 @@ function PageRow({
       >
         {row.title}
       </button>
+      {row.offlineOnly ? <OfflineOnlyMark /> : null}
       {row.state === 'failed' && row.failure && answerCodeOf(row.failure.message) ? (
         <span className="imp-code" title={answerWords(answerCodeOf(row.failure.message))}>
           {answerCodeOf(row.failure.message)}
@@ -918,7 +925,7 @@ function Preview({
         {leftOut
           ? 'Left out. It is not ticked or read, and if it was read it is hidden from Guides.'
           : row.state === 'read'
-            ? `${readWhen(row.readAt)}.${row.changedByYou ? ' Changed by you: your changes are kept apart from the wiki’s text.' : ''}`
+            ? `${readWhen(row.readAt)}.${row.offlineOnly ? ' Offline site only: the page has no text Atlas reads, so it is kept in the offline copy of the site alone, and Atlas on Windows opens it in the Offline site.' : ''}${row.changedByYou ? ' Changed by you: your changes are kept apart from the wiki’s text.' : ''}`
             : row.state === 'failed'
               ? row.failure?.message.trim()
                 ? `Could not be read: ${row.failure.message}`

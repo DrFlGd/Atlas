@@ -5,6 +5,7 @@ import {
   allRows,
   headingPages,
   headingTick,
+  matchesFilter,
   readLabel,
   readWhen,
   readingTime,
@@ -31,6 +32,31 @@ const contents = {
 };
 
 describe('the rows of the wiki screen', () => {
+  it('lists the pages kept in the offline copy alone under "Offline site only"', () => {
+    const groups = wikiGroups({
+      contents,
+      read: [{ url: `${WIKI}/Welcome`, importedAt: '2026-11-13T09:01:00Z' }],
+      guides: [
+        {
+          id: 'example-wiki:guide:planner',
+          title: 'Bell Planner',
+          url: `${WIKI}/Planner`,
+          section: null,
+          changedByYou: false,
+          offlineOnly: true,
+        },
+      ],
+      notes: NO_WIKI_NOTES,
+    });
+    const rows = allRows(groups);
+    expect(
+      rows.filter((row) => matchesFilter(row, 'offline-only')).map((row) => row.title),
+    ).toEqual(['Bell Planner']);
+    // Such a page is a page read too.
+    expect(rows.find((row) => row.title === 'Bell Planner')).toMatchObject({ state: 'read' });
+    expect(rows.find((row) => row.title === 'Welcome')!.offlineOnly).toBe(false);
+  });
+
   it('lists the contents by heading, each page with where it stands', () => {
     const notes: WikiNotes = {
       ...NO_WIKI_NOTES,

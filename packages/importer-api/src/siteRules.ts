@@ -98,14 +98,15 @@ export const SITE_RULES_VERSION = 1;
  * The newest minor version of the format this app reads: version 1.0 is
  * every field of version 1 up to Atlas 1.0; 1.1 adds a host written `*.`
  * and a domain in `pictures.hosts` and `offline.hosts` (see
- * {@link fileHostProblem}). A file that uses a field or a form added
+ * {@link fileHostProblem}); 1.2 adds `offline.everyPage` and
+ * `article.missingWords` (see {@link minorTwoProblems}). A file that uses a field or a form added
  * later says so with `"minor"` (its minor version), so an app that does
  * not know that field refuses the file with one sentence that a newer app
  * reads it, rather than a problem for each field it does not know. A file
  * without `minor` is 1.0. A file is checked strictly at every minor
  * version: a limit an app does not know is never skipped.
  */
-export const SITE_RULES_MINOR = 1;
+export const SITE_RULES_MINOR = 2;
 /** A site rules file larger than this (as UTF-8) is refused. */
 export const MAX_SITE_RULES_BYTES = 64 * 1024;
 /** The end of every site rules file's name. */
@@ -225,6 +226,39 @@ function wildcardMinorProblems(
           ],
     ),
   );
+}
+
+/**
+ * The problems of the fields version 1.2 of the format adds
+ * (`offline.everyPage`, `article.missingWords`) in a file that does not say
+ * it uses 1.2: an older app would refuse each such field on its own, so
+ * the file says `"minor": 2` and such an app refuses it in one sentence.
+ */
+function minorTwoProblems(
+  minor: number | undefined,
+  parts: readonly Record<string, unknown>[],
+): SiteRulesProblem[] {
+  if ((minor ?? 0) >= 2) return [];
+  const problems: SiteRulesProblem[] = [];
+  const says = (field: string) =>
+    `is a field of version 1.2 of the format: the file says so with "minor": 2 (${field})`;
+  parts.forEach((part, n) => {
+    const offline = part.offline as { everyPage?: unknown } | undefined;
+    if (offline?.everyPage !== undefined) {
+      problems.push({
+        field: fieldPath(['parts', n, 'offline', 'everyPage']),
+        message: says('keep every page'),
+      });
+    }
+    const article = part.article as { missingWords?: unknown } | undefined;
+    if (article?.missingWords !== undefined) {
+      problems.push({
+        field: fieldPath(['parts', n, 'article', 'missingWords']),
+        message: says('words of a page not found'),
+      });
+    }
+  });
+  return problems;
 }
 
 /** A host of a site's files: a host name, or `*.` and a domain (see {@link fileHostProblem}). */
@@ -943,12 +977,24 @@ export const MAX_OFFLINE_HIDE = 20;
  *   part's start (`{game}`), no `*`.
  * - `hide`: elements hidden in the offline window, such as a notice about
  *   advertising that cannot load offline.
+ * - `everyPage` (version 1.2): `true` keeps every page of the game in the
+ *   copy, for a site that is no wiki, whose pages are not all articles
+ *   (planners, databases, lists a script draws): every page at or below
+ *   the part's start (its `{game}` filled in) is a page of the part, as
+ *   `pages.include` names, unless `pages.exclude` or `reading.keepOff`
+ *   names it; the links of the whole page are followed, its top bar's
+ *   too; and a page with no text where `article.content` says is no
+ *   error, but kept in the copy alone, as a page marked "Offline site
+ *   only" (a guide's `offlineOnly` in the pack) with its title, so
+ *   Atlas lists it and opens it in the Offline site. A page with text is
+ *   read as ever, and kept in the copy too. `false` or absent: as before.
  */
 const offlineSchema = z.strictObject({
   scripts: z.literal(true, 'must be true: the site’s own scripts are kept and run offline'),
   hosts: once(fileHost, 'host').min(1).max(MAX_OFFLINE_HOSTS).optional(),
   tools: once(address, 'address').min(1).max(MAX_OFFLINE_TOOLS).optional(),
   hide: once(selector, 'selector').min(1).max(MAX_OFFLINE_HIDE).optional(),
+  everyPage: z.boolean().optional(),
 });
 export type SiteOfflineRules = z.infer<typeof offlineSchema>;
 
@@ -1208,8 +1254,16 @@ const toolLinkSchema = z.strictObject({
 
 export type ToolLinkRule = z.infer<typeof toolLinkSchema>;
 
+/** Words `article.missingWords` holds at most, and the characters of each. */
+export const MAX_MISSING_WORDS = 10;
+export const MAX_MISSING_WORDS_CHARS = 100;
+
 /**
- * Among the fields of `article`: `contents`, the links of the page's own
+ * Among the fields of `article`: `missingWords` (version 1.2), words that
+ * only the title of a "page not found" page shows, for a site that answers
+ * such a page as any other (status 200): a page whose `<title>` or first
+ * `h1` holds one of them (upper and lower case alike) is not kept, as one
+ * `missing` matches; `contents`, the links of the page's own
  * table of contents (or blocks holding them), looked for on the whole
  * page: the headings their `#…` addresses lead to are the page's contents
  * ("On this page"), and the page's other headings are written as headings
@@ -1228,6 +1282,10 @@ const articleSchema = z.strictObject({
   categories: selector.optional(),
   facts: selector.optional(),
   missing: selector.optional(),
+  missingWords: once(text(MAX_MISSING_WORDS_CHARS), 'text')
+    .min(1)
+    .max(MAX_MISSING_WORDS)
+    .optional(),
   credit: z.union([selector, z.array(selector).min(1).max(5)]).optional(),
   chapters: selector.optional(),
   joinPre: z.boolean().optional(),
@@ -3818,6 +3876,7 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
         [['parts', n, 'offline', 'hosts'], 'offline' in part ? part.offline?.hosts : undefined],
       ]),
     ),
+    ...minorTwoProblems(full.value.minor, full.value.parts),
     ...siteFileProblems(full.value),
     ...findProblems(full.value.find, full.value),
   ];

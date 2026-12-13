@@ -2175,3 +2175,52 @@ img[data-opens-large]:focus-visible {
 .guides-offline-out .touch-button {
   margin-top: 12px;
 }
+
+/*
+ * A page kept only in the offline copy of its site (see `OfflineOnly.tsx`):
+ * a small mark beside its name in the menu, the page tree and the lists,
+ * and the page itself, which opens it in the Offline site or says why not.
+ */
+.guides-offline-only {
+  display: inline-block;
+  flex: none;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--atlas-border-strong, var(--atlas-border));
+  border-radius: 999px;
+  color: var(--atlas-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.guides-offline-only-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 24px auto;
+  padding: 24px;
+  max-width: 480px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 12px;
+  background: var(--atlas-surface);
+  color: var(--atlas-muted);
+  text-align: center;
+}
+
+.guides-offline-only-page p {
+  margin: 0;
+}
+
+.guides-offline-only-page [data-testid='offline-only-why'] {
+  color: var(--atlas-text);
+}
+
+.guides-offline-only-page .guides-offline-only {
+  margin-left: 0;
+  font-size: 13px;
+  line-height: 22px;
+}

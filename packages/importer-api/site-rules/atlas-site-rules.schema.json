@@ -1004,6 +1004,9 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "everyPage": {
+                        "type": "boolean"
                       }
                     },
                     "required": ["scripts"],
@@ -1530,6 +1533,16 @@
                       "missing": {
                         "type": "string"
                       },
+                      "missingWords": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
                       "credit": {
                         "anyOf": [
                           {
@@ -1981,6 +1994,9 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "everyPage": {
+                        "type": "boolean"
                       }
                     },
                     "required": ["scripts"],
@@ -2502,6 +2518,16 @@
                       "missing": {
                         "type": "string"
                       },
+                      "missingWords": {
+                        "minItems": 1,
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
                       "credit": {
                         "anyOf": [
                           {
@@ -2967,6 +2993,9 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "everyPage": {
+                        "type": "boolean"
                       }
                     },
                     "required": ["scripts"],

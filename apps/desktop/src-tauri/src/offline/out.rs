@@ -415,20 +415,29 @@ mod window {
                     }
                     true
                 }
+                // The note that the copy does not hold the page: not a page to bring back.
+                Going::Note => true,
+                Going::Online(page) => {
+                    view::to_browser(&navigation_app, &page);
+                    false
+                }
                 Going::Browser => {
                     view::to_browser(&navigation_app, next);
                     false
                 }
+                Going::Nowhere => false,
             })
             // A link that asks for a new window: a page the copy holds opens in this one.
             .on_new_window(move |next, _features| {
                 match going(&new_window, next.as_str()) {
-                    Going::Stay => {
+                    Going::Stay | Going::Note => {
                         if let Some(window) = new_window_app.get_webview_window(OUT_WINDOW) {
                             let _ = window.navigate(next);
                         }
                     }
+                    Going::Online(page) => view::to_browser(&new_window_app, &page),
                     Going::Browser => view::to_browser(&new_window_app, &next),
+                    Going::Nowhere => {}
                 }
                 NewWindowResponse::Deny
             })

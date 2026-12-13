@@ -6,6 +6,8 @@ import { guideHeadings } from '../markdown';
 import { guidesOf } from '../state/guides';
 import type { LoadedGame } from '../state/store';
 import { GameChip } from './GameSwitcher';
+import { OfflineOnlyMark } from './OfflineOnly';
+import { entryOfflineOnly } from './offlineOnlyPages';
 import { currentMenuWay, currentPlace, openPlace, useReader, type ReaderPlace } from './reader';
 import type { SourceView } from './sourceView';
 import '../styles/guideLayout.css';
@@ -43,8 +45,18 @@ function entryPlace(contents: GuideContents, entry: ContentsEntry): ReaderPlace 
     : { kind: 'contents', sectionId: entry.section.id };
 }
 
-const entryName = (entry: ContentsEntry) =>
+const entryWords = (entry: ContentsEntry) =>
   entry.kind === 'section' ? entry.section.title : entry.guide.title;
+
+/** An entry's words, marked where it is a page kept only in the Offline site (or a section it leads). */
+function EntryName({ contents, entry }: { contents: GuideContents; entry: ContentsEntry }) {
+  return (
+    <>
+      {entryWords(entry)}
+      {entryOfflineOnly(contents, entry) ? <OfflineOnlyMark /> : null}
+    </>
+  );
+}
 
 /** The ids of the menu's entries above the place shown, and its own. */
 function useWayIds(contents: GuideContents): ReadonlySet<string> {
@@ -139,7 +151,9 @@ export function GuideBar({
                   else go(entryPlace(contents, entry));
                 }}
               >
-                <span className="guide-bar-entry-name">{entryName(entry)}</span>
+                <span className="guide-bar-entry-name">
+                  <EntryName contents={contents} entry={entry} />
+                </span>
                 {drops ? <UiIcon name="chevronDown" size={14} strokeWidth={2} /> : null}
               </button>
               {drops && open === id ? (
@@ -185,7 +199,7 @@ export function GuideBar({
                           go(entryPlace(contents, entry));
                         }}
                       >
-                        {entryName(entry)}
+                        <EntryName contents={contents} entry={entry} />
                       </button>
                     </li>
                   ))}
@@ -239,7 +253,9 @@ function BarMenu({
           go(entryPlace(contents, item));
         }}
       >
-        <span className="guide-bar-row-name">{entryName(item)}</span>
+        <span className="guide-bar-row-name">
+          <EntryName contents={contents} entry={item} />
+        </span>
         {item.kind === 'section' && item.pages > 0 ? (
           <span className="touch-figure">{item.pages}</span>
         ) : null}
@@ -257,7 +273,9 @@ function BarMenu({
             go(entryPlace(contents, entry));
           }}
         >
-          <span className="guide-bar-row-name">{entryName(entry)}</span>
+          <span className="guide-bar-row-name">
+            <EntryName contents={contents} entry={entry} />
+          </span>
           <span className="touch-figure">
             {entry.pages} {entry.pages === 1 ? 'page' : 'pages'}
           </span>
