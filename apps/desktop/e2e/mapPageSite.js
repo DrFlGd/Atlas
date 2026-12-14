@@ -277,6 +277,15 @@ export async function startMapPageSite() {
       });
       return;
     }
+    // A page on "another site" that says so if a window ever shows it: the
+    // request alone may reach the server before the app refuses the
+    // navigation, but a window that shows the page asks for /landed.
+    if (url.pathname === '/elsewhere') {
+      response
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end('<!doctype html><title>Elsewhere</title><script>fetch("/landed")</script>');
+      return;
+    }
     const map = { '/my-game/world': WORLD, '/my-game/caves': CAVES }[url.pathname];
     if (!map) {
       response.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');

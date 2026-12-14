@@ -688,6 +688,8 @@ export class Session {
         address: location.href,
         layer: document.querySelector('[data-testid="map-status"]')?.dataset.layer ?? null,
         markers: document.querySelector('[data-testid="marker-count"]')?.textContent ?? null,
+        screens: [...document.querySelectorAll('[data-testid$="-screen"]')].map((n) => n.dataset.testid),
+        text: (document.querySelector('main') ?? document.body).innerText.replace(/\\s+/g, ' ').slice(0, 400),
         notices: [...document.querySelectorAll('[data-testid="toast"], [role="alert"], [role="status"]')]
           .map((n) => n.textContent.trim()).filter(Boolean).slice(0, 8),
         dialogs: [...document.querySelectorAll('dialog[open], [role="dialog"]')]
@@ -770,8 +772,20 @@ export class Session {
     return path;
   }
 
-  /** Closes the app. */
-  close() {
+  /**
+   * Closes the app. On Windows it first asks the app to end as the person's
+   * "Exit Atlas" does: Edge WebDriver ends the app's process at once, and
+   * WebView2 may not yet have written what the page stored a moment before
+   * (the last game picked, for one), which an app that ends on its own does.
+   */
+  async close() {
+    if (process.platform === 'win32') {
+      await this.wd('POST', `/session/${this.id}/execute/sync`, {
+        script: `window.__TAURI_INTERNALS__.invoke('app_exit').catch(() => undefined); return true;`,
+        args: [],
+      }).catch(() => undefined);
+      await sleep(3000);
+    }
     return this.wd('DELETE', `/session/${this.id}`).catch(() => undefined);
   }
 }

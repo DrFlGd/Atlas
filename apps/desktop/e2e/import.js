@@ -440,7 +440,16 @@ try {
     'the page cannot read the app’s packs',
   );
   check(!site.seen.some((r) => r.path === '/popup'), 'the page cannot open windows');
-  check(!site.seen.some((r) => r.path === '/elsewhere'), 'the page cannot leave for another site');
+  const left = site.seen.filter((r) => r.path === '/elsewhere');
+  if (left.length > 0) {
+    console.log('Requests for /elsewhere:', JSON.stringify(left));
+    console.log(
+      site.seen.some((r) => r.path === '/landed')
+        ? 'The window showed the other site’s page'
+        : 'The window did not show the other site’s page (only the request went out)',
+    );
+  }
+  check(left.length === 0, 'the page cannot leave for another site');
   const pageRequest = site.seen.find((r) => r.path.startsWith('/demo-maps/'));
   check(
     !!pageRequest && pageRequest.userAgent === probe.userAgent && !/Atlas/.test(probe.userAgent),

@@ -297,7 +297,14 @@ try {
   );
   check(!site.seen.some((r) => r.path === '/popup'), 'the page cannot open windows');
   const left = site.seen.filter((r) => r.path === '/elsewhere');
-  if (left.length > 0) console.log('Requests for /elsewhere:', JSON.stringify(left));
+  if (left.length > 0) {
+    console.log('Requests for /elsewhere:', JSON.stringify(left));
+    console.log(
+      site.seen.some((r) => r.path === '/landed')
+        ? 'The window showed the other site’s page'
+        : 'The window did not show the other site’s page (only the request went out)',
+    );
+  }
   check(left.length === 0, 'the page cannot leave for another site');
 
   await s.click('[data-testid="map-page-stop"]');

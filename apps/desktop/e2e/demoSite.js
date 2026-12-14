@@ -327,6 +327,14 @@ export async function startDemoSite({ port = 0 } = {}) {
       });
       return;
     }
+    // A page on "another site" that says so if a window ever shows it (see
+    // mapPageSite.js).
+    if (url.pathname === '/elsewhere') {
+      response
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end('<!doctype html><title>Elsewhere</title><script>fetch("/landed")</script>');
+      return;
+    }
     // The list of worlds.
     if (/^\/demo-maps\/?$/.test(url.pathname)) {
       const links = Object.entries(WORLDS).map(([slug, world]) => {
