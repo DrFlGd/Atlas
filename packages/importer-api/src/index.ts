@@ -72,6 +72,7 @@ import {
   type SiteTrial,
   type SiteTrialRequest,
 } from './siteTrial';
+import { MAX_SHIPPED_CHECKS, type ShippedSiteCheck } from './siteChecks';
 import type { SetupPage, SiteSuggestions } from './siteSetup';
 import type { SiteInfo, SiteLicence } from './sites';
 import type { SiteFinder } from './finding';
@@ -89,6 +90,8 @@ export * from './offlinePictures';
 export * from './pageValues';
 export * from './sitePatterns';
 export * from './siteRules';
+export * from './siteRulesChanges';
+export * from './siteChecks';
 export * from './siteSetup';
 export * from './siteTrial';
 export * from './sites';
@@ -2221,6 +2224,15 @@ export interface ImporterSites {
    * fetched. Must not throw.
    */
   suggest?(page: SetupPage): SiteSuggestions | Promise<SiteSuggestions>;
+  /**
+   * Optional: checks of the importer's shipped files (see `siteChecks.ts`):
+   * pages made up for the purpose, never a real site's, each with what its
+   * file reads from it. The Site rules screen tries them again with the
+   * file in force for that site (the person's changes laid over it, say)
+   * and says which read differently. The app reads them with
+   * `shippedChecksOf`, which leaves out one of another form.
+   */
+  checks?: readonly ShippedSiteCheck[];
 }
 
 /** Built-in site rules files one importer may come with. */
@@ -2235,6 +2247,18 @@ const waitSchema = z.int().min(MIN_WAIT_SECONDS).max(MAX_WAIT_SECONDS).optional(
 const fetchSchema = z.object({
   addresses: z.custom<PageFetch['addresses']>(isFunction, 'must be a function'),
   inWindow: z.custom<NonNullable<PageFetch['inWindow']>>(isFunction).optional(),
+  revisions: z
+    .object({
+      address: z.custom<NonNullable<PageFetch['revisions']>['address']>(
+        isFunction,
+        'must be a function',
+      ),
+      read: z.custom<NonNullable<PageFetch['revisions']>['read']>(isFunction, 'must be a function'),
+      ofPage: z
+        .custom<NonNullable<NonNullable<PageFetch['revisions']>['ofPage']>>(isFunction)
+        .optional(),
+    })
+    .optional(),
 });
 
 const readsSomehow = (part: { pageReader?: string; fetch?: unknown }) =>
@@ -2345,6 +2369,11 @@ export const importerSchema = z
         tryPage: z.custom<NonNullable<ImporterSites['tryPage']>>(isFunction).optional(),
         cannotTry: z.custom<NonNullable<ImporterSites['cannotTry']>>(isFunction).optional(),
         suggest: z.custom<NonNullable<ImporterSites['suggest']>>(isFunction).optional(),
+        // Read tolerantly by `shippedChecksOf`: a check of another form is left out.
+        checks: z
+          .array(z.custom<ShippedSiteCheck>(() => true))
+          .max(MAX_SHIPPED_CHECKS)
+          .optional(),
       })
       .optional(),
   })

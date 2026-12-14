@@ -6,7 +6,9 @@ import {
   type SetupStep,
   type SiteSuggestions,
 } from '@atlas/importer-api';
-import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { PagePicker } from '../library/PagePicker';
+import type { PickField } from '../state/selectorPick';
 import { noteText } from '../state/pageWindow';
 import {
   answer,
@@ -687,11 +689,48 @@ function HowStep({ answers }: { answers: SetupAnswers }) {
   );
 }
 
+/** The answers a part of the page can be chosen for ("Choose on the page"). */
+const SETUP_PICK_FIELDS: readonly PickField[] = [
+  { id: 'content', label: 'The article text', list: false },
+  { id: 'title', label: 'The title', list: false },
+  { id: 'menu', label: 'The menu (its links are the pages)', list: false },
+  { id: 'remove', label: 'A part to leave out of the text', list: true },
+  { id: 'next', label: 'The link to the next page', list: false },
+  { id: 'licenceStated', label: 'Where the page states its licence', list: false },
+];
+
+/** A part of the page chosen for an answer: the answer it sets. */
+function pickedAnswer(
+  answers: SetupAnswers,
+  field: PickField,
+  selector: string,
+): Partial<SetupAnswers> {
+  switch (field.id) {
+    case 'title':
+      return { title: selector };
+    case 'menu':
+      return { menu: selector, contents: 'menu' };
+    case 'remove':
+      return { remove: [...answers.remove.filter((s) => s !== selector), selector] };
+    case 'next':
+      return { next: selector };
+    case 'licenceStated':
+      return { licenceStated: selector };
+    default:
+      return { content: selector };
+  }
+}
+
 function TextStep({ answers }: { answers: SetupAnswers }) {
   const suggestions = useSiteSetup((s) => s.suggestions);
   const page = useSiteSetup((s) => s.page);
   const look = useSiteSetup((s) => s.look);
   const name = useId();
+  const [choosing, setChoosing] = useState(false);
+  const saved = useMemo(
+    () => (page ? [{ name: 'The page opened in the window', html: page.html }] : []),
+    [page],
+  );
   const parts = suggestions?.content ?? [];
   const listed = parts.some((part) => part.selector === answers.content);
   return (
@@ -732,6 +771,19 @@ function TextStep({ answers }: { answers: SetupAnswers }) {
         >
           Press on it in the window
         </button>
+        {page ? (
+          <button
+            type="button"
+            className="button"
+            data-testid="site-setup-choose"
+            aria-expanded={choosing}
+            onClick={() => {
+              setChoosing(!choosing);
+            }}
+          >
+            {choosing ? 'Hide the page' : 'Choose on the page'}
+          </button>
+        ) : null}
         {look.kind === 'waiting' ? (
           <button type="button" className="button" onClick={() => void stopLooking()}>
             Stop
@@ -743,6 +795,17 @@ function TextStep({ answers }: { answers: SetupAnswers }) {
           The page is open in a window: press on the part that holds the main text. Your press opens
           nothing there.
         </p>
+      ) : null}
+      {choosing && page ? (
+        <PagePicker
+          html={page.html}
+          pages={saved}
+          fields={SETUP_PICK_FIELDS}
+          testId="site-setup-picker"
+          onUse={(field, selector) => {
+            answer(pickedAnswer(answers, field, selector));
+          }}
+        />
       ) : null}
       <Field
         label={listed ? 'Or another part, as a CSS selector' : 'The part, as a CSS selector'}

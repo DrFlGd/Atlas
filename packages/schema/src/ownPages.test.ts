@@ -219,6 +219,46 @@ describe('own pages file', () => {
     expect(before.safeParse(JSON.parse(text)).success).toBe(true);
   });
 
+  it('keeps the pages with a bookmark, of other games read with it too, and reads them tolerantly', () => {
+    const bookmarks = [
+      { id: 'demo:guide:basics', at: '2026-12-13T10:00:00.000Z' },
+      { id: 'other-wiki:guide:fishing', at: '2026-12-12T10:00:00.000Z' },
+    ];
+    const text = writeOwnPagesFile('demo', { ...own(), bookmarks }, NOW);
+    expect(JSON.parse(text)).toMatchObject({ bookmarks });
+    const read = readOwnPagesFile(JSON.parse(text));
+    expect(read.ok && read.file.own.bookmarks).toEqual(bookmarks);
+    expect(read.ok && read.file.skipped).toBe(0);
+    // None: no field.
+    expect(
+      JSON.parse(writeOwnPagesFile('demo', { ...own(), bookmarks: [] }, NOW)),
+    ).not.toHaveProperty('bookmarks');
+    expect(noOwnPages({ ...NO_OWN_PAGES, bookmarks })).toBe(false);
+    // Written strictly: not a page, or a page twice.
+    expect(() =>
+      writeOwnPagesFile(
+        'demo',
+        { ...own(), bookmarks: [{ id: 'demo:section:a', at: bookmarks[0]!.at }] },
+        NOW,
+      ),
+    ).toThrow();
+    expect(() =>
+      writeOwnPagesFile('demo', { ...own(), bookmarks: [bookmarks[0]!, bookmarks[0]!] }, NOW),
+    ).toThrow();
+    // Read tolerantly: one that cannot be read is left out and counted, the others kept.
+    const odd = readOwnPagesFile({
+      ...(JSON.parse(text) as object),
+      bookmarks: [bookmarks[0], { id: 'not an id', at: 'now' }, bookmarks[0], bookmarks[1]],
+    });
+    expect(odd.ok && odd.file.own.bookmarks).toEqual(bookmarks);
+    expect(odd.ok && odd.file.skipped).toBe(2);
+    const wrong = readOwnPagesFile({ ...(JSON.parse(text) as object), bookmarks: 'all' });
+    expect(wrong.ok && wrong.file.own.bookmarks).toBeUndefined();
+    // An Atlas before it reads the file as before.
+    const before = ownPageReadSchemas.ownPagesFileSchema.omit({ bookmarks: true });
+    expect(before.safeParse(JSON.parse(text)).success).toBe(true);
+  });
+
   it('with a width, is read by an Atlas before it as before', () => {
     const before = ownPageReadSchemas.ownPagesFileSchema.omit({ pageWidth: true });
     const value = JSON.parse(

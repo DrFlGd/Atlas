@@ -376,8 +376,6 @@ pub(super) mod view {
         let new_window = Arc::clone(&store);
         let new_window_app = app.clone();
         let mut builder = WebviewBuilder::new(OFFLINE_VIEW, WebviewUrl::External(blank))
-            .data_directory(folder)
-            .proxy_url(nowhere)
             .on_navigation(move |next| match going(&navigation, next.as_str()) {
                 Going::Stay | Going::Note => true,
                 Going::Online(page) => {
@@ -405,6 +403,18 @@ pub(super) mod view {
                 NewWindowResponse::Deny
             })
             .on_download(|_, _| false);
+        // Its own data folder and a proxy that leads nowhere, except under
+        // the Windows window tests: Edge WebDriver gives every WebView2 of
+        // the app one profile, so the view keeps the main window's settings
+        // there (see `webdriver_started`); the shell still answers every
+        // request from the copy.
+        if crate::webdriver_started() {
+            if let Some(args) = crate::webview2_env_args() {
+                builder = builder.additional_browser_args(&args);
+            }
+        } else {
+            builder = builder.data_directory(folder).proxy_url(nowhere);
+        }
         if let Some(script) = super::super::store::hide_script(&store.index.hide) {
             builder = builder.initialization_script(script);
         }

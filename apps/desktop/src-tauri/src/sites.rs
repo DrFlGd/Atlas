@@ -25,6 +25,14 @@
 //! many there are. An own file is on only while its digest is that of its
 //! text, so a file replaced by another of the same name is off again until
 //! the person has seen its hosts and switches it on.
+//!
+//! Saved pages kept as lasting checks of a file ("Keep as a check") sit
+//! beside it, in a folder named after it: `<id>.atlas-site.checks/` holds
+//! `checks.json` (the web app's index of the checks, at most
+//! [`MAX_CHECKS_INDEX_BYTES`]) and the pages, `check-<n>.html` or
+//! `check-<n>.json`, each at most [`MAX_SAVED_PAGE_BYTES`] and all of one
+//! file's at most [`MAX_CHECKS_BYTES`]. The checks of a name stay when its
+//! file is removed: they check the shipped file of that name then.
 
 use std::{
     collections::BTreeMap,
@@ -140,13 +148,15 @@ struct StateFile {
     switches: SiteSwitches,
 }
 
-/// What the Sites folder holds: its path, its files in name order, and the switches.
+/// What the Sites folder holds: its path, its files in name order, the
+/// switches, and the names of the files that have checks kept beside them.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SitesListing {
     pub folder: String,
     pub files: Vec<SiteFile>,
     pub switches: SiteSwitches,
+    pub checks: Vec<String>,
 }
 
 /// Reads at most [`MAX_SITE_FILE_BYTES`] of a file as UTF-8 text.
@@ -237,7 +247,198 @@ pub fn list(folder: &Path) -> SitesListing {
         folder: folder.display().to_string(),
         files,
         switches: read_switches(folder),
+        checks: checked_names(folder),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Checks kept beside a file
+
+/// The most bytes of the pages of one file's checks, all together.
+pub const MAX_CHECKS_BYTES: u64 = 32 * 1024 * 1024;
+/// The most bytes of the index of one file's checks.
+pub const MAX_CHECKS_INDEX_BYTES: u64 = 1 << 20;
+/// The most pages kept as checks of one file.
+pub const MAX_CHECK_PAGES: usize = 20;
+const CHECKS_INDEX: &str = "checks.json";
+const CHECKS_SUFFIX: &str = ".checks";
+
+/// The folder of the checks of the file `name`, beside it: `<id>.atlas-site.checks`.
+fn checks_folder(folder: &Path, name: &str) -> Result<PathBuf, String> {
+    if !is_site_file_name(name) {
+        return Err("That is not the name of a site rules file.".to_owned());
+    }
+    let stem = name.strip_suffix(".json").unwrap_or(name);
+    Ok(folder.join(format!("{stem}{CHECKS_SUFFIX}")))
+}
+
+/// Whether `page` is the name of a page kept as a check: `check-<n>.html` or `check-<n>.json`.
+pub fn is_check_page_name(page: &str) -> bool {
+    let Some(rest) = page.strip_prefix("check-") else {
+        return false;
+    };
+    let Some(number) = rest
+        .strip_suffix(".html")
+        .or_else(|| rest.strip_suffix(".json"))
+    else {
+        return false;
+    };
+    (1..=6).contains(&number.len()) && number.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The names of the files of the folder that have checks kept beside them, in name order.
+fn checked_names(folder: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter_map(|dir| {
+            let name = format!("{}.json", dir.strip_suffix(CHECKS_SUFFIX)?);
+            is_site_file_name(&name).then_some(name)
+        })
+        .filter(|name| {
+            checks_folder(folder, name)
+                .map(|dir| dir.join(CHECKS_INDEX).is_file())
+                .unwrap_or(false)
+        })
+        .collect();
+    names.sort();
+    names.truncate(MAX_SITE_FILES);
+    names
+}
+
+/// The index of the checks of the file `name`; none when it has none.
+pub fn read_checks(folder: &Path, name: &str) -> Result<Option<String>, String> {
+    let path = checks_folder(folder, name)?.join(CHECKS_INDEX);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => {}
+        _ => return Ok(None),
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(&path)
+        .and_then(|file| {
+            file.take(MAX_CHECKS_INDEX_BYTES + 1)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|error| format!("The checks cannot be read: {error}"))?;
+    if bytes.len() as u64 > MAX_CHECKS_INDEX_BYTES {
+        return Ok(None);
+    }
+    Ok(String::from_utf8(bytes).ok())
+}
+
+/// One page kept as a check of the file `name`.
+pub fn read_check_page(folder: &Path, name: &str, page: &str) -> Result<String, String> {
+    if !is_check_page_name(page) {
+        return Err("That is not a page kept as a check.".to_owned());
+    }
+    let path = checks_folder(folder, name)?.join(page);
+    if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+        return Err("The page kept as a check is not there any more.".to_owned());
+    }
+    read_saved_page(&path)
+}
+
+/// A page to keep as a check: its name in the checks folder and its text.
+#[derive(Clone, Debug, Deserialize)]
+pub struct CheckPage {
+    pub page: String,
+    pub text: String,
+}
+
+/// The bytes of the pages kept in a checks folder, but for those named in `but`.
+fn pages_size(dir: &Path, but: &[String]) -> u64 {
+    fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|entry| {
+                    let name = entry.file_name().into_string().ok()?;
+                    (is_check_page_name(&name) && !but.contains(&name))
+                        .then(|| entry.metadata().ok().map(|meta| meta.len()))
+                        .flatten()
+                })
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
+/// Keeps the checks of the file `name`: removes the pages of `remove`,
+/// keeps the page `add`, and writes the index. With no index, the checks
+/// folder is removed whole. A page past the limits is refused, with why.
+pub fn write_checks(
+    folder: &Path,
+    name: &str,
+    index: Option<&str>,
+    add: Option<&CheckPage>,
+    remove: &[String],
+) -> Result<(), String> {
+    let dir = checks_folder(folder, name)?;
+    if fs::symlink_metadata(&dir).is_ok_and(|meta| !meta.is_dir()) {
+        return Err("The checks of this file are not a folder.".to_owned());
+    }
+    let Some(index) = index else {
+        if dir.is_dir() {
+            fs::remove_dir_all(&dir)
+                .map_err(|error| format!("Could not remove the checks: {error}"))?;
+        }
+        return Ok(());
+    };
+    if index.len() as u64 > MAX_CHECKS_INDEX_BYTES {
+        return Err("The list of checks is too large.".to_owned());
+    }
+    if remove.iter().any(|page| !is_check_page_name(page)) {
+        return Err("That is not a page kept as a check.".to_owned());
+    }
+    if let Some(add) = add {
+        if !is_check_page_name(&add.page) {
+            return Err("That is not a name for a page kept as a check.".to_owned());
+        }
+        if add.text.len() as u64 > MAX_SAVED_PAGE_BYTES {
+            return Err(format!(
+                "A page kept as a check may be at most {} MB.",
+                MAX_SAVED_PAGE_BYTES / (1024 * 1024)
+            ));
+        }
+        let mut but = remove.to_vec();
+        but.push(add.page.clone());
+        let kept = fs::read_dir(&dir)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter_map(|entry| entry.file_name().into_string().ok())
+                    .filter(|page| is_check_page_name(page) && !but.contains(page))
+                    .count()
+            })
+            .unwrap_or(0);
+        if kept + 1 > MAX_CHECK_PAGES {
+            return Err(format!(
+                "A file keeps at most {MAX_CHECK_PAGES} checks. Remove one first."
+            ));
+        }
+        if pages_size(&dir, &but) + add.text.len() as u64 > MAX_CHECKS_BYTES {
+            return Err(format!(
+                "The checks of a file may hold at most {} MB of pages. Remove one first.",
+                MAX_CHECKS_BYTES / (1024 * 1024)
+            ));
+        }
+    }
+    fs::create_dir_all(&dir).map_err(|error| format!("Could not keep the checks: {error}"))?;
+    for page in remove {
+        let path = dir.join(page);
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+            fs::remove_file(&path).map_err(|error| format!("Could not remove {page}: {error}"))?;
+        }
+    }
+    if let Some(add) = add {
+        write_atomically(&dir, &add.page, add.text.as_bytes())
+            .map_err(|error| format!("Could not keep the page: {error}"))?;
+    }
+    write_atomically(&dir, CHECKS_INDEX, index.as_bytes())
+        .map_err(|error| format!("Could not keep the checks: {error}"))
 }
 
 /// Keeps a file the person added under `name`, in place of one of that
@@ -333,8 +534,8 @@ pub fn read_chosen(path: &Path) -> Result<String, String> {
 #[cfg(feature = "downloads")]
 pub mod commands {
     use super::{
-        add, list, read_chosen, read_saved_page, remove, sites_folder, write_switches,
-        SiteSwitches, SitesListing,
+        add, list, read_check_page, read_checks, read_chosen, read_saved_page, remove,
+        sites_folder, write_checks, write_switches, CheckPage, SiteSwitches, SitesListing,
     };
     use crate::commands::{
         blocking, desktop_only, file_name, save_text, LibraryState, SavedFile, TextFileKind,
@@ -492,6 +693,54 @@ pub mod commands {
         save_text(app, window, kind, kind.fallback_name.to_owned(), contents).await
     }
 
+    /// The index of the checks kept beside the file `name`; none when it has none.
+    #[tauri::command]
+    pub async fn sites_checks_read(
+        library: LibraryState<'_>,
+        name: String,
+    ) -> Result<Option<String>, String> {
+        desktop_only()?;
+        let folder = folder_of(&library);
+        blocking(move || read_checks(&folder, &name)).await
+    }
+
+    /// One page kept as a check of the file `name`, to try the file on again.
+    #[tauri::command]
+    pub async fn sites_check_page(
+        library: LibraryState<'_>,
+        name: String,
+        page: String,
+    ) -> Result<String, String> {
+        desktop_only()?;
+        let folder = folder_of(&library);
+        blocking(move || read_check_page(&folder, &name, &page)).await
+    }
+
+    /// Keeps the checks of the file `name`: a page added, pages removed, and
+    /// the index; without an index, its checks are removed.
+    #[tauri::command]
+    pub async fn sites_checks_write(
+        library: LibraryState<'_>,
+        name: String,
+        index: Option<String>,
+        add: Option<CheckPage>,
+        remove: Vec<String>,
+    ) -> Result<(), String> {
+        desktop_only()?;
+        let folder = folder_of(&library);
+        blocking(move || {
+            write_checks(&folder, &name, index.as_deref(), add.as_ref(), &remove)?;
+            if let Some(add) = add {
+                crate::activity::info(
+                    crate::activity::Area::Library,
+                    format!("Kept {} as a check of {name}", add.page),
+                );
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// Keeps which files are switched on.
     #[tauri::command]
     pub async fn sites_switch(
@@ -614,6 +863,73 @@ mod tests {
             .unwrap_err()
             .contains("at most 8 MB"));
         assert!(read_saved_page(&dir.0).is_err());
+    }
+
+    #[test]
+    fn keeps_checks_beside_a_file_within_their_limits() {
+        let dir = TempDir::new("sites-checks");
+        let folder = sites_folder(&dir.0);
+        let name = "example-wiki.atlas-site.json";
+        assert_eq!(read_checks(&folder, name).unwrap(), None);
+        let page = CheckPage {
+            page: "check-1.html".into(),
+            text: "<p>A made-up page</p>".into(),
+        };
+        write_checks(&folder, name, Some("{\"checks\":[]}"), Some(&page), &[]).unwrap();
+        assert!(folder.join("example-wiki.atlas-site.checks").is_dir());
+        assert_eq!(
+            read_checks(&folder, name).unwrap().as_deref(),
+            Some("{\"checks\":[]}")
+        );
+        assert_eq!(
+            read_check_page(&folder, name, "check-1.html").unwrap(),
+            "<p>A made-up page</p>"
+        );
+        assert_eq!(list(&folder).checks, vec![name.to_owned()]);
+        // Names that are not a check's page, or a file's, are refused.
+        assert!(read_check_page(&folder, name, "../sites.json").is_err());
+        assert!(read_check_page(&folder, "../x.atlas-site.json", "check-1.html").is_err());
+        let bad = CheckPage {
+            page: "notes.txt".into(),
+            text: String::new(),
+        };
+        assert!(write_checks(&folder, name, Some("{}"), Some(&bad), &[]).is_err());
+        // Too large a page, too many pages.
+        let large = CheckPage {
+            page: "check-2.html".into(),
+            text: " ".repeat((MAX_SAVED_PAGE_BYTES + 1) as usize),
+        };
+        assert!(write_checks(&folder, name, Some("{}"), Some(&large), &[]).is_err());
+        for n in 2..=MAX_CHECK_PAGES {
+            let more = CheckPage {
+                page: format!("check-{n}.html"),
+                text: "x".into(),
+            };
+            write_checks(&folder, name, Some("{}"), Some(&more), &[]).unwrap();
+        }
+        let over = CheckPage {
+            page: "check-99.html".into(),
+            text: "x".into(),
+        };
+        assert!(write_checks(&folder, name, Some("{}"), Some(&over), &[])
+            .unwrap_err()
+            .contains("at most"));
+        // A page removed makes room; no index removes them all.
+        write_checks(
+            &folder,
+            name,
+            Some("{}"),
+            Some(&over),
+            &["check-1.html".to_owned()],
+        )
+        .unwrap();
+        assert!(read_check_page(&folder, name, "check-1.html").is_err());
+        write_checks(&folder, name, None, None, &[]).unwrap();
+        assert!(!folder.join("example-wiki.atlas-site.checks").exists());
+        assert!(list(&folder).checks.is_empty());
+        assert!(is_check_page_name("check-12.json"));
+        assert!(!is_check_page_name("check-.html"));
+        assert!(!is_check_page_name("Check-1.html"));
     }
 
     #[test]

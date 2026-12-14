@@ -404,8 +404,6 @@ mod window {
             .visible(false)
             .menu(menu)
             .on_menu_event(|window, event| on_menu(window.app_handle(), event.id().as_ref()))
-            .data_directory(folder)
-            .proxy_url(nowhere)
             .on_navigation(move |next| match going(&navigation, next.as_str()) {
                 Going::Stay => {
                     if next.as_str() != "about:blank" {
@@ -448,6 +446,18 @@ mod window {
                     let _ = window.set_title(&window_title(&title));
                 }
             });
+        // Its own data folder and a proxy that leads nowhere, except under
+        // the Windows window tests: Edge WebDriver gives every WebView2 of
+        // the app one profile, so the view keeps the main window's settings
+        // there (see `webdriver_started`); the shell still answers every
+        // request from the copy.
+        if crate::webdriver_started() {
+            if let Some(args) = crate::webview2_env_args() {
+                builder = builder.additional_browser_args(&args);
+            }
+        } else {
+            builder = builder.data_directory(folder).proxy_url(nowhere);
+        }
         if let Some(script) = hide_script(&store.index.hide) {
             builder = builder.initialization_script(script);
         }

@@ -161,6 +161,13 @@ export async function openPackFolder(): Promise<void> {
       notify(`Added ${entry.title}.`);
     } else if (hidden) {
       notify(`Remembered the folder, but ${hidden.reason}`);
+    } else {
+      // Remembered, yet not among the games listed: say so rather than
+      // leaving the person with no word at all.
+      notify(
+        `Remembered the folder, but its map pack (${id}) is not listed. Look in the Activity log.`,
+        'error',
+      );
     }
   });
 }

@@ -123,9 +123,10 @@ function parse(text: string): unknown {
 }
 
 /** Reads the own routes of a game, once per game. */
-export function loadOwnRoutes(game: LoadedGame): Promise<void> {
+export function loadOwnRoutes(game: LoadedGame, again = false): Promise<void> {
   const gameId = game.pack.manifest.gameId;
-  if (loadingFor === gameId && loading) return loading;
+  // `again`: read once more, as another window of the app saved them (see `windowSync.ts`).
+  if (!again && loadingFor === gameId && loading) return loading;
   void flushOwnRoutes();
   loadingFor = gameId;
   keepCopyNext = false;

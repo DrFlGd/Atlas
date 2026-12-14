@@ -1,15 +1,16 @@
 // @ts-check
 /**
  * Desktop delete test: deleting a map while its images download, and
- * deleting only the downloaded images of a map, through the Maps dialog of
+ * deleting only the downloaded images of a map, through the Library of
  * the built app.
  *
  *   node apps/desktop/e2e/remotePack.js          # writes packs/e2e-remote/
  *   ATLAS_ENABLE_DOWNLOADS=1 ATLAS_BUNDLE_PACKS=e2e-remote,demo pnpm desktop:build --no-bundle
  *   xvfb-run -a pnpm --filter @atlas/desktop test:e2e:delete [path/to/binary]
  *
- * Linux only, like the other desktop tests: the app's data and the shared
- * maps folder live in a temporary folder (XDG_DATA_HOME). The map images
+ * On Linux the app's data and the shared maps folder live in a temporary
+ * folder (XDG_DATA_HOME); on Windows the app's own folders are emptied
+ * first (see `isolatedEnvironment` in `webdriver.js`). The map images
  * come from the mock tile server on 127.0.0.1; no request leaves this
  * computer. Every name is made up.
  *
@@ -32,6 +33,16 @@ import { join } from 'node:path';
 import { DEFAULT_PORT, MAPS, PACK_ID, packFiles, remoteTileCount } from './remotePack.js';
 import { startTileServer } from './tileServer.js';
 import { check, isolatedEnvironment, resultsDir, sleep, startDriver } from './webdriver.js';
+import {
+  openLibraryGame,
+  openLibraryMore,
+  press,
+  showGame,
+  showSection,
+  showSettingsTopic,
+  shownGame,
+  waitForToast,
+} from './ui.js';
 
 const port = Number(process.env.ATLAS_E2E_TILE_PORT ?? DEFAULT_PORT);
 const MY_GAME = 'my-game';
@@ -55,8 +66,7 @@ async function filesBelow(dir) {
 }
 
 const environment = await isolatedEnvironment();
-const data = environment.env.XDG_DATA_HOME ?? '';
-const maps = join(data, 'atlas', 'maps');
+const maps = environment.maps;
 const myGame = join(maps, MY_GAME);
 const testPack = join(maps, PACK_ID);
 
@@ -102,35 +112,31 @@ const waitForPanel = (s, state, timeout = 60_000) =>
     { timeout, what: `the download panel to be ${state}` },
   );
 
-/** @param {import('./webdriver.js').Session} s */
-const notice = (s) => s.run(`return document.querySelector('.toast-region')?.textContent ?? '';`);
+/** The notes the app shows at the bottom (toasts). @param {import('./webdriver.js').Session} s */
+const notice = (s) =>
+  s.run(
+    `return [...document.querySelectorAll('[data-testid="toast"]')].map((t) => t.textContent).join(' ');`,
+  );
 
 /** @param {import('./webdriver.js').Session} s */
-const gameId = (s) =>
-  s.run(`
-    const select = [...document.querySelectorAll('.topbar select')]
-      .find((el) => [...el.options].some((o) => o.value === 'demo'));
-    return select?.value ?? null;`);
-
-/** @param {import('./webdriver.js').Session} s */
-async function openMapsDialog(s) {
-  await s.click('[data-testid="maps-button"]');
-  await s.waitFor(`document.querySelector('[data-pack="${PACK_ID}"]')`, {
-    what: 'the pack list',
-  });
-}
+const gameId = (s) => shownGame(s);
 
 /** @param {import('./webdriver.js').Session} s @param {string} selector */
 const scrollTo = (s, selector) =>
-  s.run(`document.querySelector('${selector}')?.scrollIntoView({ block: 'end' });`);
+  s.run(`document.querySelector('${selector}')?.scrollIntoView({ block: 'end' }); return true;`);
+
+/** The map section, with its notice or download button. @param {import('./webdriver.js').Session} s */
+const showMap = (s) => showSection(s, 'map');
 
 try {
   // ---- Launch 1 -------------------------------------------------------------
   session = await driver.session();
   let s = session;
+  await s.resize(1400, 900).catch(() => undefined);
   await s.waitFor(`document.querySelector('[data-testid="marker-count"]')?.textContent === '5'`, {
     what: 'the test pack to load',
   });
+  await showMap(s);
   for (let start = Date.now(); Date.now() - start < 15_000 && (await exists(leftover));) {
     await sleep(250);
   }
@@ -151,14 +157,15 @@ try {
   check(await exists(join(testPack, 'offline-tiles', 'island.json')), 'and status files');
 
   // "Delete downloaded images…" on the test pack, which comes with the app.
-  await openMapsDialog(s);
+  await openLibraryGame(s, PACK_ID);
+  await openLibraryMore(s);
   check(
     (await s.run(
-      `return document.querySelector('[data-pack="${PACK_ID}"] [data-testid="delete-pack"]');`,
+      `return document.querySelector('[data-testid="library-more-menu"] [data-testid="delete-pack"]');`,
     )) === null,
     'a pack that comes with the app cannot be deleted, only its images',
   );
-  await s.click(`[data-pack="${PACK_ID}"] [data-testid="delete-images"]`);
+  await s.click('[data-testid="library-more-menu"] [data-testid="delete-images"]');
   const imagesText = await s.waitFor(
     `(() => { const t = document.querySelector('[data-testid="delete-images-confirm"]')?.textContent ?? '';
       return /map images \\(about/.test(t) ? t : null; })()`,
@@ -187,7 +194,7 @@ try {
   for (const kept of ['manifest.json', 'maps.json', 'layers.json', 'locations.json']) {
     check(await exists(join(testPack, kept)), `${kept} is kept`);
   }
-  await s.click('[data-testid="maps-dialog"] .dialog-head .icon-button');
+  await showMap(s);
   await s.waitFor(
     `document.querySelector('[data-testid="tile-notice"]')?.textContent.includes('Map image not installed')`,
     { what: 'the map to ask for its images again' },
@@ -199,10 +206,10 @@ try {
   );
 
   // "My Game": a slow download, deleted half-way.
-  await s.click(`.topbar option[value="${MY_GAME}"]`);
+  await showGame(s, MY_GAME);
+  await showMap(s);
   await s.waitFor(
-    `document.querySelector('.topbar select')?.value === '${MY_GAME}' &&
-      document.querySelector('[data-testid="marker-count"]')?.textContent === '5' &&
+    `document.querySelector('[data-testid="marker-count"]')?.textContent === '5' &&
       document.querySelector('[data-testid="download-map-images"]')`,
     { what: 'My Game to load' },
   );
@@ -222,23 +229,29 @@ try {
     (await filesBelow(myGame)).some((f) => f.endsWith('.png')),
     'My Game has some images',
   );
-  await openMapsDialog(s);
-  await s.click(`[data-pack="${MY_GAME}"] [data-testid="delete-pack"]`);
+  await s.click('[data-testid="download-panel"] .download-head .icon-button');
+  await openLibraryGame(s, MY_GAME);
+  await openLibraryMore(s);
+  await s.click('[data-testid="library-more-menu"] [data-testid="delete-pack"]');
   const packText = await s.waitFor(
     `(() => { const t = document.querySelector('[data-testid="delete-pack-confirm"]')?.textContent ?? '';
       return /map images? \\(about/.test(t) ? t : null; })()`,
     { what: 'the delete confirmation with the count' },
   );
   console.log('Delete confirmation:', packText);
-  check(packText.includes('Delete My Game?'), 'the confirmation names the game');
+  check(/Delete (the maps of )?My Game\?/.test(packText), 'the confirmation names the game');
   check(packText.includes('downloading right now'), 'and says the download is stopped first');
   await scrollTo(s, '[data-testid="delete-pack-confirm"]');
   await shot(s, 'delete-pack-confirm');
   await s.click('[data-testid="confirm-delete-pack"]');
-  await s.waitFor(`!document.querySelector('[data-pack="${MY_GAME}"]')`, {
-    what: 'My Game to leave the list',
-  });
-  const deletedAt = tiles.seen.length;
+  await s.waitFor(
+    `!document.querySelector('[data-testid="library-game"][data-pack="${MY_GAME}"]')`,
+    {
+      what: 'My Game to leave the list',
+    },
+  );
+  // Requests that came in before this may still be answered (the server is slow).
+  const deletedAt = Date.now();
   const packResult = await notice(s);
   console.log('Result:', packResult);
   check(packResult.startsWith('Deleted My Game.'), 'the result says it was deleted');
@@ -247,22 +260,26 @@ try {
   check(hidden.length === 0, `nothing is left behind in the maps folder (${hidden.join(', ')})`);
   check(await exists(ownFile), "the person's own file next to it is kept");
   await sleep(3000);
-  check(tiles.seen.length === deletedAt, 'no image is requested after the delete');
+  const after = tiles.seen.filter((r) => r.asked > deletedAt);
+  check(
+    after.length === 0,
+    `no image is requested after the delete (${after.map((r) => r.path).join(' ')})`,
+  );
   check(!(await exists(myGame)), 'and nothing is written there again');
 
   // The app goes on working.
   check((await gameId(s)) !== MY_GAME, 'another game is shown');
-  await s.click('[data-testid="refresh-maps"]');
-  await s.waitFor(
-    `document.querySelector('.toast-region')?.textContent.includes('Looked at every folder again')`,
-    { what: 'the list to be looked at again' },
-  );
+  await showSettingsTopic(s, 'folders');
+  await press(s, '[data-testid="refresh-maps"]');
+  await waitForToast(s, 'Looked at every folder again');
+  await showSection(s, 'library');
   check(
-    (await s.run(`return document.querySelector('[data-pack="${MY_GAME}"]');`)) === null,
+    (await s.run(
+      `return document.querySelector('[data-testid="library-game"][data-pack="${MY_GAME}"]');`,
+    )) === null,
     'My Game stays out of the list',
   );
-  await s.click('[data-testid="maps-dialog"] .dialog-head .icon-button');
-  await s.click(`.topbar option[value="${PACK_ID}"]`);
+  await showGame(s, PACK_ID);
   await s.waitFor(`document.querySelector('[data-testid="marker-count"]')?.textContent === '5'`, {
     what: 'the test pack again',
   });
@@ -275,12 +292,20 @@ try {
   await s.waitFor(`document.querySelector('[data-testid="marker-count"]')?.textContent === '5'`, {
     what: 'the test pack after a restart',
   });
+  await showSection(s, 'library');
+  await s.waitFor(
+    `document.querySelector('[data-testid="library-game"][data-pack="${PACK_ID}"]')`,
+    {
+      what: 'the Library after a restart',
+    },
+  );
   check(
     (await s.run(
-      `return [...document.querySelectorAll('.topbar option')].some((o) => o.value === '${MY_GAME}');`,
+      `return !!document.querySelector('[data-testid="library-game"][data-pack="${MY_GAME}"]');`,
     )) === false,
     'My Game is still gone after a restart',
   );
+  await showMap(s);
   check(
     (
       await s.run(

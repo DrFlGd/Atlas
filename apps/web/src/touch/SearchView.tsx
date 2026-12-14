@@ -21,6 +21,7 @@ import { numberFormat, useSummary } from '../state/derived';
 import { guideSearchText } from '../markdown';
 import { noteTextsOf, useNotesShown } from '../state/ownNotes';
 import { useAtlas, type LoadedGame } from '../state/store';
+import { useGuidesSection } from '../state/guides';
 import { orderHits } from './ordering';
 import type { RecentRef } from './recent';
 import {
@@ -289,6 +290,8 @@ function Results({ game, query }: { game: LoadedGame; query: string }) {
   // And the moments of the videos read with it whose captions say the words.
   const captionHits = useCaptionHits(scope === 'all' || scope === 'lists' ? game : null, query, 20);
   const count = rows.length >= LIMIT ? `More than ${numberFormat.format(LIMIT)}` : `${rows.length}`;
+  // Every wiki, guide and map of the game and its title is searched in Guides.
+  const guides = useGuidesSection(game);
   return (
     <>
       <div className="touch-chips" role="group" aria-label="Show">
@@ -316,6 +319,7 @@ function Results({ game, query }: { game: LoadedGame; query: string }) {
               : `${count} result${rows.length === 1 ? '' : 's'}${places ? ', nearest to the middle of the map first' : ''}`}
       </p>
       <div className="touch-scroll touch-search-list" data-scroll-root>
+        {guides ? <EverywhereRow query={query} /> : null}
         <CaptionResults
           results={captionHits}
           compact
@@ -350,6 +354,39 @@ function Results({ game, query }: { game: LoadedGame; query: string }) {
 }
 
 const hitKey = (hit: SearchHit) => `${hit.entry.kind}|${hit.entry.id}`;
+
+/**
+ * At the top of the results: the same words searched in Guides, over the
+ * text of every page, video caption and map of the game and of its title,
+ * grouped by source (see `EverywhereResults.tsx`).
+ */
+function EverywhereRow({ query }: { query: string }) {
+  return (
+    <button
+      type="button"
+      className="touch-row touch-row-button touch-search-everywhere"
+      data-testid="search-everywhere"
+      onClick={() => {
+        closeSearch();
+        showSection('guides');
+        openPlace({ kind: 'search', query });
+      }}
+    >
+      <span className="touch-row-icon">
+        <UiIcon name="search" size={20} />
+      </span>
+      <span className="touch-row-text">
+        <span className="touch-row-title">Search everything for “{query.trim()}”</span>
+        <span className="touch-row-detail">
+          The text of every page, video and map of the game, by wiki and guide
+        </span>
+      </span>
+      <span className="touch-row-end" aria-hidden="true">
+        <UiIcon name="chevron" size={18} strokeWidth={1.8} />
+      </span>
+    </button>
+  );
+}
 
 /** With nothing typed: what was chosen lately, and every kind on this map. */
 function Browse({ game }: { game: LoadedGame }) {

@@ -1,4 +1,5 @@
 import { UiIcon, type UiIconName } from '../components/icons';
+import { SectionBoundary } from '../components/SectionBoundary';
 import { sitesOffered } from '../features';
 import { useImportStatus } from '../state/importStatus';
 import { showImportPane, useLibrary, type ImportPane } from '../state/libraryView';
@@ -78,10 +79,26 @@ export function ImportWorkspace({ rail = false }: { rail?: boolean }) {
         </nav>
       ) : null}
       <div className="import-screen">
-        {shown === 'add' ? <AddScreen /> : null}
-        {shown === 'imports' ? <ImportsScreen /> : null}
-        {shown === 'downloads' ? <DownloadsScreen /> : null}
-        {shown === 'siterules' ? <SiteRulesScreen /> : null}
+        {shown === 'add' ? (
+          <SectionBoundary key="add" part="Add">
+            <AddScreen />
+          </SectionBoundary>
+        ) : null}
+        {shown === 'imports' ? (
+          <SectionBoundary key="imports" part="Imports">
+            <ImportsScreen />
+          </SectionBoundary>
+        ) : null}
+        {shown === 'downloads' ? (
+          <SectionBoundary key="downloads" part="Downloads">
+            <DownloadsScreen />
+          </SectionBoundary>
+        ) : null}
+        {shown === 'siterules' ? (
+          <SectionBoundary key="siterules" part="Site rules">
+            <SiteRulesScreen />
+          </SectionBoundary>
+        ) : null}
       </div>
       {__ATLAS_DOWNLOADS__ ? <SiteSetup /> : null}
     </div>

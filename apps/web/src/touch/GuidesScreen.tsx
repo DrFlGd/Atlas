@@ -1,3 +1,4 @@
+import { SectionBoundary } from '../components/SectionBoundary';
 import type {
   ContentsEntry,
   ContentsStep,
@@ -78,6 +79,18 @@ import { isOfflineOnly } from './offlineOnlyPages';
 import { useLookName } from './lookNames';
 import { PageLookMenu } from './PageLookMenu';
 import { PageWidthMenu } from './PageWidthMenu';
+import { EverywhereResults } from './EverywhereResults';
+import { prepareEverywhere } from '../state/everywhere';
+import { ReadingMenu } from './ReadingMenu';
+import { LINE_SPACING_NAMES, isUsualComfort, useReadingComfort } from './readingComfort';
+import {
+  loadRecentPages,
+  setBookmark,
+  useBookmarked,
+  useBookmarks,
+  useCanBookmark,
+  useRecentPages,
+} from '../state/pageMarks';
 import { applyLook, type PageLook } from '../guideLook';
 import { refreshLookHere, useShownLook, type ShownLook } from '../state/lookShown';
 import { refreshOriginals, useOriginalFile } from '../state/originals';
@@ -230,6 +243,7 @@ function GuidesShown({ game, wide }: { game: LoadedGame; wide: boolean }) {
             <SearchField />
             <BarButton bar={bar} />
           </div>
+          <MarksRow />
           <nav className="guides-tree touch-scroll" aria-label="Contents" data-scroll-root>
             <TreeHome game={game} view={view} />
             <ContentsTree game={game} view={view} shown={bar.beside} />
@@ -613,6 +627,20 @@ function Reader({
   const title = placeTitle(game, place, name);
   // On a computer or a tablet, the pages are as wide as the person (or the site) chose.
   const { width, siteWidth } = pageWidthOf(game, useOwnPages());
+  // On any screen, the text as large and its lines as far apart as the person chose.
+  const textSize = useReadingComfort((s) => s.size);
+  const spacing = useReadingComfort((s) => s.spacing);
+  const comfort = isUsualComfort({ size: textSize, spacing })
+    ? undefined
+    : ({
+        '--guides-text-zoom': String(textSize / 100),
+        '--guides-line': String(LINE_SPACING_NAMES[spacing].height),
+      } as CSSProperties);
+  // The pages read lately in the game, for "Bookmarks and recent pages".
+  const gameId = game.pack.manifest.gameId;
+  useEffect(() => {
+    void loadRecentPages(gameId);
+  }, [gameId]);
   return (
     <section className="guides-reader" aria-label={title}>
       <header className="guides-head">
@@ -665,9 +693,11 @@ function Reader({
               <UiIcon name="bullets" size={18} />
               All pages
             </button>
+            <MarksButton />
           </div>
         ) : null}
         <PageLookMenu game={game} source={menu ? view.shown : undefined} shownSource={view.shown} />
+        <ReadingMenu />
         {wide ? <PageWidthMenu game={game} /> : null}
         {wide ? null : menu ? (
           <button
@@ -715,11 +745,14 @@ function Reader({
           className="guides-column"
           data-width={wide ? width : undefined}
           data-layout={guideLayout ? 'guide' : undefined}
-          // The site's own width is the pack's number (see `pageWidth.ts`), set as a property.
+          data-text-size={comfort ? textSize : undefined}
+          data-spacing={comfort ? spacing : undefined}
+          // The site's own width is the pack's number (see `pageWidth.ts`), set as a property;
+          // the text size and spacing the person chose too.
           style={
             wide && width === 'site' && siteWidth !== undefined
-              ? ({ '--guides-site-width': `${siteWidth}px` } as CSSProperties)
-              : undefined
+              ? ({ '--guides-site-width': `${siteWidth}px`, ...comfort } as CSSProperties)
+              : comfort
           }
         >
           {!wide &&
@@ -727,7 +760,10 @@ function Reader({
             place.kind === 'search' ||
             place.kind === 'all' ||
             (place.kind === 'contents' && !place.sectionId)) ? (
-            <SearchField />
+            <>
+              <SearchField />
+              <MarksRow />
+            </>
           ) : null}
           {atHome ? (
             <Landing game={game} wide={wide} view={view} menu={menu} beside={bar.beside} />
@@ -745,6 +781,8 @@ function Reader({
             />
           ) : place.kind === 'links' ? (
             <GuideLinksReview game={game} />
+          ) : place.kind === 'marks' ? (
+            <MarksPlace game={game} />
           ) : place.kind === 'search' ? (
             <SearchResults game={game} query={place.query} view={view} />
           ) : (
@@ -757,7 +795,11 @@ function Reader({
           )}
         </div>
       </div>
-      {offline ? <OfflineSiteArea shown={offline} backTo={backTo} /> : null}
+      {offline ? (
+        <SectionBoundary part="Offline site">
+          <OfflineSiteArea shown={offline} backTo={backTo} />
+        </SectionBoundary>
+      ) : null}
     </section>
   );
 }
@@ -787,6 +829,8 @@ function useLookArea(area: RefObject<HTMLDivElement | null>, look: ShownLook | n
 const LINKS_TITLE = 'Link pages to the map';
 
 const ALL_PAGES_TITLE = 'All pages';
+
+const MARKS_TITLE = 'Bookmarks and recent pages';
 
 /** The room left above a heading scrolled to. */
 const SECTION_MARGIN = 12;
@@ -836,6 +880,8 @@ function placeTitle(game: LoadedGame, place: ReaderPlace, name: string): string 
       return ALL_PAGES_TITLE;
     case 'links':
       return LINKS_TITLE;
+    case 'marks':
+      return MARKS_TITLE;
     case 'contents':
       return place.sectionId
         ? (contents.section(place.sectionId)?.title ?? 'Contents')
@@ -917,14 +963,16 @@ function Breadcrumbs({
         ? ALL_PAGES_TITLE
         : place.kind === 'links'
           ? LINKS_TITLE
-          : place.kind === 'page'
-            ? (contents.guide(place.guideId)?.title ?? null)
-            : place.kind === 'contents' && place.sectionId
-              ? (contents.section(place.sectionId)?.title ?? null)
-              : place.kind === 'contents'
-                ? // The list a phone opens from its "Contents" button.
-                  'Contents'
-                : null;
+          : place.kind === 'marks'
+            ? MARKS_TITLE
+            : place.kind === 'page'
+              ? (contents.guide(place.guideId)?.title ?? null)
+              : place.kind === 'contents' && place.sectionId
+                ? (contents.section(place.sectionId)?.title ?? null)
+                : place.kind === 'contents'
+                  ? // The list a phone opens from its "Contents" button.
+                    'Contents'
+                  : null;
   // A long way scrolls sideways, its end (the place itself) in view.
   useLayoutEffect(() => {
     const element = line.current;
@@ -2008,6 +2056,175 @@ function TilePicture({
 // ---------------------------------------------------------------------------
 // A page
 
+/**
+ * The star on a page: sets a bookmark on it, or takes it off. Kept with
+ * the person's own pages of the game read (see `state/pageMarks.ts`); not
+ * there while those cannot be changed here.
+ */
+function BookmarkButton({ game, guideId }: { game: LoadedGame; guideId: string }) {
+  const gameId = game.pack.manifest.gameId;
+  const on = useBookmarked(gameId, guideId);
+  const can = useCanBookmark();
+  if (!can && !on) return null;
+  const label = on ? 'Bookmarked. Press to take the bookmark off' : 'Bookmark this page';
+  return (
+    <button
+      type="button"
+      className="touch-icon-button guides-bookmark"
+      aria-label={on ? 'Bookmarked' : 'Bookmark this page'}
+      aria-pressed={on}
+      title={can ? label : 'Bookmarked. It cannot be changed while your pages cannot be changed.'}
+      disabled={!can}
+      data-testid="guides-bookmark"
+      onClick={() => {
+        setBookmark(guideId, !on);
+      }}
+    >
+      <UiIcon name="star" size={20} />
+    </button>
+  );
+}
+
+/** Opens "Bookmarks and recent pages", as a fresh start. */
+function openMarks(): void {
+  openPlace({ kind: 'marks' });
+}
+
+/** How many pages have a bookmark in the game shown. */
+function useMarksCount(): number {
+  const gameId = useAtlas((s) => s.game?.pack.manifest.gameId ?? '');
+  return useBookmarks(gameId).length;
+}
+
+/** Under the search field (in the bar, and on a phone): "Bookmarks and recent pages". */
+function MarksRow() {
+  const place = useReader(currentPlace);
+  const count = useMarksCount();
+  return (
+    <button
+      type="button"
+      className="guides-tree-row guides-marks-row"
+      aria-current={place.kind === 'marks' ? 'page' : undefined}
+      data-testid="guides-marks"
+      onClick={openMarks}
+    >
+      <UiIcon name="star" size={16} />
+      <span className="guides-entry-name">Bookmarks and recent</span>
+      {count > 0 ? (
+        <span className="touch-figure" data-testid="guides-marks-count">
+          {count.toLocaleString('en')}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/** In the head of a source with no bar, beside "All pages": "Bookmarks". */
+function MarksButton() {
+  const place = useReader(currentPlace);
+  return (
+    <button
+      type="button"
+      className="touch-button guides-all-button"
+      aria-current={place.kind === 'marks' ? 'page' : undefined}
+      title={MARKS_TITLE}
+      data-testid="guides-marks"
+      onClick={openMarks}
+    >
+      <UiIcon name="star" size={18} />
+      Bookmarks
+    </button>
+  );
+}
+
+/**
+ * "Bookmarks and recent pages": the pages with a bookmark in the game, the
+ * latest first, and the pages read lately on this device. A page no longer
+ * in the game is said so, and its bookmark can be taken off.
+ */
+function MarksPlace({ game }: { game: LoadedGame }) {
+  const gameId = game.pack.manifest.gameId;
+  const marks = useBookmarks(gameId);
+  const recent = useRecentPages((s) => (s.gameId === gameId ? s.pages : []));
+  const can = useCanBookmark();
+  const { contents } = guidesOf(game);
+  const nameOf = (id: string) => {
+    const source = sourceOfEntry(game, id);
+    return source && source.gameId !== gameId ? source.label.name : null;
+  };
+  const row = (id: string, testId: string, mark: boolean) => {
+    const guide = contents.guide(id);
+    const from = nameOf(id);
+    return (
+      <li key={id} className="guides-result-row" data-testid={testId}>
+        {guide ? (
+          <button
+            type="button"
+            className="guides-entry guides-result"
+            onClick={() => {
+              openPlace({ kind: 'page', guideId: id });
+            }}
+          >
+            <span className="guides-result-title">{guide.title}</span>
+            {from ? <span className="guides-result-line">In {from}</span> : null}
+          </button>
+        ) : (
+          <span className="guides-entry guides-result muted">
+            <span className="guides-result-title">This page is not in the game any more.</span>
+          </span>
+        )}
+        {mark && can ? (
+          <button
+            type="button"
+            className="touch-icon-button touch-icon-button-small guides-bookmark"
+            aria-pressed="true"
+            aria-label={`Take the bookmark off ${guide?.title ?? 'this page'}`}
+            title="Take the bookmark off"
+            data-testid="guides-mark-off"
+            onClick={() => {
+              setBookmark(id, false);
+            }}
+          >
+            <UiIcon name="star" size={18} />
+          </button>
+        ) : null}
+      </li>
+    );
+  };
+  return (
+    <div className="guides-results guides-marks" data-testid="guides-marks-place">
+      <h1 className="guides-title">{MARKS_TITLE}</h1>
+      <section className="guides-results-group" aria-labelledby="guides-marks-title">
+        <h2 className="guides-results-source" id="guides-marks-title">
+          <span>Bookmarks</span>
+        </h2>
+        {marks.length === 0 ? (
+          <p className="guides-lead" data-testid="guides-marks-none">
+            No bookmarks yet. Press the star beside a page’s title to keep it here.
+          </p>
+        ) : (
+          <ul className="touch-plain-list guides-entries" data-testid="guides-bookmarks">
+            {marks.map((mark) => row(mark.id, 'guides-bookmark-row', true))}
+          </ul>
+        )}
+      </section>
+      <section className="guides-results-group" aria-labelledby="guides-recent-title">
+        <h2 className="guides-results-source" id="guides-recent-title">
+          <span>Recently read</span>
+          <span className="guides-results-source-host">On this device</span>
+        </h2>
+        {recent.length === 0 ? (
+          <p className="guides-lead">The pages you read show here, the latest first.</p>
+        ) : (
+          <ul className="touch-plain-list guides-entries" data-testid="guides-recent">
+            {recent.map((id) => row(id, 'guides-recent-row', false))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
 /** "Edit the page" (or the pages): the page editor, where pages can be changed here. */
 function EditPagesButton({ label, guideId }: { label: string; guideId: string | null }) {
   const status = useOwnPages((s) => s.status);
@@ -2127,6 +2344,7 @@ function Page({
             </p>
           ) : null}
           <div className="guide-title-actions">
+            <BookmarkButton game={game} guideId={guide.id} />
             {guide.source && hasMap(game) ? <OnTheMap game={game} guide={guide} /> : null}
             {ownGame ? <EditPagesButton label="Edit the page" guideId={guide.id} /> : null}
             <AddToBuildBar build={build} thing={{ name: guide.title, guideId: guide.id }} />
@@ -2149,7 +2367,12 @@ function Page({
           <h1 ref={titleRef} className="guides-title">
             {home ?? shown.title}
           </h1>
-          {ownGame ? <EditPagesButton label="Edit the page" guideId={guide.id} /> : null}
+          {home === undefined || ownGame ? (
+            <div className="guides-page-actions">
+              {home === undefined ? <BookmarkButton game={game} guideId={guide.id} /> : null}
+              {ownGame ? <EditPagesButton label="Edit the page" guideId={guide.id} /> : null}
+            </div>
+          ) : null}
         </div>
       )}
       {change.wikiChanged && pack ? (
@@ -2698,6 +2921,11 @@ function SearchField() {
         aria-label="Search the pages"
         data-testid="guides-search"
         value={text}
+        onFocus={() => {
+          // The search over everything of the game is made ready while the person types.
+          const shown = useAtlas.getState().game;
+          if (shown) prepareEverywhere(shown);
+        }}
         onChange={(event) => {
           const query = event.target.value;
           setText(query);
@@ -2798,6 +3026,7 @@ function SearchResults({
           </ul>
         </section>
       ))}
+      <EverywhereResults game={game} query={query} />
       <CaptionResults
         results={captionHits}
         open={(result) => {

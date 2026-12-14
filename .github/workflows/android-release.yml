@@ -192,6 +192,13 @@ jobs:
           - Exporting and importing progress files from the profile under **Progress**. Found marks are saved on the phone.
           - The app stays clear of the status bar and the navigation buttons.
 
+          ## New in 0.46.0
+
+          - Found marks are also kept as a file with dated backups; the profile's dialog has **Go back to a backup…**.
+          - Text size and spacing for pages, bookmarks and recent pages in Guides.
+          - One search over all of a game's sources.
+          - Export locations, types and lists as spreadsheets; add your own locations from a CSV.
+
           ## New in 0.45.0
 
           - Pages of a site kept for the Offline site only (planners, passive trees) are listed in the menu with that mark; the Offline site itself is on Windows only.

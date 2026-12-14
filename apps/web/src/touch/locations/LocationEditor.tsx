@@ -38,6 +38,7 @@ import {
   useLocationEditor,
   type NewLocationDraft,
 } from './locationEditorState';
+import { SheetLocationsPanel } from './SheetLocations';
 import { TakeLocationsPanel } from './TakeLocations';
 
 /*
@@ -303,6 +304,19 @@ export function LocationEditorOutline({ game }: { game: LoadedGame }) {
             <UiIcon name="download" size={18} strokeWidth={1.8} />
             Take locations from another pack…
           </button>
+          <button
+            type="button"
+            className="own-pill-button locations-new"
+            data-testid="sheet-locations"
+            aria-pressed={side?.kind === 'sheet'}
+            title="Add locations of your own from the rows of a spreadsheet (CSV)"
+            onClick={() => {
+              openSide({ kind: 'sheet' });
+            }}
+          >
+            <UiIcon name="upload" size={18} strokeWidth={1.8} />
+            Add locations from a spreadsheet…
+          </button>
         </section>
         <section className="locations-section" aria-labelledby={`${titleId}-types`}>
           <h2 id={`${titleId}-types`} className="locations-heading">
@@ -474,6 +488,8 @@ export function LocationEditorSide({ game }: { game: LoadedGame }) {
       );
     case 'take':
       return <TakeLocationsPanel game={game} />;
+    case 'sheet':
+      return <SheetLocationsPanel game={game} />;
   }
 }
 

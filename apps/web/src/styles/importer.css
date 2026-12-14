@@ -3041,3 +3041,109 @@
 .downloads-job-head > .muted {
   flex: none;
 }
+
+/* Earlier copy and Storage, on an import's Overview (see `SafetyCards.tsx`). */
+.safety-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 8px;
+  background: var(--atlas-surface-raised);
+}
+
+.safety-confirm p {
+  margin: 0 0 8px;
+}
+
+.previous-counts {
+  margin: 6px 0 10px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.previous-counts th,
+.previous-counts td {
+  padding: 2px 14px 2px 0;
+  text-align: left;
+}
+
+.previous-counts thead th {
+  color: var(--atlas-muted);
+  font-weight: 500;
+}
+
+.previous-counts tr[data-changed] td {
+  color: var(--atlas-accent);
+  font-weight: 600;
+}
+
+.storage-parts {
+  display: grid;
+  grid-template-columns: max-content minmax(40px, 1fr) max-content minmax(0, max-content);
+  align-items: center;
+  gap: 6px 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.storage-parts li {
+  display: contents;
+}
+
+.storage-part-bar {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--atlas-surface-hover);
+}
+
+.storage-part-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--atlas-accent);
+}
+
+.storage-part-size {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.storage-part-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  min-width: 0;
+}
+
+.storage-part-action button {
+  white-space: nowrap;
+}
+
+/* "Changes on the site": what the last check for changes found, with its lists. */
+.changes-found {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+}
+.changes-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.changes-list summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.changes-list ul {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+  max-height: 220px;
+  overflow: auto;
+}
+.changes-list li {
+  padding: 2px 0;
+}

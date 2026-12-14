@@ -79,6 +79,142 @@ export interface PageFetch {
    * handed to `convert` after them. None means nothing more. Must not throw.
    */
   more?(url: string, fetched: readonly FetchedPage[]): string[];
+  /**
+   * Optional: how "Check for changes" asks the site which of its pages
+   * changed, many pages in one request, instead of asking for each page
+   * (a MediaWiki wiki's revision ids, see {@link PageRevisions}). Without
+   * it, each page is asked for again with what the site said of it last
+   * time (`If-None-Match`, `If-Modified-Since`), where its rules file
+   * allows that, or read again and compared.
+   */
+  revisions?: PageRevisions;
+}
+
+/** Pages one request of {@link PageRevisions} asks about at most (MediaWiki's API takes 50 titles). */
+export const MAX_REVISION_PAGES = 50;
+/** The longest revision a site's answer may give for a page; a longer one counts as none. */
+export const MAX_REVISION_CHARS = 200;
+
+/** The revision of a page as its site gives it: an id that changes with every edit, and when. */
+export interface PageRevision {
+  /** The site's id of the page's latest revision. */
+  revision: string;
+  /** When that revision was made (ISO time), when the site says. */
+  changedAt?: string;
+  /** When anything shown on the page last changed (MediaWiki's `touched`), when the site says. */
+  touched?: string;
+}
+
+/** What a site said of one page asked about: its revision, or that it has no such page. */
+export type RevisionAnswer = PageRevision | 'gone';
+
+/**
+ * How an importer asks a site for the revisions of many pages at once,
+ * for "Check for changes": the app asks the address {@link address}
+ * names as it asks for any page (the site's rules file, `robots.txt`,
+ * the pause, the app's own name, the rules of its answers), and the
+ * importer reads the answer ({@link read}). A page whose revision is not
+ * the one read last time changed and is read again; a page the site says
+ * it does not have is gone (the app asks the person before it leaves
+ * anything out). None of it may throw.
+ */
+export interface PageRevisions {
+  /**
+   * The address that asks about these pages (at most
+   * {@link MAX_REVISION_PAGES}, each a page address the importer reads),
+   * on the same site; null when they cannot be asked about together, or at
+   * all (the app then asks for each page).
+   */
+  address(urls: readonly string[]): string | null;
+  /**
+   * What the answer to {@link address} says of each page asked about, by
+   * the address it was asked under. A page left out is not known: the app
+   * asks for it on its own.
+   */
+  read(answer: FetchedPage, urls: readonly string[]): Record<string, RevisionAnswer>;
+  /**
+   * Optional: the revision of a page as its answers say, when it was read
+   * (MediaWiki's `action=parse` gives its `revid`), kept for the next
+   * check. Null when they do not say.
+   */
+  ofPage?(url: string, fetched: readonly FetchedPage[]): PageRevision | null;
+}
+
+/** A revision as an importer gave it, checked; null when it is not one. */
+export function pageRevisionOf(value: unknown): PageRevision | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { revision, changedAt, touched } = value as Record<string, unknown>;
+  const text = typeof revision === 'number' ? String(revision) : revision;
+  if (typeof text !== 'string' || !text.trim() || text.length > MAX_REVISION_CHARS) return null;
+  const time = (at: unknown) =>
+    typeof at === 'string' && at.length <= 40 && !Number.isNaN(Date.parse(at))
+      ? new Date(at).toISOString()
+      : null;
+  const when = time(changedAt);
+  const shown = time(touched);
+  return {
+    revision: text.trim(),
+    ...(when ? { changedAt: when } : {}),
+    ...(shown ? { touched: shown } : {}),
+  };
+}
+
+/** The address that asks about the revisions of `urls`, as the importer names it; null when none. */
+export function revisionsAddress(
+  fetch: PageFetch | undefined,
+  urls: readonly string[],
+): string | null {
+  if (!fetch?.revisions || urls.length === 0 || urls.length > MAX_REVISION_PAGES) return null;
+  try {
+    const address = fetch.revisions.address(urls);
+    return typeof address === 'string' && address.trim() ? address.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What an answer about revisions says of each page asked about, as the
+ * importer reads it, checked: only the pages asked about, each a revision
+ * or `gone`. Nothing when the importer fails.
+ */
+export function readRevisions(
+  fetch: PageFetch | undefined,
+  answer: FetchedPage,
+  urls: readonly string[],
+): Map<string, RevisionAnswer> {
+  const known = new Map<string, RevisionAnswer>();
+  if (!fetch?.revisions) return known;
+  let read: unknown;
+  try {
+    read = fetch.revisions.read(answer, urls);
+  } catch {
+    return known;
+  }
+  if (typeof read !== 'object' || read === null) return known;
+  for (const url of urls) {
+    const said: unknown = (read as Record<string, unknown>)[url];
+    if (said === 'gone') known.set(url, 'gone');
+    else {
+      const revision = pageRevisionOf(said);
+      if (revision) known.set(url, revision);
+    }
+  }
+  return known;
+}
+
+/** The revision of a page read, as its importer reads it from the answers; null when none. */
+export function revisionOfPage(
+  fetch: PageFetch | undefined,
+  url: string,
+  fetched: readonly FetchedPage[],
+): PageRevision | null {
+  if (!fetch?.revisions?.ofPage) return null;
+  try {
+    return pageRevisionOf(fetch.revisions.ofPage(url, fetched));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -296,7 +432,10 @@ export function rulesFromAnswer(
 // What a site's rules file says of the addresses the app opens on its own
 
 /** What a site's rules file says of the addresses this app opens on its own (see `SiteInfo`). */
-export type SiteLimits = Pick<SiteInfo, 'keepOff' | 'permission' | 'pauseMs' | 'answers'>;
+export type SiteLimits = Pick<
+  SiteInfo,
+  'keepOff' | 'permission' | 'pauseMs' | 'answers' | 'conditionalRequests'
+>;
 
 /**
  * Whether the site's rules file keeps this app off `address`: it never

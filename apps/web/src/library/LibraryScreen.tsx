@@ -1,3 +1,5 @@
+import { LibraryStorage } from './SafetySettings';
+import { SectionBoundary } from '../components/SectionBoundary';
 import type { PackEntry, TitleRow } from '@atlas/core';
 import { memo, useEffect } from 'react';
 import { GamesListBar, GamesSections, TagChips } from '../components/GameListTools';
@@ -14,6 +16,7 @@ import {
 } from '../state/gameFacts';
 import { followDownloads, useDownloadsView } from '../state/downloadsView';
 import { runWhyItWaits, stopRun, updateAll, useImport } from '../state/importing';
+import { checkForChanges } from '../state/importJobs';
 import { foundText, waitingForPerson } from '../state/importRun';
 import {
   openLibraryGame,
@@ -120,6 +123,7 @@ export function LibraryScreen() {
               </div>
             ) : null}
             <SideTools updatable={updatable.size > 0} />
+            {__ATLAS_DOWNLOADS__ && downloads ? <LibraryStorage /> : null}
           </div>
         </aside>
         <main className="library-main">
@@ -141,7 +145,11 @@ export function LibraryScreen() {
         ) : null
       ) : __ATLAS_DOWNLOADS__ && downloads ? (
         <>
-          {downloadsOpen ? <DownloadsPanel /> : null}
+          {downloadsOpen ? (
+            <SectionBoundary part="Downloads">
+              <DownloadsPanel />
+            </SectionBoundary>
+          ) : null}
           <KeptPacksLine />
           <DownloadsStrip />
         </>
@@ -505,9 +513,26 @@ const LibraryCompactRow = memo(function LibraryCompactRow({
 /** Under the list: checking every game for changes, and making a map for a game from a picture. */
 function SideTools({ updatable }: { updatable: boolean }) {
   const canMake = useAtlas(ownGamesOffered);
+  const downloads = useAtlas((s) => __ATLAS_DOWNLOADS__ && downloadsOffered(s));
   if (!updatable && !canMake) return null;
   return (
     <div className="library-side-tools-block">
+      {updatable && downloads ? (
+        <>
+          <button
+            type="button"
+            className="button button-block"
+            data-testid="check-all-games"
+            onClick={() => void checkForChanges()}
+          >
+            Check all my games
+          </button>
+          <p className="muted small">
+            Asks the site of each wiki and guide which pages changed, and reads only those and the
+            new ones, as jobs in Downloads.
+          </p>
+        </>
+      ) : null}
       {updatable ? (
         <>
           <button

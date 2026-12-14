@@ -1389,8 +1389,12 @@ mod tests {
         )
     }
 
+    /// Waits for the photo job to end. The budget is generous (30 s): the
+    /// job decodes and shrinks pictures in an unoptimised test build while
+    /// the whole suite runs in parallel, which took over 4 s on a CI runner
+    /// once the suite grew; a job that ends returns at once.
     async fn wait_done(manager: &DownloadManager, pack_id: &str) -> Snapshot {
-        for _ in 0..400 {
+        for _ in 0..3_000 {
             let snapshot = manager.photos_snapshot(pack_id).unwrap();
             if !matches!(
                 snapshot.state,

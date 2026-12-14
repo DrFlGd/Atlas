@@ -208,7 +208,7 @@ const cavesScript = (/** @type {string} */ images) => {
 
 /** Starts the site and the image server on 127.0.0.1. */
 export async function startMapPageSite() {
-  /** @type {{ path: string, userAgent: string }[]} */
+  /** @type {{ path: string, userAgent: string, headers: Record<string, string | string[]> }[]} */
   const seen = [];
   /** @type {Map<string, number>} */
   const imageRequests = new Map();
@@ -251,7 +251,19 @@ export async function startMapPageSite() {
 
   const site = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-    seen.push({ path: url.pathname, userAgent: request.headers['user-agent'] ?? '' });
+    seen.push({
+      path: url.pathname,
+      userAgent: request.headers['user-agent'] ?? '',
+      // Who asked, for a failure's message: a page's own request, a
+      // prefetch or the browser itself.
+      headers: {
+        host: request.headers.host ?? '',
+        referer: request.headers.referer ?? '',
+        fetchMode: request.headers['sec-fetch-mode'] ?? '',
+        fetchDest: request.headers['sec-fetch-dest'] ?? '',
+        purpose: request.headers['sec-purpose'] ?? request.headers.purpose ?? '',
+      },
+    });
     if (url.pathname === '/probe' && request.method === 'POST') {
       let body = '';
       request.on('data', (chunk) => (body += chunk));
@@ -263,6 +275,15 @@ export async function startMapPageSite() {
         }
         response.writeHead(204).end();
       });
+      return;
+    }
+    // A page on "another site" that says so if a window ever shows it: the
+    // request alone may reach the server before the app refuses the
+    // navigation, but a window that shows the page asks for /landed.
+    if (url.pathname === '/elsewhere') {
+      response
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end('<!doctype html><title>Elsewhere</title><script>fetch("/landed")</script>');
       return;
     }
     const map = { '/my-game/world': WORLD, '/my-game/caves': CAVES }[url.pathname];

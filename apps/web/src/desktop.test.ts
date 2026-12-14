@@ -210,7 +210,15 @@ describe('desktop bridge', () => {
       return Promise.resolve(null);
     });
     await bridge.tiles.fetchPage('https://wiki.example.org/wiki/Start');
-    expect(calls).toEqual([['import_fetch', { url: 'https://wiki.example.org/wiki/Start' }]]);
+    // "Check for changes" sends back what the site said of the page last time.
+    await bridge.tiles.fetchPage('https://wiki.example.org/wiki/Start', { ifNoneMatch: '"v1"' });
+    expect(calls).toEqual([
+      ['import_fetch', { url: 'https://wiki.example.org/wiki/Start' }],
+      [
+        'import_fetch',
+        { url: 'https://wiki.example.org/wiki/Start', conditions: { ifNoneMatch: '"v1"' } },
+      ],
+    ]);
   });
 
   it('keeps packs up to date with the shell commands of a build with downloads', async () => {

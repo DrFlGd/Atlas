@@ -154,6 +154,16 @@ const UI_PATHS = {
   // a bar at the left of a frame, an arrow to it or from it.
   contentsHide: 'M2.5 4h15v12h-15zM7.5 4v12M13.5 7.5L11 10l2.5 2.5',
   contentsShow: 'M2.5 4h15v12h-15zM7.5 4v12M11 7.5l2.5 2.5L11 12.5',
+  // "Text size and spacing" of Guides (ReadingMenu.tsx): a large letter and a small one.
+  textSize: 'M2.5 15.5l4-11l4 11M4 11.5h5M12 15.5l2.75-7l2.75 7M13 13h3.5',
+  // A bookmark on a page (GuidesScreen.tsx): a star, filled while the page has one.
+  star: 'M10 2.8l2.2 4.6l5 .7l-3.6 3.5l.9 5L10 14.2l-4.5 2.4l.9-5L2.8 8.1l5-.7z',
+  // Pages read lately: a clock.
+  clock: 'M10 3a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM10 6.5V10l2.5 2',
+  // "Keep on top" (CompanionButton.tsx): a small window over a larger one.
+  onTop: 'M2.5 6.5h9v9h-9zM6.5 6.5V3.5h11v9h-6M2.5 9h9',
+  // Presses go through the small window to the game below: a pointer.
+  pointer: 'M5 3l10.5 6.2l-4.6 1.2L13.4 16l-2.1 1l-2.5-5.6L5 14.5z',
   // The larger view of a picture (PictureViewer.tsx).
   zoomIn: 'M8.5 3.5a5 5 0 1 1 0 10a5 5 0 1 1 0-10zM12.2 12.2L16.5 16.5M6.5 8.5h4M8.5 6.5v4',
   zoomOut: 'M8.5 3.5a5 5 0 1 1 0 10a5 5 0 1 1 0-10zM12.2 12.2L16.5 16.5M6.5 8.5h4',

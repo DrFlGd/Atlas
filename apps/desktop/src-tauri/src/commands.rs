@@ -73,6 +73,12 @@ pub struct DesktopInfo {
     /// system's save and open dialogs. On Android those give `content://`
     /// addresses, which are read and written through the fs plugin.
     progress_files: bool,
+    /// Each game's progress is also kept as a file in the maps folder
+    /// (`progress_file_sync`), with dated backups (`progress_file_backups`):
+    /// shared by the apps that share the folder. True in every build of
+    /// this shell, Android included, where the maps folder is in the app's
+    /// own storage.
+    progress_file: bool,
     /// Web pages can be opened in the import window, for importers. False on
     /// Android.
     imports: bool,
@@ -126,6 +132,11 @@ pub struct DesktopInfo {
     /// absent on Android.
     #[serde(skip_serializing_if = "Option::is_none")]
     updates: Option<crate::updates::UpdateWay>,
+    /// "Keep on top": the small window that stays above other windows, and
+    /// which of its parts this system has (see `companion`). On a desktop
+    /// only; absent on Android.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    companion: Option<crate::companion::CompanionOffer>,
 }
 
 /// Whether this platform has what `DesktopInfo::folders` and
@@ -158,6 +169,7 @@ pub fn desktop_info<R: Runtime>(app: AppHandle<R>) -> DesktopInfo {
         folders: DESKTOP_ONLY,
         maps: true,
         progress_files: true,
+        progress_file: true,
         imports: DESKTOP_ONLY,
         copy_picked_files: !DESKTOP_ONLY,
         own_list_files: DESKTOP_ONLY,
@@ -172,6 +184,7 @@ pub fn desktop_info<R: Runtime>(app: AppHandle<R>) -> DesktopInfo {
             .then(|| crate::linux::steam_launch(crate::linux::appimage_now().as_deref())),
         steam: crate::steam::OFFERED,
         updates: app.try_state::<crate::updates::Way>().map(|way| way.0),
+        companion: crate::companion::offer(),
     }
 }
 
@@ -212,11 +225,38 @@ pub(crate) fn file_dialog<R: Runtime>(webview: &Webview<R>, title: &str) -> File
 async fn chosen_file(
     pick: impl FnOnce(Box<dyn FnOnce(Option<FilePath>) + Send>),
 ) -> Option<FilePath> {
+    #[cfg(windows)]
+    if let Some(answer) = window_test_answer().await {
+        return answer;
+    }
     let (send, receive) = oneshot::channel();
     pick(Box::new(move |path| {
         let _ = send.send(path);
     }));
     receive.await.ok().flatten()
+}
+
+/// The answer the desktop window tests give a file or folder dialog on
+/// Windows, where driving the system's own dialog from a test proved
+/// unreliable on hosted runners (the Linux tests still answer the real GTK
+/// dialogs). Only in a build made for those tests: `ATLAS_E2E_DIALOG_BUILD`
+/// set when the app was compiled, which no release build sets; and only when
+/// the test names its answer file in `ATLAS_E2E_DIALOG_ANSWER`. The test
+/// writes the path chosen (an empty file closes the dialog) and the app
+/// takes it, waiting up to 15 seconds for it. `None`: show the real dialog.
+#[cfg(windows)]
+async fn window_test_answer() -> Option<Option<FilePath>> {
+    option_env!("ATLAS_E2E_DIALOG_BUILD")?;
+    let file = PathBuf::from(std::env::var_os("ATLAS_E2E_DIALOG_ANSWER")?);
+    for _ in 0..150 {
+        if let Ok(text) = std::fs::read_to_string(&file) {
+            let _ = std::fs::remove_file(&file);
+            let answer = text.trim();
+            return Some((!answer.is_empty()).then(|| FilePath::Path(PathBuf::from(answer))));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Some(None)
 }
 
 pub(crate) async fn chosen_path(
@@ -360,6 +400,17 @@ const LIST_FILE: TextFileKind = TextFileKind {
     fallback_name: "atlas-list.atlaslist",
 };
 
+/// A table of a game's locations, types or lists, saved as a spreadsheet
+/// (CSV) or as JSON, and a spreadsheet of locations to add.
+const TABLE_FILE: TextFileKind = TextFileKind {
+    save_title: "Export to a spreadsheet",
+    open_title: "Add locations from a spreadsheet",
+    filter: "Spreadsheet (CSV) or JSON",
+    extensions: &["csv", "json", "txt"],
+    what: "a spreadsheet",
+    fallback_name: "atlas-locations.csv",
+};
+
 /// The report of the 3D trial in Settings: plain text, named `.txt`.
 const TRIAL_REPORT_FILE: TextFileKind = TextFileKind {
     save_title: "Save the 3D trial report",
@@ -395,6 +446,29 @@ pub async fn trial_report_save<R: Runtime>(
     contents: String,
 ) -> Result<Option<SavedFile>, String> {
     save_text(app, window, &TRIAL_REPORT_FILE, suggested_name, contents).await
+}
+
+/// Asks where to save a table of a game (locations, types or lists, as
+/// CSV or JSON) and writes it there, as [`save_text_file`] does for
+/// progress.
+#[tauri::command]
+pub async fn table_file_save<R: Runtime>(
+    app: AppHandle<R>,
+    window: Webview<R>,
+    suggested_name: String,
+    contents: String,
+) -> Result<Option<SavedFile>, String> {
+    save_text(app, window, &TABLE_FILE, suggested_name, contents).await
+}
+
+/// Asks for a spreadsheet of locations to add and returns its text, as
+/// [`open_text_file`] does for progress. The web app checks it.
+#[tauri::command]
+pub async fn table_file_open<R: Runtime>(
+    app: AppHandle<R>,
+    window: Webview<R>,
+) -> Result<Option<OpenedFile>, String> {
+    open_text(app, window, &TABLE_FILE).await
 }
 
 /// Asks where to save one of the person's own lists and writes it there,
@@ -715,18 +789,22 @@ pub async fn picture_cancel<R: Runtime>(
 }
 
 /// Reads one address for an importer that reads pages by fetching them
-/// (see `pagefetch.rs`). Only the app's own window may ask.
+/// (see `pagefetch.rs`). With `conditions` ("Check for changes"), the
+/// site's `ETag` and `Last-Modified` of the last answer are sent back, and
+/// a page that has not changed is answered 304, with no text. Only the
+/// app's own window may ask.
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_fetch<R: Runtime>(
     window: Webview<R>,
     url: String,
+    conditions: Option<crate::pagefetch::Conditions>,
 ) -> Result<crate::pagefetch::FetchedPage, String> {
     if window.label() != crate::MAIN_WINDOW {
         return Err("Only the app's own window can read pages.".to_owned());
     }
     crate::keep::reading();
-    let page = crate::pagefetch::fetch_page(&url).await?;
+    let page = crate::pagefetch::fetch_page_if(&url, &conditions.unwrap_or_default()).await?;
     if page.cut {
         activity::warn(
             Area::Import,
@@ -3803,6 +3881,8 @@ pub struct ImportReport {
     picture: Option<PictureReport>,
     /// What a site answered, when it was an error code or no answer.
     answer: Option<AnswerReport>,
+    /// What "Check for changes" found.
+    changes: Option<ChangesCounts>,
 }
 
 /// One answer of a site that was an error code or no answer, and the rule
@@ -3883,6 +3963,25 @@ pub enum ImportOutcome {
     PageVideoNotKept,
     /// A session reached a limit its site's rules file sets (`message` says which).
     Limit,
+    /// "Check for changes" on an import ended: its counts (`changes`), and how it asked (`message`).
+    ChangesChecked,
+}
+
+/// What "Check for changes" on an import found: counts of pages, never which.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangesCounts {
+    #[serde(default)]
+    changed: u64,
+    #[serde(default)]
+    new: u64,
+    #[serde(default)]
+    gone: u64,
+    #[serde(default)]
+    unchanged: u64,
+    /// Pages that could not be checked or read again.
+    #[serde(default)]
+    failed: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -4161,6 +4260,7 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
                 ),
             );
         }
+        ImportOutcome::ChangesChecked => return changes_report_line(report, &importer),
     };
     let mut line = format!("Import with importer {importer} {what}");
     if let Some(pack) = &report.pack_id {
@@ -4218,6 +4318,32 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
     )
 }
 
+/// The line of "Check for changes": its counts and how it asked; a warning
+/// when pages could not be checked or read again.
+fn changes_report_line(report: &ImportReport, importer: &str) -> (bool, String) {
+    let counts = report.changes.as_ref();
+    let count = |pick: fn(&ChangesCounts) -> u64| counts.map_or(0, pick);
+    let mut line = format!(
+        "Checked for changes with importer {importer}{}: {} changed, {} new, {} gone, {} unchanged",
+        report
+            .pack_id
+            .as_deref()
+            .map_or_else(String::new, |pack| format!(": pack {}", short(pack))),
+        count(|c| c.changed),
+        count(|c| c.new),
+        count(|c| c.gone),
+        count(|c| c.unchanged),
+    );
+    let failed = count(|c| c.failed);
+    if failed > 0 {
+        line.push_str(&format!(", {failed} not checked"));
+    }
+    if let Some(message) = &report.message {
+        line.push_str(&format!(" | {}", short(message)));
+    }
+    (failed > 0, line)
+}
+
 /// Records how an import ended in the activity log.
 #[tauri::command]
 pub async fn import_report(report: ImportReport) -> Result<(), String> {
@@ -4243,6 +4369,150 @@ const LOG_BYTES: u64 = 512 * 1024;
 #[tauri::command]
 pub async fn activity_log_read() -> Result<RecentLog, String> {
     blocking(|| ActivityLog::global().read_recent(LOG_LINES, LOG_BYTES)).await
+}
+
+/// The gate of the web app's error lines (see `activity::ErrorGate`).
+fn error_gate() -> &'static std::sync::Mutex<activity::ErrorGate> {
+    static GATE: std::sync::OnceLock<std::sync::Mutex<activity::ErrorGate>> =
+        std::sync::OnceLock::new();
+    GATE.get_or_init(Default::default)
+}
+
+/// Writes an error of the web app to the activity log, with the screen it
+/// came from (`level` "warn" or "error"): an identical line at most once a
+/// minute, and at most twenty lines a minute in all. Answers whether it
+/// was written.
+#[tauri::command]
+pub async fn app_log_error(level: String, screen: String, message: String) -> Result<bool, String> {
+    blocking(move || {
+        let level = if level == "warn" {
+            activity::Level::Warn
+        } else {
+            activity::Level::Error
+        };
+        Ok(activity::web_error(
+            &ActivityLog::global(),
+            error_gate(),
+            level,
+            &screen,
+            &message,
+        ))
+    })
+    .await
+}
+
+/// "Save a problem report…": asks where to save one ZIP file with what
+/// the app knows of a problem (see `problemreport.rs`), and saves it.
+/// Null when the person closed the dialog. An app without downloads makes
+/// the app's report only, whatever it is asked.
+#[tauri::command]
+pub async fn problem_report_save<R: Runtime>(
+    window: Webview<R>,
+    app: AppHandle<R>,
+    library: LibraryState<'_>,
+    suggested_name: String,
+    ask: crate::problemreport::ProblemAsk,
+) -> Result<Option<crate::problemreport::SavedProblemReport>, String> {
+    use crate::problemreport::{self, AppFacts, HomeOut};
+    let library = Arc::clone(&library);
+    let dialog = file_dialog(&window, "Save a problem report")
+        .set_file_name(safe_file_name_or(
+            &suggested_name,
+            "atlas-problem-report.zip",
+        ))
+        .add_filter("ZIP file", &["zip"]);
+    let Some(path) = chosen_path(|done| dialog.save_file(done)).await? else {
+        return Ok(None);
+    };
+    let info = app.package_info();
+    let facts = AppFacts {
+        name: info.name.clone(),
+        version: info.version.to_string(),
+        os: std::env::consts::OS.to_owned(),
+        arch: std::env::consts::ARCH.to_owned(),
+        web_view: tauri::webview_version().ok(),
+    };
+    blocking(move || {
+        let lines = ActivityLog::global()
+            .read_recent(problemreport::MAX_LOG_LINES, problemreport::MAX_LOG_BYTES)
+            .map(|recent| recent.lines)
+            .unwrap_or_default();
+        let home = HomeOut::of_this_computer();
+        let made_at = activity::timestamp(std::time::SystemTime::now());
+        // An import's own parts: only in an app with downloads, of a game in the Library.
+        #[cfg(feature = "downloads")]
+        let pack = ask
+            .import
+            .as_ref()
+            .and_then(|asked| library.pack_folder(&asked.pack_id));
+        #[cfg(not(feature = "downloads"))]
+        let pack: Option<PathBuf> = {
+            let _ = &library;
+            None
+        };
+        #[cfg(feature = "downloads")]
+        let offline_report = match (&pack, ask.import.as_ref()) {
+            (Some(dir), Some(asked)) if crate::offline::store::read_index(dir).is_some() => {
+                let offline = asked.offline.clone().unwrap_or_default();
+                let all = ActivityLog::global()
+                    .read_recent(50_000, 16 << 20)
+                    .map(|recent| recent.lines)
+                    .unwrap_or_default();
+                let home_text = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .ok();
+                let log = crate::offline::store::Store::read(dir)
+                    .map(|copy| {
+                        crate::offline::report::offline_lines(
+                            &all,
+                            &asked.pack_id,
+                            &copy,
+                            home_text.as_deref(),
+                        )
+                    })
+                    .unwrap_or_default();
+                crate::offline::report::make(dir, &asked.pack_id, &offline, &log, &made_at)
+                    .map(|made| made.zip)
+                    .ok()
+            }
+            _ => None,
+        };
+        #[cfg(not(feature = "downloads"))]
+        let offline_report: Option<Vec<u8>> = None;
+        let import = if cfg!(feature = "downloads") && ask.import.is_some() {
+            Some(problemreport::ImportParts {
+                pack: pack.as_deref(),
+                offline_report,
+            })
+        } else {
+            None
+        };
+        let (bytes, files) = problemreport::make(&facts, &ask, &lines, import, &home, &made_at)?;
+        problemreport::save(&path, &bytes)?;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        activity::info(
+            Area::App,
+            format!(
+                "Saved a problem report as {}: {} files{}",
+                short(&name),
+                files.len(),
+                ask.import
+                    .as_ref()
+                    .filter(|_| cfg!(feature = "downloads"))
+                    .map(|asked| format!(", with the import {}", short(&asked.pack_id)))
+                    .unwrap_or_default()
+            ),
+        );
+        Ok(Some(problemreport::SavedProblemReport {
+            name,
+            files,
+            bytes: bytes.len() as u64,
+        }))
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -4274,6 +4544,31 @@ mod tests {
         ] {
             assert!(external_url(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn logs_what_a_check_for_changes_found_without_its_pages() {
+        let report: ImportReport = serde_json::from_str(
+            r#"{"importerId":"wiki","outcome":"changes-checked","packId":"lantern-quest",
+                "changes":{"changed":12,"new":3,"gone":1,"unchanged":840},
+                "message":"asked by revision ids"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            import_report_line(&report),
+            (
+                false,
+                "Checked for changes with importer wiki: pack lantern-quest: 12 changed, 3 new, 1 gone, 840 unchanged | asked by revision ids"
+                    .to_owned()
+            )
+        );
+        let failed: ImportReport = serde_json::from_str(
+            r#"{"importerId":"wiki","outcome":"changes-checked","changes":{"failed":2}}"#,
+        )
+        .unwrap();
+        let (warning, line) = import_report_line(&failed);
+        assert!(warning);
+        assert!(line.ends_with("0 unchanged, 2 not checked"), "{line}");
     }
 
     #[test]

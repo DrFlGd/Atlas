@@ -56,7 +56,9 @@ export type EditorSidePanel =
   /** An area of the map shown: a new one or one of the person's own. */
   | { kind: 'area'; id: string | null; forLocation: string | null }
   /** Locations of another pack of the game, to put on the map shown (`TakeLocations.tsx`). */
-  | { kind: 'take' };
+  | { kind: 'take' }
+  /** Locations from a spreadsheet (`SheetLocations.tsx`). */
+  | { kind: 'sheet' };
 
 export interface LocationEditorState {
   active: boolean;

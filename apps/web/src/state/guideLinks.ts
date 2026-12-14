@@ -147,9 +147,10 @@ let loadingFor: string | null = null;
 let loading: Promise<void> | null = null;
 
 /** Reads the guide links of a game, once per game, then the other games' guides it names. */
-export function loadGuideLinks(game: LoadedGame): Promise<void> {
+export function loadGuideLinks(game: LoadedGame, again = false): Promise<void> {
   const gameId = game.pack.manifest.gameId;
-  if (loadingFor === gameId && loading) return loading;
+  // `again`: read once more, as another window of the app saved them (see `windowSync.ts`).
+  if (!again && loadingFor === gameId && loading) return loading;
   void flushGuideLinks();
   loadingFor = gameId;
   keepCopyNext = false;

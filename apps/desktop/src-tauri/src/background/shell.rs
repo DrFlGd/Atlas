@@ -143,10 +143,19 @@ fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<Window<R>> {
 /// offered: elsewhere the system's hotkeys are never touched.
 pub fn hotkey_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _shortcut, event: ShortcutEvent| {
-            if event.state == ShortcutState::Pressed {
-                on_hotkey(app);
+        .with_handler(|app, shortcut, event: ShortcutEvent| {
+            if event.state != ShortcutState::Pressed {
+                return;
             }
+            // The key that stops presses going through the small window on top.
+            #[cfg(windows)]
+            if shortcut.id() == crate::companion::leave_shortcut().id() {
+                crate::companion::leave_key_pressed(app);
+                return;
+            }
+            #[cfg(not(windows))]
+            let _ = shortcut;
+            on_hotkey(app);
         })
         .build()
 }

@@ -23,6 +23,14 @@ import {
   switchProfile,
 } from '../state/actions';
 import { numberFormat } from '../state/derived';
+import {
+  backupContents,
+  progressBackups,
+  progressFileOffered,
+  restoreBackup,
+  type BackupContents,
+} from '../state/progressFile';
+import type { ProgressFileBackup } from '../desktop';
 import { useAtlas } from '../state/store';
 import { UiIcon } from './icons';
 
@@ -55,6 +63,7 @@ function download(name: string, text: string): void {
 export function ProfileDialog() {
   const open = useAtlas((s) => s.profileDialogOpen);
   const progressFiles = useAtlas(progressFilesOffered);
+  const progressFile = useAtlas(progressFileOffered);
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -96,6 +105,7 @@ export function ProfileDialog() {
           </header>
           <ProfileList />
           <NewProfile />
+          {progressFile ? <ProgressBackups /> : null}
           {progressFiles ? <ExportImport /> : <NoProgressFiles />}
         </div>
       ) : null}
@@ -115,6 +125,161 @@ function NoProgressFiles() {
         Progress files cannot be exported or imported in this app yet. Your progress is saved on
         this device.
       </p>
+    </section>
+  );
+}
+
+/** When a backup was kept, in the person's own words of date and time. */
+const backupTime = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+/**
+ * Where the game's progress is kept as a file (see `state/progressFile.ts`),
+ * and "Go back to a backup…": the backups, newest first, what the one
+ * chosen holds, and going back to it.
+ */
+function ProgressBackups() {
+  const gameId = useAtlas((s) => s.game?.pack.manifest.gameId ?? null);
+  const title = useAtlas((s) => s.game?.pack.manifest.title ?? '');
+  const android = useAtlas((s) => s.app?.platform === 'android');
+  const [backups, setBackups] = useState<ProgressFileBackup[] | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [contents, setContents] = useState<BackupContents | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const listName = useId();
+  const headingId = useId();
+
+  useEffect(() => {
+    if (!gameId || !chosen) return;
+    let current = true;
+    backupContents(gameId, chosen).then(
+      (read) => {
+        if (current) setContents(read);
+      },
+      (reason: unknown) => {
+        if (current) setError(reason instanceof Error ? reason.message : String(reason));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [gameId, chosen]);
+
+  if (!gameId) return null;
+  const close = () => {
+    setBackups(null);
+    setChosen(null);
+    setContents(null);
+    setError(null);
+  };
+  const where = android ? 'in this app’s own storage' : 'in the Maps folder';
+  return (
+    <section className="dialog-section" aria-labelledby={headingId} data-testid="progress-file">
+      <h3 className="section-title" id={headingId}>
+        Kept as a file
+      </h3>
+      <p className="muted small">
+        Your progress for <strong>{title}</strong> is also kept {where}, as{' '}
+        <code>{`${gameId}.progress.json`}</code>, with backups from the last days.
+        {android ? '' : ' Atlas and Atlas Importer share it.'}
+      </p>
+      {backups === null ? (
+        <div className="row-actions">
+          <button
+            type="button"
+            className="button"
+            data-testid="progress-backups-open"
+            onClick={() => {
+              setError(null);
+              progressBackups(gameId).then(setBackups, (reason: unknown) => {
+                setError(reason instanceof Error ? reason.message : String(reason));
+              });
+            }}
+          >
+            <UiIcon name="undo" size={16} /> Go back to a backup…
+          </button>
+        </div>
+      ) : (
+        <div className="import-review" data-testid="progress-backups">
+          {backups.length === 0 ? (
+            <p className="muted small">
+              No backup yet. One is kept when your progress changes, at most every ten minutes.
+            </p>
+          ) : (
+            <fieldset className="import-modes">
+              <legend className="small">Backups, newest first</legend>
+              {backups.map((backup) => (
+                <label key={backup.name} data-testid="progress-backup">
+                  <input
+                    type="radio"
+                    name={listName}
+                    value={backup.name}
+                    checked={chosen === backup.name}
+                    onChange={() => {
+                      setError(null);
+                      setContents(null);
+                      setChosen(backup.name);
+                    }}
+                  />
+                  <span>{backupTime(backup.savedAt)}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {chosen && contents ? (
+            <p className="muted small" role="status" data-testid="progress-backup-contents">
+              It holds{' '}
+              {contents.profiles.length === 0
+                ? 'no profile'
+                : contents.profiles
+                    .map(
+                      (p) =>
+                        `${p.name} (${p.marks === 1 ? 'one mark' : `${numberFormat.format(p.marks)} marks`})`,
+                    )
+                    .join(', ')}
+              . Your progress for this game becomes what it holds. Your progress as it is now is
+              kept as a backup first.
+            </p>
+          ) : null}
+          <div className="row-actions">
+            <button
+              type="button"
+              className="button button-primary"
+              data-testid="progress-backup-restore"
+              disabled={!chosen || !contents || contents.profiles.length === 0 || busy}
+              onClick={() => {
+                if (!chosen) return;
+                const when = backups.find((b) => b.name === chosen)?.savedAt;
+                setBusy(true);
+                restoreBackup(gameId, chosen).then(
+                  () => {
+                    setBusy(false);
+                    close();
+                    notify(
+                      `Went back to the backup of ${when ? backupTime(when) : 'that time'}. Your progress as it was is kept as a backup.`,
+                    );
+                  },
+                  (reason: unknown) => {
+                    setBusy(false);
+                    setError(reason instanceof Error ? reason.message : String(reason));
+                  },
+                );
+              }}
+            >
+              Go back to this backup
+            </button>
+            <button type="button" className="button" onClick={close}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {error ? (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      ) : null}
     </section>
   );
 }

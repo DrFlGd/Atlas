@@ -198,6 +198,16 @@ export interface MockShell {
   styleTexts: Record<string, { address?: string; text: string }[]>;
   /** How many jobs of Downloads the app last said are in its queue (`import_jobs_going`). */
   jobsGoing: number;
+  /**
+   * Changes to the made-up wiki since it was read, by slug: a page's new
+   * text (a page it did not have is added, listed under the contents
+   * heading `listUnder`), or `gone` (the wiki answers 404). Its pages are
+   * answered with an `ETag` made from their text, and a request that sends
+   * that `ETag` back (`If-None-Match`) is answered 304.
+   */
+  wikiEdits: Record<string, { title?: string; body: string; listUnder?: string } | 'gone'>;
+  /** The addresses `import_fetch` was asked for with what the app had of them (`conditions`), in order. */
+  conditional: { url: string; ifNoneMatch?: string; ifModifiedSince?: string }[];
   reports: {
     outcome: string;
     message?: string;
@@ -276,6 +286,8 @@ export interface MockShell {
     page: { name: string; text: string } | null;
     /** What the person saved with "Save the guide…" and "Save the schema…". */
     saved: { what: string; contents: string }[];
+    /** Saved pages kept as checks, by the file's name: the index and the pages by name. */
+    checks?: Record<string, { index: string; pages: Record<string, string> }>;
   };
   /**
    * The packs folder under "Games in other folders", as the shell's
@@ -332,6 +344,17 @@ export interface MockShell {
    * Settings, "Atlas in the background" (the app without downloads on
    * Windows), as the shell's `background` module answers it.
    */
+  /**
+   * "Keep on top" (the shell's `companion`): whether the small window is
+   * open and lets presses through, why click-through is refused (the key
+   * that stops it is taken), and the commands called, in order.
+   */
+  companion: {
+    open: boolean;
+    clickThrough: boolean;
+    refuse: string | null;
+    calls: { command: string; args: Record<string, unknown> }[];
+  };
   background: {
     /** What `background_state` answers (`BackgroundState`). */
     state: {
@@ -380,6 +403,24 @@ export interface MockShell {
     downloadFails: string | null;
     calls: string[];
   };
+  /**
+   * Crashes, problem reports, earlier copies and storage (the shell's
+   * `problemreport.rs`, `previous.rs` and `storage.rs`), with made-up
+   * answers. `reportDialog` 'closed' closes the save dialog; 'fails' has
+   * the shell fail. `copies` are each game's earlier copies, newest first;
+   * `storage` what measuring a game finds; `leftovers` what "Find files no
+   * game uses" finds. `calls` notes each command, in order.
+   */
+  safety: {
+    logged: { level: string; screen: string; message: string }[];
+    reports: { suggestedName: string; ask: Record<string, unknown> }[];
+    reportDialog: 'closed' | 'fails' | null;
+    copies: Record<string, Record<string, unknown>[]>;
+    current: Record<string, unknown>;
+    storage: Record<string, unknown>;
+    leftovers: { name: string; kind: string; bytes: number }[];
+    calls: { command: string; args: Record<string, unknown> }[];
+  };
 }
 
 /** The state of the kept packs, as the shell sends it. */
@@ -413,11 +454,13 @@ function installFakeShell({
   pages,
   listed,
   background,
+  companion,
   packsFolder,
   steamLaunch,
   steam,
   exit,
   updates,
+  siteFiles,
 }: {
   worlds: Record<string, World>;
   downloads: boolean;
@@ -426,11 +469,13 @@ function installFakeShell({
   pages: Record<string, string>;
   listed: Record<string, unknown>[];
   background: boolean;
+  companion: boolean | 'linux';
   packsFolder: boolean;
   steamLaunch: Record<string, string> | null;
   steam: Record<string, unknown> | null;
   exit: boolean;
   updates: { way: Record<string, unknown>; platform: string } | null;
+  siteFiles: Record<string, string>;
 }) {
   const shell: MockShell = {
     events: [],
@@ -443,9 +488,39 @@ function installFakeShell({
     slowSources: 0,
     styleTexts: {},
     jobsGoing: 0,
+    wikiEdits: {},
+    conditional: [],
     reports: [],
-    sites: { files: {}, switches: { on: {}, off: [] }, pick: null, page: null, saved: [] },
+    sites: {
+      files: { ...siteFiles },
+      switches: { on: {}, off: [] },
+      pick: null,
+      page: null,
+      saved: [],
+    },
     offline: { supported: true, held: {}, calls: [], window: null, serial: 0 },
+    safety: {
+      logged: [],
+      reports: [],
+      reportDialog: null,
+      copies: {},
+      current: { pages: 3, pictures: 12, locations: 40, maps: 1 },
+      storage: {
+        pages: 2_400_000,
+        pictures: 18_000_000,
+        mapImages: 52_000_000,
+        videos: 120_000_000,
+        offline: 9_500_000,
+        look: 300_000,
+        previous: 1_200_000,
+        other: 40_000,
+        total: 203_440_000,
+        files: 812,
+        stopped: false,
+      },
+      leftovers: [],
+      calls: [],
+    },
     videos: {
       ready: false,
       inspect: {},
@@ -490,6 +565,7 @@ function installFakeShell({
       games: [],
       calls: [],
     },
+    companion: { open: false, clickThrough: false, refuse: null, calls: [] },
     background: {
       state: {
         keepRunning: false,
@@ -530,6 +606,8 @@ function installFakeShell({
     /** Opened for the person to browse: each page they go to is handed over once. */
     browse?: boolean;
     read?: boolean;
+    /** Opened by "Set up this site": a made-up page of `pages` is handed over as its copy. */
+    setup?: boolean;
   } | null = null;
   // The person goes to another page in a window opened for browsing (see `browseTo`).
   (window as unknown as { __browseTo: (url: string) => void }).__browseTo = (url) => {
@@ -704,13 +782,29 @@ function installFakeShell({
     if (!site || at.protocol !== 'https:') return null;
     if (at.pathname === '/robots.txt') return answer(200, 'User-agent: *\nDisallow: /private/');
     const slug = at.pathname.replace(/^\/wiki\//, '');
+    // The wiki as it is now: its pages changed since it was read (`wikiEdits`, the Example Wiki only).
+    const edits = site === wiki ? shell.wikiEdits : {};
+    const pageOf = (name: string) => {
+      const edit = edits[name];
+      if (edit === 'gone') return undefined;
+      if (edit) {
+        const before = site.pages[name];
+        return { title: edit.title ?? before?.title ?? name, ...before, body: edit.body };
+      }
+      return site.pages[name];
+    };
     if (slug === 'Contents') {
       return answer(200, {
         headings: site.headings.map((heading) => ({
           title: heading.title,
-          pages: heading.pages.map((page) => ({
+          pages: [
+            ...heading.pages,
+            ...Object.entries(edits).flatMap(([name, edit]) =>
+              edit !== 'gone' && edit.listUnder === heading.title ? [name] : [],
+            ),
+          ].map((page) => ({
             slug: page,
-            title: site.pages[page]?.title ?? page.replaceAll('_', ' '),
+            title: pageOf(page)?.title ?? page.replaceAll('_', ' '),
           })),
         })),
       });
@@ -719,7 +813,7 @@ function installFakeShell({
       const check = '<html><head><title>Just a moment...</title></head><body></body></html>';
       return { ...answer(403, check), contentType: 'text/html' };
     }
-    const page = site.pages[slug];
+    const page = pageOf(slug);
     // Forwarded: the page it leads to, answered from its own address.
     const forward = page?.forward;
     if (forward) {
@@ -852,6 +946,21 @@ function installFakeShell({
           downloads,
           sites: downloads,
           ...(background ? { background: true } : {}),
+          ...(companion
+            ? {
+                companion: {
+                  seeThrough: true,
+                  clickThrough: companion !== 'linux',
+                  leaveKeys: 'Ctrl+Alt+T',
+                  ...(companion === 'linux'
+                    ? {
+                        whyNot:
+                          'Only on Windows can presses go through the small window, since only there Atlas is sure to hear the key that stops it.',
+                      }
+                    : {}),
+                },
+              }
+            : {}),
           ...(steamLaunch ? { steamLaunch } : {}),
           ...(steam ? { steam: true } : {}),
           ...(exit ? { exit: true } : {}),
@@ -910,6 +1019,27 @@ function installFakeShell({
         kept.status.inSteam = kept.status.wanted;
         return null;
       }
+      case 'companion_open':
+      case 'companion_close':
+      case 'companion_state':
+      case 'companion_click_through': {
+        const kept = shell.companion;
+        kept.calls.push({ command, args: structuredClone(args) });
+        if (command === 'companion_open') kept.open = true;
+        if (command === 'companion_close') {
+          kept.open = false;
+          kept.clickThrough = false;
+        }
+        if (command === 'companion_click_through') {
+          if (args.on === true && kept.refuse) {
+            // Tauri rejects with the command's error value, a string.
+            // eslint-disable-next-line @typescript-eslint/only-throw-error
+            throw kept.refuse;
+          }
+          kept.clickThrough = args.on === true && kept.open;
+        }
+        return { open: kept.open, clickThrough: kept.clickThrough };
+      }
       case 'background_state':
       case 'background_set':
       case 'background_set_hotkey':
@@ -922,7 +1052,33 @@ function installFakeShell({
             .sort()
             .map((name) => ({ name, text: shell.sites.files[name] })),
           switches: structuredClone(shell.sites.switches),
+          checks: Object.keys(shell.sites.checks ?? {}).sort(),
         };
+      case 'sites_checks_read':
+        return shell.sites.checks?.[args.name as string]?.index ?? null;
+      case 'sites_check_page': {
+        const text = shell.sites.checks?.[args.name as string]?.pages[args.page as string];
+        if (text === undefined) throw new Error('The page kept as a check is not there any more.');
+        return text;
+      }
+      case 'sites_checks_write': {
+        const name = args.name as string;
+        const checks = (shell.sites.checks ??= {});
+        if (args.index === null) {
+          /* eslint-disable-next-line @typescript-eslint/no-dynamic-delete */
+          delete checks[name];
+          return null;
+        }
+        const kept = (checks[name] ??= { index: '', pages: {} });
+        for (const page of args.remove as string[]) {
+          /* eslint-disable-next-line @typescript-eslint/no-dynamic-delete */
+          delete kept.pages[page];
+        }
+        const add = args.add as { page: string; text: string } | null;
+        if (add) kept.pages[add.page] = add.text;
+        kept.index = args.index as string;
+        return null;
+      }
       case 'sites_pick': {
         const picked = shell.sites.pick;
         shell.sites.pick = null;
@@ -1028,6 +1184,9 @@ function installFakeShell({
           keep: args.keep === true,
           previous: null,
           ...(args.browse === true ? { browse: true, read: false } : {}),
+          ...(typeof args.reader === 'string' && args.reader.includes('const PICK =')
+            ? { setup: true }
+            : {}),
         };
         shell.events.push({
           what: 'open',
@@ -1083,7 +1242,11 @@ function installFakeShell({
         if (shell.check.includes(slug)) {
           return { state: 'waiting', loading: false, note: null, attention: current.polls > 3 };
         }
-        const data = wikiWindowData(current.url) ?? pageData(current.url);
+        const setupHtml = current.setup ? pages[current.url] : undefined;
+        const data =
+          setupHtml === undefined
+            ? (wikiWindowData(current.url) ?? pageData(current.url))
+            : { url: current.url, html: setupHtml };
         if (!data || shell.hold.includes(slug) || current.polls < 2) {
           return { state: 'waiting', loading: current.polls < 2, note: null };
         }
@@ -1103,7 +1266,19 @@ function installFakeShell({
           // eslint-disable-next-line @typescript-eslint/only-throw-error
           throw 'The site could not be reached.';
         }
-        return answer;
+        const conditions = args.conditions as
+          { ifNoneMatch?: string; ifModifiedSince?: string } | undefined;
+        if (conditions) shell.conditional.push({ url: address, ...conditions });
+        // The Example Wiki's pages carry an ETag made from their text; sent back unchanged, a 304.
+        if (answer.status !== 200 || !address.startsWith('https://wiki.example.org/wiki/')) {
+          return answer;
+        }
+        let made = 0;
+        for (const char of answer.text) made = (made * 31 + char.charCodeAt(0)) >>> 0;
+        const etag = `"${made.toString(16)}"`;
+        return conditions?.ifNoneMatch === etag
+          ? { ...answer, status: 304, text: '', contentType: '', etag }
+          : { ...answer, etag };
       }
       case 'import_show':
         // "Show its window": the page window open now is brought to the front.
@@ -1269,6 +1444,85 @@ function installFakeShell({
         return shell.offline.held[args.packId as string] ?? [];
       case 'offline_site_data':
         return shell.offline.data?.[args.packId as string]?.[args.url as string] ?? null;
+      case 'app_log_error':
+        shell.safety.logged.push({
+          level: args.level as string,
+          screen: args.screen as string,
+          message: args.message as string,
+        });
+        return true;
+      case 'problem_report_save': {
+        shell.safety.calls.push({ command, args });
+        if (shell.safety.reportDialog === 'closed') return null;
+        if (shell.safety.reportDialog === 'fails') {
+          // Tauri rejects with the command's error value, a string.
+          // eslint-disable-next-line @typescript-eslint/only-throw-error
+          throw 'Could not save the problem report: the disk is full.';
+        }
+        const ask = args.ask as Record<string, unknown>;
+        shell.safety.reports.push({ suggestedName: args.suggestedName as string, ask });
+        const files = ['README.txt', 'report.json', 'activity.log', 'errors.json'];
+        if (ask.import) files.push('import/job.json', 'import/state/manifest.json');
+        return { name: args.suggestedName as string, files, bytes: 48_213 };
+      }
+      case 'previous_copy_keep':
+        shell.safety.calls.push({ command, args });
+        return null;
+      case 'previous_copy_list':
+        return {
+          copies: structuredClone(shell.safety.copies[args.packId as string] ?? []),
+          current: structuredClone(shell.safety.current),
+        };
+      case 'previous_copy_restore': {
+        shell.safety.calls.push({ command, args });
+        const packId = args.packId as string;
+        const copies = shell.safety.copies[packId] ?? [];
+        const chosen = copies.find((copy) => copy.name === args.name);
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        if (!chosen) throw 'That copy is not there any more.';
+        const undo = {
+          name: '20261212T101500000Z',
+          keptAt: '2026-12-12T10:15:00Z',
+          why: 'back',
+          counts: structuredClone(shell.safety.current),
+          bytes: 80_000_000,
+          extraBytes: 0,
+          linked: true,
+        };
+        shell.safety.current = structuredClone(chosen.counts as Record<string, unknown>);
+        shell.safety.copies[packId] = [undo, ...copies.filter((copy) => copy !== chosen)];
+        return { wentBack: { undo: undo.name, counts: undo.counts }, listing: listing() };
+      }
+      case 'previous_copy_remove': {
+        shell.safety.calls.push({ command, args });
+        const packId = args.packId as string;
+        const before = shell.safety.copies[packId] ?? [];
+        shell.safety.copies[packId] =
+          args.name === null ? [] : before.filter((copy) => copy.name !== args.name);
+        return before.length - shell.safety.copies[packId].length;
+      }
+      case 'storage_measure':
+        shell.safety.calls.push({ command, args });
+        return structuredClone(shell.safety.storage);
+      case 'storage_cancel':
+        shell.safety.calls.push({ command, args });
+        return null;
+      case 'storage_leftovers':
+        shell.safety.calls.push({ command, args });
+        return structuredClone(shell.safety.leftovers);
+      case 'storage_remove_leftovers': {
+        shell.safety.calls.push({ command, args });
+        const names = args.names as string[];
+        const gone = shell.safety.leftovers.filter((left) => names.includes(left.name));
+        shell.safety.leftovers = shell.safety.leftovers.filter(
+          (left) => !names.includes(left.name),
+        );
+        return { freed: gone.reduce((sum, left) => sum + left.bytes, 0), kept: [] };
+      }
+      case 'offline_copy_remove':
+        shell.safety.calls.push({ command, args });
+        shell.safety.storage = { ...shell.safety.storage, offline: 0 };
+        return 9_500_000;
       case 'offline_report_save': {
         if (shell.offline.reportDialog === 'closed') return null;
         const packId = args.packId as string;
@@ -1625,6 +1879,7 @@ export async function setUp(
     others = null,
     listed = [],
     background = false,
+    companion = false,
     packsFolder = false,
     served = {},
     steamLaunch = null,
@@ -1633,6 +1888,7 @@ export async function setUp(
     pages = {},
     importers = [],
     updates = null,
+    siteFiles = {},
   }: {
     wiki?: WikiSite | null;
     /** Wikis no importer knows, by host, read by the "Other wikis" importer (a general reader). */
@@ -1641,6 +1897,11 @@ export async function setUp(
     listed?: Record<string, unknown>[];
     /** The shell offers "Atlas in the background" (the app without downloads on Windows). */
     background?: boolean;
+    /**
+     * The shell offers "Keep on top", see-through and click-through (as on
+     * Windows), or (`'linux'`) see-through only, with why.
+     */
+    companion?: boolean | 'linux';
     /** The shell lists the packs folder, which can be changed (see {@link MockShell.packsFolder}). */
     packsFolder?: boolean;
     /**
@@ -1669,6 +1930,8 @@ export async function setUp(
      * system it runs on; see {@link MockShell.updates} for its answers.
      */
     updates?: { way: Record<string, unknown>; platform: string } | null;
+    /** Rules files of the person's in the Sites folder from the start, by name. */
+    siteFiles?: Record<string, string>;
   } = {},
 ) {
   const packs: Record<string, Record<string, string>> = {};
@@ -1773,11 +2036,13 @@ export async function setUp(
     pages,
     listed,
     background,
+    companion,
     packsFolder,
     steamLaunch,
     steam,
     exit,
     updates,
+    siteFiles,
   });
   await page.goto('./');
   await expect(page.getByTestId('marker-count')).toHaveText('5,000');
@@ -1923,6 +2188,7 @@ export const setMock = (
       | 'styleTexts'
       | 'gameFolder'
       | 'tiles'
+      | 'wikiEdits'
     >
   >,
 ) =>

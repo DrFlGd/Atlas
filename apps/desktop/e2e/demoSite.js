@@ -19,7 +19,11 @@
  *   sets `window.demoChecklist` (rows that name places of the world's maps).
  * - `/demo-maps`: the list of worlds; a world with one map links straight
  *   to it.
- * - `/tiles/<map>/<z>/<x>/<y>.png`: map images of each map.
+ * - `/tiles/<map>/<z>/<x>/<y>.png`: map images of each map, answered after
+ *   `setTileDelay(ms)` when one is set (a slow site).
+ * - `/glade/walk.html`: a made-up guide page, read by the made-up glade
+ *   importer of the Importer test (`glade-importer.js`), with links to two
+ *   videos of a made-up video site.
  *
  * The demo importer's list of worlds is at port 4432, and the bundled test
  * pack `test-isles` (see `islesPack.js`) names map images on this site, so
@@ -293,6 +297,7 @@ export async function startDemoSite({ port = 0 } = {}) {
   const probes = [];
   let updated = false;
   let mapAdded = false;
+  let tileDelay = 0;
   /** The maps a world has now. @param {World} world */
   const mapsOf = (world) => [...world.maps, ...(mapAdded ? (world.later ?? []) : [])];
   const html = (
@@ -320,6 +325,14 @@ export async function startDemoSite({ port = 0 } = {}) {
         }
         response.writeHead(204).end();
       });
+      return;
+    }
+    // A page on "another site" that says so if a window ever shows it (see
+    // mapPageSite.js).
+    if (url.pathname === '/elsewhere') {
+      response
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end('<!doctype html><title>Elsewhere</title><script>fetch("/landed")</script>');
       return;
     }
     // The list of worlds.
@@ -435,12 +448,27 @@ export async function startDemoSite({ port = 0 } = {}) {
         );
       return;
     }
+    if (url.pathname === '/glade/walk.html') {
+      html(
+        response,
+        '<!doctype html><html><head><meta charset="utf-8"><title>The walk – glade guides</title></head>' +
+          '<body><h1>The walk</h1><p>Walk from the gate to the ford. Made-up guide page for tests.</p>' +
+          '<p>Video: <a href="https://clips.example.org/watch/crossing">Crossing the Thornwood</a></p>' +
+          '<p>Video: <a href="https://clips.example.org/watch/members">For members only</a></p>' +
+          '</body></html>',
+      );
+      return;
+    }
     const tile = /^\/tiles\/([a-z0-9-]+)\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(url.pathname);
     const map = Object.values(WORLDS)
       .flatMap((world) => [...world.maps, ...(world.later ?? [])])
       .find((m) => m.slug === tile?.[1]);
     if (tile && map) {
-      response.writeHead(200, { 'content-type': 'image/png' }).end(drawTile(map));
+      const answer = () => {
+        response.writeHead(200, { 'content-type': 'image/png' }).end(drawTile(map));
+      };
+      if (tileDelay > 0) setTimeout(answer, tileDelay);
+      else answer();
       return;
     }
     response.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
@@ -462,6 +490,10 @@ export async function startDemoSite({ port = 0 } = {}) {
     /** Adds a place to East Field and to North Isle, as when the site's data changes. */
     update() {
       updated = true;
+    },
+    /** Answers each map image `ms` milliseconds late (0: at once). @param {number} ms */
+    setTileDelay(ms) {
+      tileDelay = ms;
     },
     /** Adds North Lake to Test Valley, as when the site adds a map to a game. */
     addMap() {

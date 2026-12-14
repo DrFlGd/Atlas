@@ -2,6 +2,7 @@ import { addressBegins, checkPageObservations, type PageObservations } from '@at
 import type { DesktopBridge, ImportReport, OfflineAsk, PollResult } from '../desktop';
 import type { RunState } from './importRun';
 import { keptOffMessage } from './siteLimits';
+import type { PageMark } from './pageValidators';
 
 /**
  * Reading one page in the import window: open it (or, in a go of pages an
@@ -115,8 +116,19 @@ export const READING_NOUN: Record<Reading, string> = {
 
 /** How reading one page ended. */
 export type PageRead =
-  /** The data, and what the page loaded when it was measured. */
-  | { state: 'ready'; data: string; page?: PageObservations }
+  /**
+   * The data, and what the page loaded when it was measured; for a page
+   * read by fetching, what its site said of it (`mark`, see `pageValidators.ts`).
+   */
+  | {
+      state: 'ready';
+      data: string;
+      page?: PageObservations;
+      mark?: Pick<
+        PageMark,
+        'etag' | 'lastModified' | 'revision' | 'changedAt' | 'touched' | 'hash'
+      >;
+    }
   /** The person closed the page window. */
   | { state: 'closed'; message: string }
   /** The page's data could not be used (not JSON, too large). */

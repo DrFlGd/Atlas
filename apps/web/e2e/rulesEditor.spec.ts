@@ -455,6 +455,11 @@ test.describe('in the standard layout', () => {
       'Copy of harbour-wiki.atlas-site.json',
     );
     await expect(editor.getByTestId('rules-editor-copy')).toContainText(
+      'Saving keeps only your changes, as a file of yours: the shipped file does not change.',
+    );
+    // A full copy, as the person chooses here: newer shipped fixes do not reach it.
+    await editor.getByTestId('rules-editor-keep-full').check();
+    await expect(editor.getByTestId('rules-editor-copy')).toContainText(
       'Saving keeps it as a file of yours: the shipped file does not change.',
     );
     const text = editor.getByTestId('rules-editor-text');
@@ -475,10 +480,16 @@ test.describe('in the standard layout', () => {
     await editor.getByTestId('rules-editor-done').click();
     await expect(editor).toBeHidden();
     expect(Object.keys((await mock(page)).sites.files)).toEqual(['harbour-wiki.atlas-site.json']);
+    // A full copy: the whole file, with no shipped file under it.
+    expect((await mock(page)).sites.files['harbour-wiki.atlas-site.json']).toContain(
+      '"id": "harbour-wiki"',
+    );
     await expect(shipped).toContainText('Harbour Wiki');
-    await expect(
-      sites.locator('[data-testid="site-row"][data-key="own/harbour-wiki.atlas-site.json"]'),
-    ).toContainText('Harbour Wiki, mine');
+    const mine = sites.locator(
+      '[data-testid="site-row"][data-key="own/harbour-wiki.atlas-site.json"]',
+    );
+    await expect(mine).toContainText('Harbour Wiki, mine');
+    await expect(mine.getByTestId('site-builds-on')).toHaveCount(0);
     expect(realErrors(errors)).toEqual([]);
   });
 

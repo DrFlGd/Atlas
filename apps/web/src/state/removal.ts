@@ -14,6 +14,7 @@ import { deleteOwnLocationsOf, ownLocationsBackend } from './ownLocations';
 import { deleteOwnPictures, deleteOwnPicturesOf, picturesInFile } from './ownPictures';
 import { notePackSaved } from './packTurns';
 import { loadMapImages } from './mapImages';
+import { deleteProgressFileOf } from './progressFile';
 import { clock, progressStore } from './services';
 import { useAtlas } from './store';
 
@@ -156,6 +157,8 @@ export async function deletePack(
         const rows = await store.listProgress(profile.id);
         await store.write(deletedProfile(profile, rows, clock()));
       }
+      // And the file it is kept in beside the game, with its backups.
+      await deleteProgressFileOf(id);
     } catch {
       notify(`Deleted ${title}, but your progress for it could not be deleted.`, 'error');
       return { ok: true };

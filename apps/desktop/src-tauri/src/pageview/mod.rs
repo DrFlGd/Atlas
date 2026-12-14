@@ -833,21 +833,25 @@ impl PageViews {
         };
 
         let navigation_start = start.clone();
-        let mut builder = WebviewWindowBuilder::new(app, VIEW_WINDOW, WebviewUrl::External(start))
-            .title(window_title(&site, script.is_some()))
-            .inner_size(1200.0, 800.0)
-            .center()
-            .focused(true)
-            .incognito(true)
-            .on_navigation(move |next| {
-                let allowed = same_site(&navigation_start, next);
-                if !allowed {
-                    eprintln!("atlas: the map page window stays on its site; not opening {next}");
-                }
-                allowed
-            })
-            .on_new_window(|_, _| NewWindowResponse::Deny)
-            .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }));
+        let mut builder = crate::with_webview2_env_args(WebviewWindowBuilder::new(
+            app,
+            VIEW_WINDOW,
+            WebviewUrl::External(start),
+        ))
+        .title(window_title(&site, script.is_some()))
+        .inner_size(1200.0, 800.0)
+        .center()
+        .focused(true)
+        .incognito(true)
+        .on_navigation(move |next| {
+            let allowed = same_site(&navigation_start, next);
+            if !allowed {
+                eprintln!("atlas: the map page window stays on its site; not opening {next}");
+            }
+            allowed
+        })
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }));
         if let Some(script) = &script {
             builder = builder.initialization_script(script);
         }

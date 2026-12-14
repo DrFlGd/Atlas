@@ -5,7 +5,8 @@
  * and a pink dot with a white ring under every beacon, so markers can be
  * checked against the downloaded image. It never talks to any other server.
  *
- * Modes: `ok`, `slow` (each answer waits 400 ms), `refuse` (HTTP 403).
+ * Modes: `ok`, `slow` (each answer waits 400 ms, or what `setSlowDelay`
+ * sets), `refuse` (HTTP 403).
  * With `setStoreMissing(true)`, it answers `STORE_MISSING_TILE` the way an
  * object store answers for an image it does not have (403, `AccessDenied`).
  *
@@ -111,8 +112,10 @@ export function drawTile(map, z, x, y) {
 }
 
 /**
+ * A request the server answered: `asked` is when it came in, `at` when it
+ * was answered (later in `slow` mode).
  * @typedef {{ path: string, userAgent: string, accept: string, cookie: string | undefined,
- *   at: number, status: number }} SeenRequest
+ *   asked: number, at: number, status: number }} SeenRequest
  */
 
 /**
@@ -122,14 +125,17 @@ export function drawTile(map, z, x, y) {
 export async function startTileServer({ port = DEFAULT_PORT } = {}) {
   /** @type {'ok' | 'slow' | 'refuse'} */
   let mode = 'ok';
+  let slowDelay = 400;
   let storeMissing = false;
   /** @type {SeenRequest[]} */
   const seen = [];
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+    const asked = Date.now();
     const record = (/** @type {number} */ status) =>
       seen.push({
         path,
+        asked,
         userAgent: request.headers['user-agent'] ?? '',
         accept: request.headers.accept ?? '',
         cookie: request.headers.cookie,
@@ -179,7 +185,7 @@ export async function startTileServer({ port = DEFAULT_PORT } = {}) {
       record(200);
       response.writeHead(200, { 'content-type': 'image/png' }).end(drawTile(map, level.z, x, y));
     };
-    if (mode === 'slow') setTimeout(answer, 400);
+    if (mode === 'slow') setTimeout(answer, slowDelay);
     else answer();
   });
   await new Promise((resolve, reject) => {
@@ -193,6 +199,10 @@ export async function startTileServer({ port = DEFAULT_PORT } = {}) {
     seen,
     setMode(/** @type {'ok' | 'slow' | 'refuse'} */ next) {
       mode = next;
+    },
+    /** How long each answer waits in `slow` mode. */
+    setSlowDelay(/** @type {number} */ ms) {
+      slowDelay = ms;
     },
     /** Answers `STORE_MISSING_TILE` like an object store without it. */
     setStoreMissing(/** @type {boolean} */ on) {

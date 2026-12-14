@@ -323,7 +323,9 @@ export interface ImportReport {
     /** A video a page shows was not kept (it stays a link), or a site stopped the download. */
     | 'page-video-not-kept'
     /** A session reached a limit its site's rules file sets: `message` says which. */
-    | 'limit';
+    | 'limit'
+    /** "Check for changes" on an import ended: `changes` counts what it found, `message` how it asked. */
+    | 'changes-checked';
   packId?: string;
   mapId?: string;
   message?: string;
@@ -342,6 +344,8 @@ export interface ImportReport {
   picture?: PictureSummary;
   /** What a site answered, when it was an error code or no answer, and the rule that decided what came next. */
   answer?: AnswerReport;
+  /** What "Check for changes" found, in counts (never which pages). */
+  changes?: { changed: number; new: number; gone: number; unchanged: number; failed: number };
   /** A run's figures. */
   run?: {
     added?: number;
@@ -381,6 +385,13 @@ export interface DesktopInfo {
    * Absent counts as true.
    */
   progressFiles?: boolean;
+  /**
+   * Each game's progress is also kept as a file in the maps folder
+   * (`<game id>.progress.json`, see `progressFile`), with dated backups,
+   * shared by the apps that share the folder. Absent (an older shell)
+   * counts as false: progress is then kept in the app's own storage only.
+   */
+  progressFile?: boolean;
   /** Web pages can be opened for importers. False in the Android app. Absent counts as true. */
   imports?: boolean;
   /**
@@ -451,6 +462,31 @@ export interface DesktopInfo {
    * absent in the Android app and from an older shell.
    */
   updates?: UpdateWay;
+  /**
+   * "Keep on top": the small window that stays above other windows, and
+   * which of its parts this system has (see the shell's `companion`
+   * module). On a desktop only: absent in the Android app and from an
+   * older shell.
+   */
+  companion?: CompanionOffer;
+}
+
+/** What the small window that stays on top offers here. */
+export interface CompanionOffer {
+  /** It can be made see-through (Windows and Linux). */
+  seeThrough: boolean;
+  /** Presses can go through it to the game below (Windows). */
+  clickThrough: boolean;
+  /** The key that stops presses going through it, as a person reads it. */
+  leaveKeys: string;
+  /** Why a part is not offered here, in words. */
+  whyNot?: string;
+}
+
+/** How the small window on top is now. */
+export interface CompanionState {
+  open: boolean;
+  clickThrough: boolean;
 }
 
 /** Where a copy of Atlas gets its updates, as the shell decided at its start. */
@@ -604,6 +640,11 @@ export interface SitesListing {
   folder: string;
   files: ShellSiteFile[];
   switches: SiteSwitches;
+  /**
+   * The names of the files that have saved pages kept as checks beside them
+   * (see `sites.checks`); absent from an older shell.
+   */
+  checks?: string[];
 }
 
 /**
@@ -932,6 +973,140 @@ export interface OfflineReportAsk {
 }
 
 /** A report of an offline copy, saved (`SavedReport` of the shell). */
+/** One error the web app met (see `state/appErrors.ts`). */
+export interface AppErrorEntry {
+  /** ISO 8601 UTC. */
+  at: string;
+  /** The screen it came from. */
+  screen: string;
+  message: string;
+}
+
+/** The site's rules file in use, for a problem report of an import. */
+export interface ProblemRules {
+  name: string;
+  own: boolean;
+  key: string;
+  minor: number | null;
+  comesWith: string | null;
+  text: string;
+}
+
+/** What the web app gives for "Save a problem report…" (`problemreport.rs`). */
+export interface ProblemAsk {
+  /** The screen it was saved from. */
+  screen: string;
+  /** What the web view says it is, when the shell cannot tell. */
+  webView: string;
+  errors: AppErrorEntry[];
+  /** For a report of an import (a build with downloads). */
+  import?: {
+    packId: string;
+    title: string;
+    address: string;
+    rules: ProblemRules | null;
+    /** Its entry of the job list. */
+    job: unknown;
+    /** What the report of its offline copy needs, when it keeps one. */
+    offline: OfflineReportAsk | null;
+  };
+}
+
+/** What a problem report came to. */
+export interface SavedProblemReport {
+  /** The file's name. */
+  name: string;
+  /** The files in it. */
+  files: string[];
+  bytes: number;
+}
+
+/** Why an earlier copy of a game was kept. */
+export type PreviousCopyWhy = 'session' | 'rebuild' | 'back';
+
+/** What a game holds, in numbers. */
+export interface CopyCounts {
+  pages: number;
+  pictures: number;
+  locations: number;
+  maps: number;
+}
+
+/** One earlier copy of a game (`previous.rs`). */
+export interface PreviousCopy {
+  /** What going back to it names. */
+  name: string;
+  keptAt: string;
+  why: PreviousCopyWhy;
+  counts: CopyCounts;
+  bytes: number;
+  /** The room it takes beyond the game itself. */
+  extraBytes: number;
+  /** Its files are hard links to the game's (false: copied). */
+  linked: boolean;
+}
+
+export interface PreviousCopies {
+  /** Newest first. */
+  copies: PreviousCopy[];
+  current: CopyCounts;
+}
+
+export interface WentBack {
+  wentBack: { undo: string; counts: CopyCounts };
+  listing: Listing;
+}
+
+/** How much room a game takes, by part, in bytes (`storage.rs`). */
+export interface GameStorage {
+  pages: number;
+  pictures: number;
+  mapImages: number;
+  videos: number;
+  offline: number;
+  look: number;
+  previous: number;
+  other: number;
+  total: number;
+  files: number;
+  /** Measuring was stopped: the figures are what was counted until then. */
+  stopped: boolean;
+}
+
+/** A file or folder of the maps folder no game uses. */
+export interface Leftover {
+  name: string;
+  kind: 'previousCopies' | 'removing' | 'unfinished' | 'part';
+  bytes: number;
+}
+
+export interface LeftoversRemoved {
+  freed: number;
+  kept: string[];
+}
+
+/** Crashes, problem reports, earlier copies and the room games take. */
+export interface SafetyBridge {
+  /** Writes an error of the web app to the activity log; false when the log left it out (said lately). */
+  logError: (level: 'warn' | 'error', screen: string, message: string) => Promise<boolean>;
+  /** "Save a problem report…": asks where, then saves. Null when the dialog was closed. */
+  saveReport: (suggestedName: string, ask: ProblemAsk) => Promise<SavedProblemReport | null>;
+  /** A build with downloads only, as the rest. */
+  keepCopy?: (
+    packId: string,
+    why: 'session' | 'rebuild',
+    keep: number,
+  ) => Promise<PreviousCopy | null>;
+  listCopies?: (packId: string) => Promise<PreviousCopies>;
+  goBack?: (packId: string, name: string, keep: number) => Promise<WentBack>;
+  removeCopies?: (packId: string, name: string | null) => Promise<number>;
+  measure?: (packId: string) => Promise<GameStorage>;
+  cancelMeasure?: (packId: string | null) => Promise<void>;
+  leftovers?: (busy: boolean) => Promise<Leftover[]>;
+  removeLeftovers?: (names: readonly string[], busy: boolean) => Promise<LeftoversRemoved>;
+  removeOfflineCopy?: (packId: string) => Promise<number>;
+}
+
 export interface SavedOfflineReport {
   /** The file's name. */
   name: string;
@@ -1754,6 +1929,20 @@ export interface ShellFetchedPage {
   contentType: string;
   text: string;
   retryAfter: string | null;
+  /** The site's `ETag` of the answer, when it gave one (for "Check for changes"). */
+  etag?: string;
+  /** The site's `Last-Modified` of the answer, when it gave one. */
+  lastModified?: string;
+}
+
+/**
+ * What "Check for changes" says it has of a page already: the site's own
+ * `ETag` and `Last-Modified` of the last answer, sent back as they came,
+ * so that a page that has not changed is answered 304.
+ */
+export interface FetchConditions {
+  ifNoneMatch?: string;
+  ifModifiedSince?: string;
 }
 
 /** How often the folder of kept packs is checked, besides after each change. */
@@ -1928,6 +2117,27 @@ export interface VideoProgress {
   stage: string;
 }
 
+/** What merging a game's progress with its file did (see `progressFile.sync`). */
+export interface ProgressFileSynced {
+  /** The file's text now. */
+  contents: string;
+  written: boolean;
+  /** A newer Atlas wrote the file: it was read and not written. */
+  newer: boolean;
+  /** The name an unreadable file was kept aside under. */
+  setAside: string | null;
+  /** The name of the backup kept this time. */
+  backup: string | null;
+}
+
+/** One backup of a game's progress file. */
+export interface ProgressFileBackup {
+  name: string;
+  /** When it was kept (ISO 8601). */
+  savedAt: string;
+  bytes: number;
+}
+
 export interface DesktopBridge {
   info(): Promise<DesktopInfo>;
   /** Opens an http or https link in the system browser. */
@@ -1961,7 +2171,7 @@ export interface DesktopBridge {
      * as the app (see `fetching.ts` in the importer contract): the answer,
      * whatever its status. Rejects when the site could not be reached.
      */
-    fetchPage(url: string): Promise<ShellFetchedPage>;
+    fetchPage(url: string, conditions?: FetchConditions): Promise<ShellFetchedPage>;
     /**
      * Reads one whole picture of a map for an importer, as the app, and
      * keeps it until it is cut (`ImportContext.wholePicture`): the answer,
@@ -2231,6 +2441,18 @@ export interface DesktopBridge {
    * its own over the reader's page area, where nothing reaches the
    * internet (Windows only).
    */
+  /**
+   * "Keep on top": the small window that stays above other windows (see
+   * the shell's `companion` module). Each answers how it is now.
+   */
+  companion: {
+    /** Opens it at a view, and at a guide page in Guides; or brings it forward. */
+    open(view: 'map' | 'lists' | 'guides', page?: string): Promise<CompanionState>;
+    close(): Promise<CompanionState>;
+    state(): Promise<CompanionState>;
+    /** Lets presses go through it (refused with why where the key that stops it cannot be heard), or stops it. */
+    clickThrough(on: boolean): Promise<CompanionState>;
+  };
   offlineSite: {
     facts(packId: string, url: string): Promise<OfflineFacts>;
     /** The first of `urls` the copy holds (the shell looks at 2000 at most). */
@@ -2256,6 +2478,8 @@ export interface DesktopBridge {
   activityLog: {
     read(): Promise<RecentLog>;
   };
+  /** Crashes, problem reports, earlier copies and the room games take (optional in stand-ins). */
+  safety?: SafetyBridge;
   /** Game saves, read-only: the shell reads only where the person chose. */
   saves: {
     /** Where a game keeps its saves (under Documents), with the saves there. */
@@ -2362,6 +2586,24 @@ export interface DesktopBridge {
     switch(switches: SiteSwitches): Promise<SiteSwitches>;
     /** Asks where to save the guide or the schema, then saves. Null when the dialog was closed. */
     save(what: 'guide' | 'schema', contents: string): Promise<{ name: string } | null>;
+    /**
+     * The index of the saved pages kept as checks of the file `name`, in
+     * a folder beside it (see `state/siteChecks.ts`); null when it has none.
+     */
+    checks(name: string): Promise<string | null>;
+    /** One page kept as a check of the file `name` (`check-<n>.html` or `.json`). */
+    checkPage(name: string, page: string): Promise<string>;
+    /**
+     * Keeps the checks of the file `name`: the page `add`, the pages
+     * `remove` taken away, and the index; a null index removes them all.
+     * Refused, with why, past their limits (20 pages, 32 MB of pages).
+     */
+    keepChecks(
+      name: string,
+      index: string | null,
+      add: { page: string; text: string } | null,
+      remove: string[],
+    ): Promise<void>;
   };
   /**
    * Reading videos with yt-dlp, a separate program the app gets itself
@@ -2569,6 +2811,30 @@ export interface DesktopBridge {
     /** Asks for a file and reads it. Null when the dialog was closed. */
     open(): Promise<{ name: string; contents: string } | null>;
   };
+  /** A game's locations, types or lists as a spreadsheet (CSV) or JSON, and a spreadsheet of locations to add. */
+  tableFiles: {
+    /** Asks where to save, then saves. Null when the dialog was closed. */
+    save(suggestedName: string, contents: string): Promise<{ name: string } | null>;
+    /** Asks for a file and reads it. Null when the dialog was closed. */
+    open(): Promise<{ name: string; contents: string } | null>;
+  };
+  /**
+   * Each game's progress as a file in the maps folder, with dated backups
+   * (see `progressFile` in `DesktopInfo` and `state/progressFile.ts`).
+   */
+  progressFile: {
+    /**
+     * Merges the game's records as this app has them (a progress file's
+     * text) with the file, writes the result and answers it.
+     */
+    sync(gameId: string, contents: string, forceBackup: boolean): Promise<ProgressFileSynced>;
+    /** The backups of a game's file, newest first. */
+    backups(gameId: string): Promise<ProgressFileBackup[]>;
+    /** The text of one backup. */
+    readBackup(gameId: string, name: string): Promise<string>;
+    /** Deletes a game's file and its backups. Whether there was a file. */
+    delete(gameId: string): Promise<boolean>;
+  };
   /**
    * The shell's events. Each resolves to a function that stops listening;
    * outside the shell, or without events, nothing ever comes.
@@ -2586,6 +2852,8 @@ export interface DesktopBridge {
     showRequested(handler: () => void): Promise<() => void>;
     /** The person closed the window while `jobs` jobs of Downloads have not finished: ask before closing. */
     closeAsked(handler: (jobs: number) => void): Promise<() => void>;
+    /** The small window on top opened, closed, or let presses through or stopped. */
+    companionChanged(handler: (state: CompanionState) => void): Promise<() => void>;
     /** The "Offline site" window closed by itself (its Close, or the person closed it). */
     offlineWindowClosed(handler: (closed: OfflineWindowClosed) => void): Promise<() => void>;
   };
@@ -2733,6 +3001,9 @@ function noSites(): DesktopBridge['sites'] {
     remove: missing,
     switch: missing,
     save: missing,
+    checks: missing,
+    checkPage: missing,
+    keepChecks: missing,
   };
 }
 
@@ -2791,7 +3062,8 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           setSettings: (settings) => call('download_settings_set', { settings }),
           pictureTiles: (request) => call('picture_tiles', { request }),
           cancelPicture: () => call('picture_cancel'),
-          fetchPage: (url) => call('import_fetch', { url }),
+          fetchPage: (url, conditions) =>
+            call('import_fetch', conditions ? { url, conditions } : { url }),
           fetchPicture: (url) => call('import_fetch_picture', { url }),
           fetchLookFile: (packId, url, file, most) =>
             call('import_fetch_look_file', { packId, url, file, most }),
@@ -2930,6 +3202,14 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       close: (slot) => (slot === undefined ? call('import_close') : call('import_close', { slot })),
       report: (report) => call('import_report', { report }),
     },
+    companion: {
+      open: (view, page) =>
+        call<unknown>('companion_open', { view, page: page ?? null }).then(companionStateFrom),
+      close: () => call<unknown>('companion_close').then(companionStateFrom),
+      state: () => call<unknown>('companion_state').then(companionStateFrom),
+      clickThrough: (on) =>
+        call<unknown>('companion_click_through', { on }).then(companionStateFrom),
+    },
     offlineSite: {
       facts: (packId, url) => call('offline_site_facts', { packId, url }),
       held: (packId, urls) => call('offline_site_held', { packId, urls }),
@@ -2941,6 +3221,28 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
     },
     activityLog: {
       read: () => call('activity_log_read'),
+    },
+    safety: {
+      logError: (level, screen, message) => call('app_log_error', { level, screen, message }),
+      saveReport: (suggestedName, ask) => call('problem_report_save', { suggestedName, ask }),
+      ...(__ATLAS_DOWNLOADS__
+        ? {
+            keepCopy: (packId: string, why: 'session' | 'rebuild', keep: number) =>
+              call<PreviousCopy | null>('previous_copy_keep', { packId, why, keep }),
+            listCopies: (packId: string) => call<PreviousCopies>('previous_copy_list', { packId }),
+            goBack: (packId: string, name: string, keep: number) =>
+              call<WentBack>('previous_copy_restore', { packId, name, keep }),
+            removeCopies: (packId: string, name: string | null) =>
+              call<number>('previous_copy_remove', { packId, name }),
+            measure: (packId: string) => call<GameStorage>('storage_measure', { packId }),
+            cancelMeasure: (packId: string | null) =>
+              call<null>('storage_cancel', { packId }).then(() => undefined),
+            leftovers: (busy: boolean) => call<Leftover[]>('storage_leftovers', { busy }),
+            removeLeftovers: (names: readonly string[], busy: boolean) =>
+              call<LeftoversRemoved>('storage_remove_leftovers', { names, busy }),
+            removeOfflineCopy: (packId: string) => call<number>('offline_copy_remove', { packId }),
+          }
+        : {}),
     },
     saves: {
       defaultFolder: (game) => call('saves_default_folder', { game }),
@@ -3007,6 +3309,10 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
           remove: (name, key) => call('sites_remove', { name, key }),
           switch: (switches) => call('sites_switch', { switches }),
           save: (what, contents) => call('sites_save', { what, contents }),
+          checks: (name) => call('sites_checks_read', { name }),
+          checkPage: (name, page) => call('sites_check_page', { name, page }),
+          keepChecks: (name, index, add, remove) =>
+            call('sites_checks_write', { name, index, add, remove }),
         }
       : noSites(),
     keptPacks: __ATLAS_DOWNLOADS__
@@ -3098,6 +3404,17 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       save: (suggestedName, contents) => call('list_file_save', { suggestedName, contents }),
       open: () => call('list_file_open'),
     },
+    tableFiles: {
+      save: (suggestedName, contents) => call('table_file_save', { suggestedName, contents }),
+      open: () => call('table_file_open'),
+    },
+    progressFile: {
+      sync: (gameId, contents, forceBackup) =>
+        call('progress_file_sync', { gameId, contents, forceBackup }),
+      backups: (gameId) => call('progress_file_backups', { gameId }),
+      readBackup: (gameId, name) => call('progress_file_backup_read', { gameId, name }),
+      delete: (gameId) => call('progress_file_delete', { gameId }),
+    },
     events: {
       libraryChanged: (handler) =>
         listen('library-changed', (payload) => {
@@ -3124,6 +3441,10 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       closeAsked: (handler) =>
         listen('close-asked', (payload) => {
           handler(typeof payload === 'number' ? payload : 1);
+        }),
+      companionChanged: (handler) =>
+        listen('companion-changed', (payload) => {
+          handler(companionStateFrom(payload));
         }),
       offlineWindowClosed: (handler) =>
         listen('offline-site-window-closed', (payload) => {
@@ -3391,4 +3712,13 @@ export async function offlineSiteFirstHeld(
   } catch {
     return null;
   }
+}
+
+/** How the small window on top is, from what the shell answered. */
+export function companionStateFrom(value: unknown): CompanionState {
+  const state = (typeof value === 'object' && value !== null ? value : {}) as Record<
+    string,
+    unknown
+  >;
+  return { open: state.open === true, clickThrough: state.clickThrough === true };
 }

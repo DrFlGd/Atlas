@@ -42,6 +42,7 @@ import {
 } from '../state/libraryView';
 import { ImportRailButtons, ImportWorkspace } from '../importer/ImportWorkspace';
 import { WorkspaceBar } from '../importer/WorkspaceBar';
+import { isCompanion } from '../state/companion';
 import { LibraryScreen } from '../library/LibraryScreen';
 import { CloseAskDialog, ExitButton } from '../library/ExitAtlas';
 import { SettingsScreen } from '../library/SettingsScreen';
@@ -75,6 +76,7 @@ import {
   useLocationEditor,
 } from './locations/locationEditorState';
 import { loadGuidesBar } from './guidesBar';
+import { loadReadingComfort } from './readingComfort';
 import { ListOnlyChip } from './ListMapChips';
 import { NextUpCard } from './ListNextUp';
 import { ListsScreen } from './ListsScreen';
@@ -109,7 +111,10 @@ import {
   useTouch,
 } from './state';
 import { KeysButton, SaveButton } from './DesktopTools';
+import { CompanionButton } from './Companion';
 import { TouchToast } from './TouchToast';
+import { SectionBoundary, type SectionPart } from '../components/SectionBoundary';
+import { nameScreensBy } from '../state/appErrors';
 import { KeyHint, ProgressRing } from './widgets';
 import '../styles/touch.css';
 import '../styles/handheld.css';
@@ -226,11 +231,16 @@ export function TouchShell({
   const pageViews = useAtlas(downloadsOffered);
   const library = useAtlas(libraryOffered);
   // An app that adds from sites has two workspaces, Import and Library, and a switch at the top.
-  const workspaces = useAtlas(workspacesOffered);
+  // Not in the small window on top: it shows the game, the app's window does the rest.
+  const workspaces = useAtlas(workspacesOffered) && !isCompanion();
   const lastWorkspace = useLibrary((s) => s.workspace);
   const workspace =
     section === 'import' ? 'import' : section === 'settings' ? lastWorkspace : 'library';
   useTouchEffects(wide, room);
+  // Errors that come without a screen are said with the one shown.
+  useEffect(() => {
+    nameScreensBy(screenNow);
+  }, []);
   useLibraryHost(library, workspaces);
   useFollowRecentGames();
   // The Library, Settings, a game's home page and the Import workspace cover the map and its panel.
@@ -276,7 +286,9 @@ export function TouchShell({
     ((wide && section !== 'guides' && !page) || (section === 'map' && !search && !filters));
   const map = mapShown ? (
     <main className="touch-map" aria-label="Map">
-      <MapStage touch={mapOptions} />
+      <SectionBoundary part="Map">
+        <MapStage touch={mapOptions} />
+      </SectionBoundary>
       {wide ? (
         <WideMapControls
           editing={editorMode === 'edit'}
@@ -323,7 +335,9 @@ export function TouchShell({
               <SectionContent section={section} />
             </div>
           ) : section === 'guides' && editorMode === null && !locating ? (
-            <GuidesScreen wide />
+            <SectionBoundary part="Guides">
+              <GuidesScreen wide />
+            </SectionBoundary>
           ) : (
             <aside
               className={
@@ -397,6 +411,19 @@ export function TouchShell({
   );
 }
 
+/** The screen shown now, by its name, for errors that come without one (see `appErrors.ts`). */
+function screenNow(): string {
+  const section = useTouch.getState().section;
+  if (section !== 'import') return SECTION_PART[section];
+  const library = useLibrary.getState();
+  if (library.importPane === 'imports') return 'Import page';
+  return library.importPane === 'add'
+    ? 'Add'
+    : library.importPane === 'downloads'
+      ? 'Downloads'
+      : 'Site rules';
+}
+
 const PANEL_LABEL: Record<Section | 'search', string> = {
   map: 'Find and filter',
   search: 'Search',
@@ -411,7 +438,33 @@ const PANEL_LABEL: Record<Section | 'search', string> = {
   import: 'Import',
 };
 
+/** The name of a section's part, as "This part stopped working" and the activity log say it. */
+const SECTION_PART: Record<Section, SectionPart> = {
+  map: 'Map',
+  lists: 'Lists',
+  progress: 'Progress',
+  games: 'Library',
+  game: 'Game',
+  guides: 'Guides',
+  videos: 'Videos',
+  library: 'Library',
+  settings: 'Settings',
+  import: 'Imports',
+};
+
+/** A section's content, in a part of its own that may stop working alone (see `SectionBoundary`). */
 function SectionContent({ section }: { section: Section }) {
+  if (section === 'map') return null;
+  // The Import workspace names each of its screens itself.
+  if (section === 'import') return <SectionScreen section={section} />;
+  return (
+    <SectionBoundary key={section} part={SECTION_PART[section]}>
+      <SectionScreen section={section} />
+    </SectionBoundary>
+  );
+}
+
+function SectionScreen({ section }: { section: Section }) {
   switch (section) {
     case 'lists':
       return <ListsScreen />;
@@ -514,6 +567,7 @@ function useTouchEffects(wide: boolean, room: boolean) {
     void loadKeepScreenOn();
     // Read before Guides is shown, so a bar folded away stays so from the start.
     void loadGuidesBar();
+    void loadReadingComfort();
     // Without the layout the screen turns off as usual.
     return () => {
       keepScreenOn(false);
@@ -893,6 +947,7 @@ function Rail({
   const tools = (
     <>
       {thumbs ? <ExitButton place="rail" /> : null}
+      <CompanionButton />
       <KeysButton />
       <SaveButton />
       <button

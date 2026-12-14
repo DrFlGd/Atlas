@@ -27,6 +27,7 @@ pub mod background;
 #[cfg(test)]
 mod command_lists;
 mod commands;
+pub mod companion;
 mod downloads;
 pub mod gamefiles;
 // A game's own files on this computer, read for an importer's 3D maps.
@@ -59,19 +60,28 @@ pub mod ownpictures;
 mod packedbody;
 pub mod packfile;
 mod packs;
+// "Save a problem report…": one ZIP file with what the app knows of a problem.
 #[cfg(feature = "downloads")]
 mod pagefetch;
 #[cfg(feature = "downloads")]
 mod pagemeasure;
 #[cfg(feature = "downloads")]
 mod pageview;
+pub mod problemreport;
+// The copy of a game kept before a session writes it, to go back to.
 pub mod picked;
 #[cfg(feature = "downloads")]
 mod picturecuts;
+#[cfg(feature = "downloads")]
+pub mod previous;
+pub mod progressfile;
 // Pack files opened from the file manager or a second start, and noticed
 // as they arrive, change or go.
 pub mod receive;
 mod removal;
+// The commands of earlier copies and of the room games take.
+#[cfg(feature = "downloads")]
+mod safety;
 pub mod saves;
 #[cfg(feature = "downloads")]
 mod scenebuilds;
@@ -81,6 +91,9 @@ pub mod sites;
 // Atlas in Steam: adding itself to Steam as a non-Steam game, with its
 // pictures (the app without downloads, on Windows and Linux).
 pub mod steam;
+// How much room each game takes, and the files no game uses.
+#[cfg(feature = "downloads")]
+pub mod storage;
 pub mod styles;
 pub mod tiles;
 // A wiki's own look: `look.json` and its pictures and fonts (see `wikilook.rs`).
@@ -166,6 +179,8 @@ macro_rules! viewer_commands {
             commands::import_run_once,
             commands::import_report,
             commands::activity_log_read,
+            commands::app_log_error,
+            commands::problem_report_save,
             saves::saves_default_folder,
             saves::saves_choose_folder,
             saves::saves_choose_file,
@@ -218,9 +233,15 @@ macro_rules! viewer_commands {
             owngame_commands::own_routes_delete,
             commands::list_file_save,
             commands::list_file_open,
+            commands::table_file_save,
+            commands::table_file_open,
             guidelinks::guide_links_read,
             guidelinks::guide_links_write,
             guidelinks::guide_links_delete,
+            progressfile::progress_file_sync,
+            progressfile::progress_file_backups,
+            progressfile::progress_file_backup_read,
+            progressfile::progress_file_delete,
             gamegroups::game_groups_read,
             gamegroups::game_groups_write,
             ownpictures::own_pictures_read,
@@ -267,6 +288,10 @@ macro_rules! viewer_commands {
             commands::offline_site_close,
             commands::offline_site_pop_out,
             commands::offline_site_window_close,
+            companion::companion_open,
+            companion::companion_close,
+            companion::companion_state,
+            companion::companion_click_through,
             $($more)*
         ]
     };
@@ -337,6 +362,9 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         sites::commands::sites_remove,
         sites::commands::sites_switch,
         sites::commands::sites_save,
+        sites::commands::sites_checks_read,
+        sites::commands::sites_check_page,
+        sites::commands::sites_checks_write,
         keep::commands::kept_packs_status,
         keep::commands::kept_packs_choose_folder,
         keep::commands::kept_packs_set,
@@ -353,6 +381,15 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         videos::commands::video_stop,
         videos::commands::video_discard,
         commands::video_keep,
+        safety::previous_copy_keep,
+        safety::previous_copy_list,
+        safety::previous_copy_restore,
+        safety::previous_copy_remove,
+        safety::storage_measure,
+        safety::storage_cancel,
+        safety::storage_leftovers,
+        safety::storage_remove_leftovers,
+        safety::offline_copy_remove,
     ];
     #[cfg(not(feature = "downloads"))]
     viewer_commands![]
@@ -360,6 +397,9 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A crash writes its line to the activity log before the app ends
+    // (release builds end at once on a panic, `panic = "abort"`).
+    activity::install_panic_hook();
     // First, while Atlas has no other thread: on Linux, how the web view
     // draws, so that its window is not blank (see `linux.rs`).
     #[cfg(target_os = "linux")]
@@ -380,8 +420,10 @@ pub fn run() {
     }));
     // The hotkey of Atlas in the background, only where it is offered:
     // elsewhere the system's hotkeys are never touched.
+    // The key that stops presses going through the small window that stays
+    // on top shares the plugin (see `companion`).
     #[cfg(not(target_os = "android"))]
-    let builder = if background::OFFERED {
+    let builder = if background::OFFERED || companion::CLICK_THROUGH {
         builder.plugin(background::shell::hotkey_plugin())
     } else {
         builder
@@ -411,13 +453,16 @@ pub fn run() {
         .manage(pageview::PageViews::default())
         .manage(offline::keep::Captures::default())
         .manage(Arc::new(gamefolders::GameFolders::default()))
-        .manage(Arc::new(videos::Videos::default()));
+        .manage(Arc::new(videos::Videos::default()))
+        .manage(Arc::new(storage::Measures::default()));
     builder
         .invoke_handler(invoke_handler())
         .register_asynchronous_uri_scheme_protocol(PACK_SCHEME, move |ctx, request, responder| {
-            // Only the app's own window reads packs; a web page in the import
-            // or map page window gets nothing.
-            if ctx.webview_label() != MAIN_WINDOW {
+            // Only the app's own windows read packs (the main one, and the
+            // small one that stays on top, see `companion`); a web page in
+            // the import or map page window gets nothing.
+            let label = ctx.webview_label();
+            if label != MAIN_WINDOW && label != companion::COMPANION_WINDOW {
                 responder.respond(
                     Response::builder()
                         .status(StatusCode::FORBIDDEN)
@@ -530,6 +575,9 @@ pub fn run() {
                 // app stopped are put in order first (see `tiles::renumber`).
                 #[cfg(feature = "downloads")]
                 library.settle_images_at_start();
+                // Going back to an earlier copy of a game that the app stopped in the middle of.
+                #[cfg(feature = "downloads")]
+                previous::finish_at_start(&library.maps_folder());
                 let moved = library.migrate_legacy();
                 if !moved.is_empty() {
                     activity::info(
@@ -787,6 +835,61 @@ type WindowStart = (
 #[cfg(target_os = "android")]
 type WindowStart = ();
 
+/// WebView2 leaves out `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` when an app
+/// passes browser arguments of its own, as Tauri always does (wry's
+/// defaults). Microsoft Edge WebDriver, which the desktop window tests use on
+/// Windows, starts the app with that variable to open the window's DevTools
+/// port, so without this it cannot reach the window ("DevToolsActivePort file
+/// doesn't exist"). This passes wry's own defaults followed by the variable's
+/// arguments. Every window that shares the app's WebView2 profile must be
+/// made with the same arguments, so the main window, the Keep on top window
+/// and the map page window all go through here. Without the variable (every
+/// ordinary start) the window is made exactly as before.
+#[cfg(windows)]
+pub(crate) fn with_webview2_env_args<'a, R: tauri::Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    match webview2_env_args() {
+        Some(args) => builder.additional_browser_args(&args),
+        None => builder,
+    }
+}
+
+/// The browser arguments `with_webview2_env_args` gives a window: wry's own
+/// defaults followed by the variable's, or none without it.
+#[cfg(windows)]
+pub(crate) fn webview2_env_args() -> Option<String> {
+    match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        Ok(extra) if !extra.trim().is_empty() => Some(format!(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {}",
+            extra.trim()
+        )),
+        _ => None,
+    }
+}
+
+/// Whether Microsoft Edge WebDriver started the app (the desktop window tests
+/// on Windows): it sets `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` and a profile
+/// of its own for every WebView2 the app makes, so a window that asks for a
+/// data folder and browser arguments of its own cannot be made ("the group
+/// or resource is not in the correct state"). Such windows then share the
+/// main window's settings through `with_webview2_env_args`. Never true on an
+/// ordinary start.
+#[cfg(desktop)]
+pub(crate) fn webdriver_started() -> bool {
+    cfg!(windows)
+        && std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
+            .is_ok_and(|extra| !extra.trim().is_empty())
+}
+
+/// Elsewhere WebView2 is not used: the builder is returned as it is.
+#[cfg(not(windows))]
+pub(crate) fn with_webview2_env_args<'a, R: tauri::Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    builder
+}
+
 /// Creates the window declared in `tauri.conf.json` (which has `create:
 /// false`), adding a navigation guard that keeps the webview on the app and
 /// sends web links to the system browser.
@@ -806,7 +909,7 @@ fn create_main_window(app: &App, start: WindowStart) -> tauri::Result<()> {
     };
     let navigation_app = app.handle().clone();
     let new_window_app = app.handle().clone();
-    let builder = WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    let builder = with_webview2_env_args(WebviewWindowBuilder::from_config(app.handle(), &config)?);
     #[cfg(all(feature = "downloads", not(target_os = "android")))]
     let builder = builder.min_inner_size(
         IMPORTER_MIN_WIDTH,
@@ -850,6 +953,10 @@ fn create_main_window(app: &App, start: WindowStart) -> tauri::Result<()> {
                 }
             }
             background::shell::window_event(&focus_app, &events_window, event);
+            // The small window that stays on top goes with the app's window.
+            if let tauri::WindowEvent::Destroyed = event {
+                companion::close_window(&focus_app);
+            }
             // The "Offline site" window goes with the app's window: when it
             // closes, and when it is put away while Atlas keeps running.
             #[cfg(windows)]
@@ -880,7 +987,7 @@ fn events_window_of(window: &tauri::WebviewWindow) -> tauri::Window {
 
 /// Opens a web link the page tried to follow in the system browser. Other
 /// schemes are ignored.
-fn open_link_outside(app: &AppHandle, url: &Url) {
+pub(crate) fn open_link_outside<R: tauri::Runtime>(app: &AppHandle<R>, url: &Url) {
     if let Some(url) = commands::external_url(url.as_str()) {
         if let Err(error) = commands::open_in_browser(app, &url) {
             activity::warn(Area::App, error);
@@ -891,7 +998,7 @@ fn open_link_outside(app: &AppHandle, url: &Url) {
 /// Whether the webview may navigate to `url`: only the app's own pages.
 /// Anything else stays out of the window; web links open in the system
 /// browser instead.
-fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
+pub(crate) fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
     match url.scheme() {
         // The bundled frontend on Linux and macOS.
         "tauri" => url.host_str() == Some("localhost"),

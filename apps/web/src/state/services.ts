@@ -1,4 +1,4 @@
-import { createClock, createMemoryStore, type ProgressStore } from '@atlas/core';
+import { createClock, createMemoryStore, type ProgressStore, type WriteBatch } from '@atlas/core';
 import { createDexieStore } from '@atlas/core/dexie';
 
 /** `updatedAt` values for records written in this session. */
@@ -32,10 +32,45 @@ function showSaving(): void {
  * failed): until then, a save is under way.
  */
 export function saveWaits(who: string, waiting: boolean): void {
+  const was = waits.has(who);
   if (waiting) waits.add(who);
   else waits.delete(who);
   showSaving();
+  // A save of `who` ended: another window of the app reads it again (see `windowSync.ts`).
+  if (was && !waiting) for (const watcher of watchers) watcher(who);
 }
+
+/** Who is told of each write of records (see {@link onProgressWrite}). */
+const writeListeners = new Set<(batch: WriteBatch) => void>();
+
+/**
+ * Calls `listener` after each write of profiles, progress or presets has
+ * been stored (the progress file of a game is written after them, see
+ * `progressFile.ts`). Returns a function that stops it.
+ */
+export function onProgressWrite(listener: (batch: WriteBatch) => void): () => void {
+  writeListeners.add(listener);
+  return () => {
+    writeListeners.delete(listener);
+  };
+}
+
+/** Whether `who` holds changes not saved yet (see {@link saveWaits}). */
+export function savePending(who: string): boolean {
+  return waits.has(who);
+}
+
+const watchers = new Set<(who: string) => void>();
+
+/** Who is told when a part of the app ends a save (see {@link saveWaits}); `add` returns a way to stop. */
+export const saveWatchers = {
+  add(watcher: (who: string) => void): () => void {
+    watchers.add(watcher);
+    return () => {
+      watchers.delete(watcher);
+    };
+  },
+};
 
 /** `inner`, with its saves counted while they run (see {@link showSaving}). */
 function counted(inner: ProgressStore): ProgressStore {
@@ -53,7 +88,10 @@ function counted(inner: ProgressStore): ProgressStore {
     ...inner,
     putSetting: (key, value) => track(inner.putSetting(key, value)),
     putSettings: (entries) => track(inner.putSettings(entries)),
-    write: (batch) => track(inner.write(batch)),
+    write: (batch) =>
+      track(inner.write(batch)).then(() => {
+        for (const listener of writeListeners) listener(batch);
+      }),
   };
 }
 
@@ -106,6 +144,12 @@ export const SETTINGS = {
   captions: 'captions',
   /** Whether the contents beside a page in Guides is open (`false`: folded away), for every game (see `touch/guidesBar.ts`). */
   guidesBar: 'guidesBar',
+  /** The pages read lately in a game's Guides on this device, the latest first (see `pageMarks.ts`). */
+  recentPages: (gameId: string) => `recentPages:${gameId}`,
+  /** How large the text of guide pages is and how far apart their lines are, on this device (see `touch/readingComfort.ts`). */
+  readingComfort: 'readingComfort',
+  /** How opaque the small window that stays on top is shown, on this device (see `companion.ts`). */
+  companionOpacity: 'companionOpacity',
   /** The page read last in a guide read in order, by the game id of its pages (see `guideSources.ts`). */
   guideReadLast: (sourceId: string) => `guideReadLast:${sourceId}`,
   /**
@@ -172,6 +216,16 @@ export const SETTINGS = {
   wikiPageLinks: (importerId: string, key: string) => `wikiPageLinks:${importerId}:${key}`,
   /** The start of the keys of {@link SETTINGS.wikiPageLinks}, to read them all. */
   wikiPageLinksOf: (importerId: string) => `wikiPageLinks:${importerId}:`,
+  /**
+   * What a site said of a wiki's page when it was last read, by its page
+   * key: its `ETag`, `Last-Modified`, revision and a hash of its text, for
+   * "Check for changes" (see `pageValidators.ts`). A record per page.
+   */
+  wikiPageMarks: (importerId: string, key: string) => `wikiPageMarks:${importerId}:${key}`,
+  /** The start of the keys of {@link SETTINGS.wikiPageMarks}, to read them all. */
+  wikiPageMarksOf: (importerId: string) => `wikiPageMarks:${importerId}:`,
+  /** What the last "Check for changes" of an import found, by its game id (see `importChanges.ts`). */
+  importChanges: (packId: string) => `importChanges:${packId}`,
   /** Other names of a wiki's pages read: the page key asked, with the address the page was read from. */
   wikiOtherNames: (importerId: string) => `wikiOtherNames:${importerId}`,
   /** Pages of a wiki the person left out. */
@@ -185,6 +239,11 @@ export const SETTINGS = {
    * (see `gameGroups.ts`): the text of the file, as the desktop app keeps it.
    */
   gameGroups: 'gameGroups',
+  /**
+   * How many earlier copies of a game the Importer keeps, kept before a
+   * session or a build writes it (see `previousCopies.ts`); 0 keeps none.
+   */
+  previousCopies: 'previousCopies',
   /** The source last used under each title, by the title's id: this device's own. */
   gameGroupsLast: 'gameGroupsLast',
   /** Games the Importer offered to show with a game of the same title, once each. */

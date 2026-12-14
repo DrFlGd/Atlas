@@ -14,6 +14,7 @@ import {
   closeTrial,
   httpsAddress,
   loadSites,
+  markShippedSeen,
   removeSiteFile,
   saveSiteRulesFile,
   showRulesTutorial,
@@ -36,6 +37,19 @@ import { RulesEditor } from './RulesEditor';
 import { RevertConfirm } from './RulesForm';
 import { RulesTutorial } from './RulesTutorial';
 import { AddedFile } from './SiteSwitchOn';
+import { fieldInWords } from '@atlas/importer-api';
+import {
+  acceptCheck,
+  checksSummary,
+  entryForName,
+  keepAsCheck,
+  removeCheck,
+  showCheckDetails,
+  tryAllChecks,
+  tryChecks,
+  useSiteChecks,
+  type CheckView,
+} from '../state/siteChecks';
 
 /**
  * Site rules, in the Import workspace of Atlas Importer: the site rules
@@ -66,6 +80,10 @@ export function SitesSettings() {
   useEffect(() => {
     if (__ATLAS_DOWNLOADS__ && offered) void loadImporters().then(loadSites);
   }, [offered]);
+  // The saved pages kept as checks are tried again where the importers or a file changed.
+  useEffect(() => {
+    if (__ATLAS_DOWNLOADS__ && offered && phase === 'ready') void tryAllChecks(entries);
+  }, [offered, phase, entries]);
   // The file of the site asked for (the shortcut of an import or of Add) comes into view.
   const focused = focus ? rulesFileFor(focus, entries) : null;
   const focusKey = focused?.key ?? null;
@@ -381,6 +399,7 @@ function SiteRow({ entry, focused }: { entry: SiteEntry; focused: boolean }) {
             </ul>
           </div>
         ) : null}
+        {entry.buildsOn ? <BuildsOnNote entry={entry} /> : null}
         {entry.problems.length > 0 ? (
           <ul className="small sites-problems" data-testid="site-problems">
             {entry.problems.map((problem) => (
@@ -474,8 +493,179 @@ function SiteRow({ entry, focused }: { entry: SiteEntry; focused: boolean }) {
             }}
           />
         ) : null}
+        <ChecksOf entry={entry} />
         {trying ? <SiteTrialCard trying={trying} entry={entry} /> : null}
       </div>
+    </li>
+  );
+}
+
+/**
+ * On a file of the person's that holds only changes to a shipped file:
+ * which file it builds on and which version, what it changes, and, after an
+ * update, that the shipped file changed under it.
+ */
+function BuildsOnNote({ entry }: { entry: SiteEntry }) {
+  const on = entry.buildsOn;
+  if (!on) return null;
+  const count = on.changes.length;
+  return (
+    <div className="small sites-builds-on" data-testid="site-builds-on">
+      {on.importer ? (
+        <p>
+          Builds on the shipped file {on.name} (version {on.version} of {on.importer}): it holds
+          only your {count === 1 ? 'change' : `${count.toLocaleString('en')} changes`}, laid over
+          the shipped file each time the site is read.
+        </p>
+      ) : (
+        <p className="download-error" role="alert" data-testid="site-builds-on-missing">
+          It builds on the shipped file {on.name}, and no importer of this app comes with it now. It
+          holds only your changes, so the site is not read with it. Remove it, or put a full file
+          for the site in its place.
+        </p>
+      )}
+      {count > 0 ? (
+        <details>
+          <summary>Your changes</summary>
+          <ul>
+            {on.changes.map((change) => (
+              <li key={change.field}>
+                {fieldInWords(change.field)}
+                {change.removed ? ' (taken out)' : ''}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {on.changed ? (
+        <div className="sites-builds-on-changed" data-testid="site-builds-on-changed">
+          <p>
+            The shipped file changed since you made your changes
+            {on.madeOn ? ` (you made them on version ${on.madeOn})` : ''}. Your changes are laid
+            over the new one. Try the file on a saved page to see that it still reads as you want.
+          </p>
+          <button
+            type="button"
+            className="button button-small"
+            data-testid="site-builds-on-seen"
+            onClick={() => void markShippedSeen(entry.name)}
+          >
+            I have looked at it
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The saved pages kept as checks of a file's name, on the row of the file
+ * of that name in force: how many read differently now, "Try all checks
+ * now", and the details of each (what it expected and what it reads now),
+ * with "Accept the new result" and "Remove the check".
+ */
+function ChecksOf({ entry }: { entry: SiteEntry }) {
+  const entries = useSites((s) => s.entries);
+  const checks = useSiteChecks((s) => s.byName[entry.name]);
+  const open = useSiteChecks((s) => s.open === entry.name);
+  const summary = checksSummary(checks);
+  if (!summary || !checks || entryForName(entry.name, entries)?.key !== entry.key) return null;
+  const differ = checks.checks.some((check) => check.differences.length > 0);
+  return (
+    <div
+      className={`small sites-checks${differ ? ' sites-checks-differ' : ''}`}
+      data-testid="site-checks"
+      data-differ={differ}
+    >
+      <p data-testid="site-checks-summary">
+        <strong>Checks:</strong> {summary}
+      </p>
+      <div className="row-actions wrap">
+        <button
+          type="button"
+          className="button button-small"
+          data-testid="site-checks-details"
+          aria-expanded={open}
+          onClick={() => {
+            showCheckDetails(open ? null : entry.name);
+          }}
+        >
+          {open ? 'Hide the details' : 'Details'}
+        </button>
+        <button
+          type="button"
+          className="button button-small"
+          data-testid="site-checks-try"
+          disabled={checks.trying}
+          onClick={() => void tryChecks(entry.name, entries, true)}
+        >
+          Try all checks now
+        </button>
+      </div>
+      {open ? (
+        <ul className="sites-check-list" data-testid="site-check-list">
+          {checks.checks.map((check) => (
+            <CheckRow key={check.id} check={check} name={entry.name} />
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function CheckRow({ check, name }: { check: CheckView; name: string }) {
+  const same = check.now !== null && check.differences.length === 0;
+  return (
+    <li className="sites-check" data-testid="site-check" data-same={same}>
+      <p>
+        <span className="path-inline">{check.name}</span>
+        {check.shipped ? ' · comes with the importer' : ''}
+        {' · '}
+        {check.now === null ? 'Not tried yet' : same ? 'Reads the same' : 'Reads differently'}
+      </p>
+      {check.problem ? <p className="download-error">{check.problem}</p> : null}
+      {check.differences.length > 0 ? (
+        <table className="sites-check-table" data-testid="site-check-differences">
+          <thead>
+            <tr>
+              <th scope="col">What</th>
+              <th scope="col">Expected</th>
+              <th scope="col">Now</th>
+            </tr>
+          </thead>
+          <tbody>
+            {check.differences.map((difference) => (
+              <tr key={difference.fact}>
+                <th scope="row">{difference.name}</th>
+                <td>{difference.expected}</td>
+                <td>{difference.now}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {check.shipped ? null : (
+        <div className="row-actions wrap">
+          {check.differences.length > 0 ? (
+            <button
+              type="button"
+              className="button button-small"
+              data-testid="site-check-accept"
+              onClick={() => void acceptCheck(name, check.id)}
+            >
+              Accept the new result
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="button button-small"
+            data-testid="site-check-remove"
+            onClick={() => void removeCheck(name, check.id)}
+          >
+            Remove the check
+          </button>
+        </div>
+      )}
     </li>
   );
 }
@@ -484,6 +674,7 @@ function SiteRow({ entry, focused }: { entry: SiteEntry; focused: boolean }) {
 function SiteTrialCard({ trying, entry }: { trying: SiteTrying; entry: SiteEntry }) {
   const [address, setAddress] = useState('');
   const [wrong, setWrong] = useState(false);
+  const [kept, setKept] = useState(false);
   const result = trying.result;
   const lines = result ? trialInWords(result, trying.layout ?? null) : [];
   return (
@@ -606,7 +797,37 @@ function SiteTrialCard({ trying, entry }: { trying: SiteTrying; entry: SiteEntry
           tries the file again as you change it.
         </p>
       ) : null}
+      {kept ? (
+        <p className="muted small" role="status" data-testid="site-trial-kept">
+          Kept as a check. After a new version of the Importer, or a change of this file, the app
+          tries it again and says on this screen if it reads differently.
+        </p>
+      ) : null}
       <div className="row-actions wrap">
+        {result && trying.phase === 'done' && !trying.words && !kept ? (
+          <button
+            type="button"
+            className="button"
+            data-testid="site-trial-keep"
+            title="Keeps the page beside the file, with what it read now, to try it again later"
+            onClick={() => {
+              void keepAsCheck(entry).then(setKept);
+            }}
+          >
+            Keep as a check
+          </button>
+        ) : null}
+        {entry.editable && result && trying.address && trying.phase === 'done' ? (
+          <button
+            type="button"
+            className="button"
+            data-testid="site-trial-choose"
+            title="Shows the page to press the part a field of the file names"
+            onClick={() => void openTrialInEditor(entry, true)}
+          >
+            Choose on the page
+          </button>
+        ) : null}
         {entry.editable && trying.phase !== 'address' && trying.phase !== 'untried' ? (
           <button
             type="button"
