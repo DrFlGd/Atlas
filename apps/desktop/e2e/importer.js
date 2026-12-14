@@ -519,10 +519,10 @@ try {
       `[...document.querySelectorAll('[data-testid="guides-all-pages"]')].find((el) => el.offsetParent !== null)?.click(); return true;`,
     );
     await s.waitFor(
-      `[...document.querySelectorAll('[data-testid="guides-page-link"], [data-testid="guides-tree-page"], [data-testid="guides-tile"]')].some((el) => el.textContent.includes('Keeper overview'))`,
+      `[...document.querySelectorAll('[data-testid="guides-page-link"], [data-testid="guides-tree-page"], [data-testid="guides-tile"], [data-testid="guides-all-page"]')].some((el) => el.textContent.includes('Keeper overview'))`,
       { what: 'the page Keeper overview' },
     );
-    await s.run(`[...document.querySelectorAll('[data-testid="guides-page-link"], [data-testid="guides-tree-page"], [data-testid="guides-tile"]')]
+    await s.run(`[...document.querySelectorAll('[data-testid="guides-page-link"], [data-testid="guides-tree-page"], [data-testid="guides-tile"], [data-testid="guides-all-page"]')]
       .find((el) => el.textContent.includes('Keeper overview')).click(); return true;`);
     await s.waitFor(`document.querySelector('[data-testid="guides-look"]')`, {
       what: 'the page’s look button',

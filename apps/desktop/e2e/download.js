@@ -511,6 +511,7 @@ try {
   await s.waitFor(`document.documentElement.dataset.saving === 'false'`, {
     what: 'the last game picked to be saved',
   });
+  console.log('Stored before the restart:', await storedPack(s));
   await sleep(500);
   await s.close();
   session = null;
@@ -518,16 +519,35 @@ try {
   // ---- Third launch -------------------------------------------------------
   session = await driver.session();
   s = session;
-  await s.waitFor(
-    `document.querySelector('[data-testid="marker-count"]')?.textContent === '5,000'`,
-    {
+  await s
+    .waitFor(`document.querySelector('[data-testid="marker-count"]')?.textContent === '5,000'`, {
       what: 'the demo game after a restart',
-    },
-  );
+    })
+    .catch(async (error) => {
+      console.log('Stored after the restart:', await storedPack(s).catch(String));
+      throw error;
+    });
   check((await gameId(s)) === 'demo', 'the last game picked is shown after a restart');
 } finally {
   await session?.close();
   driver.stop();
   await tiles.close();
   await rm(environment.root, { recursive: true, force: true });
+}
+
+/** The last game picked as the page stored it (IndexedDB "atlas", settings). @param {import('./webdriver.js').Session} s */
+async function storedPack(s) {
+  return s.run(`return new Promise((done) => {
+    const open = indexedDB.open('atlas');
+    open.onerror = () => done('cannot open: ' + open.error);
+    open.onsuccess = () => {
+      try {
+        const get = open.result.transaction('settings').objectStore('settings').get('activePack');
+        get.onsuccess = () => done(JSON.stringify(get.result ?? null));
+        get.onerror = () => done('cannot read: ' + get.error);
+      } catch (error) {
+        done('cannot read: ' + error);
+      }
+    };
+  });`);
 }
