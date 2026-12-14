@@ -13,6 +13,17 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 export const here = (/** @type {string} */ path) => fileURLToPath(new URL(path, import.meta.url));
+
+/** The title of the app's window (`tauri.conf.json`, or the build's own name). */
+async function mainWindowTitle() {
+  const read = (/** @type {string} */ name) =>
+    readFile(here(`../src-tauri/${name}`), 'utf8').then(
+      (text) => JSON.parse(text),
+      () => null,
+    );
+  const config = (await read('tauri.identity.conf.json')) ?? (await read('tauri.conf.json'));
+  return String(config?.app?.windows?.[0]?.title ?? 'Atlas');
+}
 const exe = process.platform === 'win32' ? '.exe' : '';
 /** The app binary: the first command-line argument, else the release build. */
 export const appPath = process.argv[2] ?? here(`../src-tauri/target/release/atlas-desktop${exe}`);
@@ -801,18 +812,21 @@ export class Session {
   }
 
   /**
-   * Closes the app. On Windows it first asks the app to end as the person's
-   * "Exit Atlas" does: Edge WebDriver ends the app's process at once, and
-   * WebView2 may not yet have written what the page stored a moment before
-   * (the last game picked, for one), which an app that ends on its own does.
+   * Closes the app. On Windows it first closes the app's window as its
+   * close button does and waits for it to go: Edge WebDriver ends the app's
+   * process at once, and WebView2 may not yet have written what the page
+   * stored a moment before (the last game picked, for one), which it does
+   * when the window closes.
    */
   async close() {
-    if (process.platform === 'win32') {
-      await this.wd('POST', `/session/${this.id}/execute/sync`, {
-        script: `window.__TAURI_INTERNALS__.invoke('app_exit').catch(() => undefined); return true;`,
-        args: [],
-      }).catch(() => undefined);
-      await sleep(3000);
+    if (windows) {
+      const title = await mainWindowTitle();
+      if (closeWindowByHand(title)) {
+        for (let start = Date.now(); windowIsOpen(title) && Date.now() - start < 15_000;) {
+          await sleep(250);
+        }
+        await sleep(1000);
+      }
     }
     return this.wd('DELETE', `/session/${this.id}`).catch(() => undefined);
   }
