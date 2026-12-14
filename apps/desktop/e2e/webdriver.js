@@ -572,6 +572,14 @@ export async function startDriver({ env } = {}) {
     ],
     { stdio: ['ignore', 'inherit', 'inherit'], env: env ?? process.env },
   );
+  // On Windows, Edge WebDriver gives each session a new, empty WebView2
+  // profile unless it is told one, so what the page stored (the last game
+  // picked, for one) would be gone after a restart. The app on a person's
+  // computer always starts with the same profile: so do the sessions of one
+  // test.
+  const profile = windows
+    ? realpathSync.native(await mkdtemp(join(tmpdir(), 'atlas-e2e-webview-')))
+    : null;
 
   /**
    * @param {string} method @param {string} path @param {unknown} [body]
@@ -609,7 +617,14 @@ export async function startDriver({ env } = {}) {
      */
     async session(application = appPath) {
       const { sessionId } = await wd('POST', '/session', {
-        capabilities: { alwaysMatch: { 'tauri:options': { application } } },
+        capabilities: {
+          alwaysMatch: {
+            'tauri:options': {
+              application,
+              ...(profile ? { args: [`--user-data-dir=${profile}`] } : {}),
+            },
+          },
+        },
       });
       const session = new Session(wd, sessionId);
       await session.waitForPage();
@@ -617,6 +632,7 @@ export async function startDriver({ env } = {}) {
     },
     stop() {
       child.kill();
+      if (profile) void rm(profile, { recursive: true, force: true }).catch(() => undefined);
     },
   };
 }

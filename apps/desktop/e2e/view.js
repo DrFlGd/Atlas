@@ -50,6 +50,7 @@ import {
   skip,
   sleep,
   startDriver,
+  windows,
 } from './webdriver.js';
 
 const exists = (/** @type {string} */ path) =>
@@ -305,7 +306,17 @@ try {
         : 'The window did not show the other site’s page (only the request went out)',
     );
   }
-  check(left.length === 0, 'the page cannot leave for another site');
+  // WebView2 may send the request of a navigation before it hears the app
+  // refuse it (Windows): the page still never shows, which is what the app
+  // can decide. Elsewhere not even the request goes out.
+  check(!site.seen.some((r) => r.path === '/landed'), 'the page cannot leave for another site');
+  if (windows) {
+    if (left.length > 0) {
+      console.log('# note: WebView2 sent the refused navigation’s request; the page stayed');
+    }
+  } else {
+    check(left.length === 0, 'the page never asks another site for a page');
+  }
 
   await s.click('[data-testid="map-page-stop"]');
   await waitForCard(s, 'open');

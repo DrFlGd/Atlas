@@ -513,6 +513,11 @@ try {
     await s.waitFor(`document.querySelector('[data-testid="guides-screen"]')`, {
       what: 'the guides of Lantern Quest',
     });
+    // "All pages" lists every page of the game from A to Z, whether the
+    // window is wide enough for the bar or not.
+    await s.run(
+      `[...document.querySelectorAll('[data-testid="guides-all-pages"]')].find((el) => el.offsetParent !== null)?.click(); return true;`,
+    );
     await s.waitFor(
       `[...document.querySelectorAll('[data-testid="guides-page-link"], [data-testid="guides-tree-page"], [data-testid="guides-tile"]')].some((el) => el.textContent.includes('Keeper overview'))`,
       { what: 'the page Keeper overview' },
