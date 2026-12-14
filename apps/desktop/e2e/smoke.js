@@ -329,11 +329,18 @@ try {
     const picked = answerFolderDialog('Open a map pack', folder, environment.env);
     await press(s, '[data-testid="open-pack"]');
     await picked;
-    await s.waitFor(
-      `(document.querySelector('[data-testid="map-status"]')?.dataset.layer ?? '').startsWith('e2e-remote:') ||
-        !!document.querySelector('[data-testid="location-row"]')`,
-      { what: 'the opened pack' },
-    );
+    await s
+      .waitFor(
+        `(document.querySelector('[data-testid="map-status"]')?.dataset.layer ?? '').startsWith('e2e-remote:') ||
+          !!document.querySelector('[data-testid="location-row"]')`,
+        { what: 'the opened pack' },
+      )
+      .catch(async (error) => {
+        // A notice may be gone by now: the activity log says what happened.
+        const log = await readFile(environment.log, 'utf8').catch(() => '(no activity log)');
+        console.log(`The activity log's last lines:\n${log.split('\n').slice(-25).join('\n')}`);
+        throw error;
+      });
     if ((await shownGame(s)) !== 'e2e-remote') await showGame(s, 'e2e-remote');
     if ((await s.run(`return document.querySelector('.touch')?.dataset.section;`)) !== 'map') {
       await showSection(s, 'map');
