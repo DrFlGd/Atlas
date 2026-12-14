@@ -196,7 +196,7 @@ Kept beside the game in the maps folder (in the desktop app) or where progress i
 | -------------------------- | --------------------- | ------- | --------------------------------------------------------------------- |
 | `<game>.my-lists.json`     | `atlas-own-lists`     | 1       | The person's own lists; a list shared alone is `atlas-list` 1.        |
 | `<game>.my-locations.json` | `atlas-own-locations` | 3       | Own locations, types and areas; 2 adds names of maps, 3 type looks.   |
-| `<game>.my-pages.json`     | `atlas-own-pages`     | 1       | Own pages and changes to the pack's pages.                            |
+| `<game>.my-pages.json`     | `atlas-own-pages`     | 1       | Own pages, changes to the pack's pages, and bookmarks on pages.       |
 | `<game>.my-notes.json`     | `atlas-own-notes`     | 1       | Notes on the game's locations.                                        |
 | `<game>.my-routes.json`    | `atlas-own-routes`    | 1       | Own routes.                                                           |
 | `<game>.guide-links.json`  | `atlas-guide-links`   | 3       | Links between pages and the map (below).                              |

@@ -671,6 +671,18 @@ When Atlas has nothing for the pack id or title, it does nothing and says nothin
 
 Only a real Windows window shows the tray, the hotkey over a game, the start with Windows and a start with `--background` not taking the focus; the browser tests (`apps/web/e2e/background.spec.ts`) cover the Settings group against the stand-in shell.
 
+## Keep on top
+
+**Keep on top** (the button with two windows in the rail, in every desktop app; `src/companion.rs`, web side `state/companion.ts`, `touch/Companion.tsx` and `state/windowSync.ts`) opens a second, small window of the app (label `companion`) that stays above other windows, such as a game in a borderless window. A game in exclusive full screen covers every window, as with "Stay above other windows". The small window is the app itself at `?companion=1` (with `view=map`, `lists` or `guides`, and `page=` a guide page), so it shows the section and page shown in Atlas's window when it was opened, and has every section; it follows the game and profile of Atlas's window. Pressed again, the button closes it; closing Atlas's window closes it too.
+
+- **Same data in both.** Progress is kept in the storage both windows share, and the person's own lists, locations, pages, notes, routes and links in the same files; each window tells the other what it changed (a `BroadcastChannel`, or the `storage` event where there is none), so a found mark, a tick or a bookmark in one shows in the other at once. Only Atlas's window writes saves, follows arrivals and kept packs, and looks for updates.
+- **See-through.** The bar at the top of the small window has a slider from 30% to fully solid; the choice is kept on this device. The window is drawn transparent (`transparent(true)`) on Windows and Linux; on macOS that needs a private API, so the slider is not there and the bar says why.
+- **Click-through.** On Windows only, the pointer button of the bar lets presses go through the small window to the game (`set_ignore_cursor_events`). It is never a trap: the key that stops it, `Ctrl+Alt+T`, is registered with the system (`tauri-plugin-global-shortcut`) only while presses go through, and if it cannot be registered (another program holds it), presses never go through and the bar says so. While they do, Atlas's window shows a note with the key and a **Stop** button, and closing the small window stops it too. On other systems there is no way to be sure the key is heard, so the button is not there and the bar says why.
+- **Place and size.** The small window's place and size are kept in the app's data folder (`companion-window.json`, read as untrusted and put back only where it is on a screen) and used the next time it opens.
+- **Grants.** The small window has its own capability (`capabilities/companion.json`): what showing a game and changing the person's own data takes, and closing itself; nothing that adds, downloads, deletes or reads saves. The pack protocol serves it as it serves Atlas's window, and its navigation is held to the app's own pages as Atlas's is.
+
+The Android app has no such window, and the browser has none: the button is not shown there. The browser tests (`apps/web/e2e/companion.spec.ts`) cover two windows of the app in one browser sharing data, and the button and bar against the stand-in shell; only a real window shows it staying on top, see-through and presses going through.
+
 ## Atlas on Linux and the Steam Deck
 
 The same shell runs on Linux on 64-bit PCs (x86_64). The plain viewer is released for Linux as one AppImage, made first for the Steam Deck: in Desktop Mode it runs like any program, and in Game Mode it runs beside a game. SteamOS keeps its system read-only, so there is no deb, rpm or Flatpak of it for the Deck; an AppImage is one file the person keeps in a folder of their own (`~/Applications`) and starts, or adds to Steam.
@@ -765,6 +777,6 @@ The bundle identifier is `dev.atlas.desktop` (Tauri warns about identifiers endi
 
 - Code signing and notarisation: Windows SmartScreen and macOS Gatekeeper warn about the unsigned builds. (Updates are signed with the project's own update key; see "Updates".)
 - Updates of the app with downloads, which has releases of its own.
-- A companion window. Remembering the window's place, a hotkey and the tray icon are in the app without downloads on Windows only (see "Atlas in the background").
+- See-through and click-through for the small window on top on every system: see-through is on Windows and Linux, click-through on Windows only, and macOS has neither (see "Keep on top"). Remembering the main window's place, a hotkey and the tray icon are in the app without downloads on Windows only (see "Atlas in the background").
 - A way to call Atlas in Steam's Game Mode chosen for good: trial T3 tries two (see "Atlas on Linux and the Steam Deck").
 - Tests that look inside the window on Windows. The map, pack protocol, dialogs, links, map image downloads, the maps folder and "Add a map" (including the import window's limits) are tested in the window on Linux only; on Windows the start-up test covers the app coming up, the Rust unit tests cover the shell's code, and the page itself is checked by eye from the saved picture. macOS builds in CI: the macOS bundle targets are configured but have not been built yet.

@@ -119,12 +119,45 @@ export class GuideSearch {
     private readonly toText: (markdown: string) => string = guidePlainText,
   ) {}
 
+  /** The pages read for searching so far, while not all are (see {@link indexSome}). */
+  private partial: IndexedGuide[] = [];
+
+  private indexOne(guide: GuideEntry): IndexedGuide {
+    const text = this.toText(guide.body);
+    return { guide, title: normalizeText(guide.title), text, ...normalizeWithOrigin(text) };
+  }
+
   private index(): IndexedGuide[] {
-    this.items ??= this.guides.map((guide) => {
-      const text = this.toText(guide.body);
-      return { guide, title: normalizeText(guide.title), text, ...normalizeWithOrigin(text) };
-    });
-    return this.items;
+    if (!this.items) this.indexSome(() => true);
+    return this.items!;
+  }
+
+  /** How many pages it searches. */
+  get size(): number {
+    return this.guides.length;
+  }
+
+  /** How many of its pages are read for searching so far. */
+  get indexed(): number {
+    return this.items ? this.items.length : this.partial.length;
+  }
+
+  /**
+   * Reads pages for searching, one after another, while `more` says to
+   * go on (asked before each page): a large search can be made ready a
+   * little at a time, between frames, before the first query. True once
+   * every page is read; a search then starts at once.
+   */
+  indexSome(more: () => boolean): boolean {
+    if (this.items) return true;
+    const { partial, guides } = this;
+    while (partial.length < guides.length && more()) {
+      partial.push(this.indexOne(guides[partial.length]!));
+    }
+    if (partial.length < guides.length) return false;
+    this.items = partial;
+    this.partial = [];
+    return true;
   }
 
   search(query: string, limit = 50): GuideHit[] {

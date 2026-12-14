@@ -458,6 +458,31 @@ export interface DesktopInfo {
    * absent in the Android app and from an older shell.
    */
   updates?: UpdateWay;
+  /**
+   * "Keep on top": the small window that stays above other windows, and
+   * which of its parts this system has (see the shell's `companion`
+   * module). On a desktop only: absent in the Android app and from an
+   * older shell.
+   */
+  companion?: CompanionOffer;
+}
+
+/** What the small window that stays on top offers here. */
+export interface CompanionOffer {
+  /** It can be made see-through (Windows and Linux). */
+  seeThrough: boolean;
+  /** Presses can go through it to the game below (Windows). */
+  clickThrough: boolean;
+  /** The key that stops presses going through it, as a person reads it. */
+  leaveKeys: string;
+  /** Why a part is not offered here, in words. */
+  whyNot?: string;
+}
+
+/** How the small window on top is now. */
+export interface CompanionState {
+  open: boolean;
+  clickThrough: boolean;
 }
 
 /** Where a copy of Atlas gets its updates, as the shell decided at its start. */
@@ -2398,6 +2423,18 @@ export interface DesktopBridge {
    * its own over the reader's page area, where nothing reaches the
    * internet (Windows only).
    */
+  /**
+   * "Keep on top": the small window that stays above other windows (see
+   * the shell's `companion` module). Each answers how it is now.
+   */
+  companion: {
+    /** Opens it at a view, and at a guide page in Guides; or brings it forward. */
+    open(view: 'map' | 'lists' | 'guides', page?: string): Promise<CompanionState>;
+    close(): Promise<CompanionState>;
+    state(): Promise<CompanionState>;
+    /** Lets presses go through it (refused with why where the key that stops it cannot be heard), or stops it. */
+    clickThrough(on: boolean): Promise<CompanionState>;
+  };
   offlineSite: {
     facts(packId: string, url: string): Promise<OfflineFacts>;
     /** The first of `urls` the copy holds (the shell looks at 2000 at most). */
@@ -2797,6 +2834,8 @@ export interface DesktopBridge {
     showRequested(handler: () => void): Promise<() => void>;
     /** The person closed the window while `jobs` jobs of Downloads have not finished: ask before closing. */
     closeAsked(handler: (jobs: number) => void): Promise<() => void>;
+    /** The small window on top opened, closed, or let presses through or stopped. */
+    companionChanged(handler: (state: CompanionState) => void): Promise<() => void>;
     /** The "Offline site" window closed by itself (its Close, or the person closed it). */
     offlineWindowClosed(handler: (closed: OfflineWindowClosed) => void): Promise<() => void>;
   };
@@ -3144,6 +3183,14 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       close: (slot) => (slot === undefined ? call('import_close') : call('import_close', { slot })),
       report: (report) => call('import_report', { report }),
     },
+    companion: {
+      open: (view, page) =>
+        call<unknown>('companion_open', { view, page: page ?? null }).then(companionStateFrom),
+      close: () => call<unknown>('companion_close').then(companionStateFrom),
+      state: () => call<unknown>('companion_state').then(companionStateFrom),
+      clickThrough: (on) =>
+        call<unknown>('companion_click_through', { on }).then(companionStateFrom),
+    },
     offlineSite: {
       facts: (packId, url) => call('offline_site_facts', { packId, url }),
       held: (packId, urls) => call('offline_site_held', { packId, urls }),
@@ -3375,6 +3422,10 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
       closeAsked: (handler) =>
         listen('close-asked', (payload) => {
           handler(typeof payload === 'number' ? payload : 1);
+        }),
+      companionChanged: (handler) =>
+        listen('companion-changed', (payload) => {
+          handler(companionStateFrom(payload));
         }),
       offlineWindowClosed: (handler) =>
         listen('offline-site-window-closed', (payload) => {
@@ -3642,4 +3693,13 @@ export async function offlineSiteFirstHeld(
   } catch {
     return null;
   }
+}
+
+/** How the small window on top is, from what the shell answered. */
+export function companionStateFrom(value: unknown): CompanionState {
+  const state = (typeof value === 'object' && value !== null ? value : {}) as Record<
+    string,
+    unknown
+  >;
+  return { open: state.open === true, clickThrough: state.clickThrough === true };
 }

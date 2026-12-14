@@ -10,6 +10,7 @@ import {
 import {
   DEFAULT_PAGE_WIDTH,
   isSiteWidth,
+  MAX_PAGE_BOOKMARKS,
   NO_OWN_PAGES,
   OWN_PAGES_VERSION,
   readOwnPagesFile,
@@ -146,9 +147,10 @@ function parse(text: string): unknown {
 }
 
 /** Reads the own pages of a game, once per game. */
-export function loadOwnPages(game: LoadedGame): Promise<void> {
+export function loadOwnPages(game: LoadedGame, again = false): Promise<void> {
   const gameId = game.pack.manifest.gameId;
-  if (loadingFor === gameId && loading) return loading;
+  // `again`: read once more, as another window of the app saved them (see `windowSync.ts`).
+  if (!again && loadingFor === gameId && loading) return loading;
   void flushOwnPages();
   loadingFor = gameId;
   keepCopyNext = false;
@@ -525,6 +527,12 @@ export function mergeOwnPages(here: OwnPages, incoming: OwnPages): OwnPages {
   // The look the file's pages were shown in, when it says one.
   const look = incoming.look ?? here.look;
   if (look) merged.look = look;
+  // The bookmarks of both, each page once, the latest first.
+  const bookmarks = [...(incoming.bookmarks ?? []), ...(here.bookmarks ?? [])]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .filter((mark, at, all) => all.findIndex((other) => other.id === mark.id) === at)
+    .slice(0, MAX_PAGE_BOOKMARKS);
+  if (bookmarks.length > 0) merged.bookmarks = bookmarks;
   return merged;
 }
 

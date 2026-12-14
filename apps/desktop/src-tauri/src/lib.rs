@@ -27,6 +27,7 @@ pub mod background;
 #[cfg(test)]
 mod command_lists;
 mod commands;
+pub mod companion;
 mod downloads;
 pub mod gamefiles;
 // A game's own files on this computer, read for an importer's 3D maps.
@@ -287,6 +288,10 @@ macro_rules! viewer_commands {
             commands::offline_site_close,
             commands::offline_site_pop_out,
             commands::offline_site_window_close,
+            companion::companion_open,
+            companion::companion_close,
+            companion::companion_state,
+            companion::companion_click_through,
             $($more)*
         ]
     };
@@ -415,8 +420,10 @@ pub fn run() {
     }));
     // The hotkey of Atlas in the background, only where it is offered:
     // elsewhere the system's hotkeys are never touched.
+    // The key that stops presses going through the small window that stays
+    // on top shares the plugin (see `companion`).
     #[cfg(not(target_os = "android"))]
-    let builder = if background::OFFERED {
+    let builder = if background::OFFERED || companion::CLICK_THROUGH {
         builder.plugin(background::shell::hotkey_plugin())
     } else {
         builder
@@ -451,9 +458,11 @@ pub fn run() {
     builder
         .invoke_handler(invoke_handler())
         .register_asynchronous_uri_scheme_protocol(PACK_SCHEME, move |ctx, request, responder| {
-            // Only the app's own window reads packs; a web page in the import
-            // or map page window gets nothing.
-            if ctx.webview_label() != MAIN_WINDOW {
+            // Only the app's own windows read packs (the main one, and the
+            // small one that stays on top, see `companion`); a web page in
+            // the import or map page window gets nothing.
+            let label = ctx.webview_label();
+            if label != MAIN_WINDOW && label != companion::COMPANION_WINDOW {
                 responder.respond(
                     Response::builder()
                         .status(StatusCode::FORBIDDEN)
@@ -889,6 +898,10 @@ fn create_main_window(app: &App, start: WindowStart) -> tauri::Result<()> {
                 }
             }
             background::shell::window_event(&focus_app, &events_window, event);
+            // The small window that stays on top goes with the app's window.
+            if let tauri::WindowEvent::Destroyed = event {
+                companion::close_window(&focus_app);
+            }
             // The "Offline site" window goes with the app's window: when it
             // closes, and when it is put away while Atlas keeps running.
             #[cfg(windows)]
@@ -919,7 +932,7 @@ fn events_window_of(window: &tauri::WebviewWindow) -> tauri::Window {
 
 /// Opens a web link the page tried to follow in the system browser. Other
 /// schemes are ignored.
-fn open_link_outside(app: &AppHandle, url: &Url) {
+pub(crate) fn open_link_outside<R: tauri::Runtime>(app: &AppHandle<R>, url: &Url) {
     if let Some(url) = commands::external_url(url.as_str()) {
         if let Err(error) = commands::open_in_browser(app, &url) {
             activity::warn(Area::App, error);
@@ -930,7 +943,7 @@ fn open_link_outside(app: &AppHandle, url: &Url) {
 /// Whether the webview may navigate to `url`: only the app's own pages.
 /// Anything else stays out of the window; web links open in the system
 /// browser instead.
-fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
+pub(crate) fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
     match url.scheme() {
         // The bundled frontend on Linux and macOS.
         "tauri" => url.host_str() == Some("localhost"),

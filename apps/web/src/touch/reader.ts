@@ -50,7 +50,9 @@ export type ReaderPlace =
   | { kind: 'page'; guideId: string; section?: string }
   | { kind: 'search'; query: string }
   /** Linking the pages to the map (see `GuideLinksReview.tsx`). */
-  | { kind: 'links' };
+  | { kind: 'links' }
+  /** The pages with a bookmark, and the pages read lately (see `state/pageMarks.ts`). */
+  | { kind: 'marks' };
 
 interface Visit {
   place: ReaderPlace;

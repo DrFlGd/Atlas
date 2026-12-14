@@ -24,6 +24,40 @@ import { inputFor } from './touch/controls';
 import { followControls, screenFacts, startControls } from './touch/followControls';
 import { coarsePointer, requestedUi, sessionStore, shownUi } from './touch/uiMode';
 import { formatViewHash, parseViewHash } from './viewHash';
+import { followCompanion, isCompanion, loadCompanion, useCompanion } from './state/companion';
+import { startWindowSync } from './state/windowSync';
+import { reloadShownGame, switchGame, switchProfile } from './state/actions';
+import { savePending } from './state/services';
+import { CompanionBar, ClickThroughNote } from './touch/Companion';
+
+/** This window is the small window that stays on top (see `state/companion.ts`). */
+const COMPANION = isCompanion();
+
+/** Reads one of the person's own things of the game shown again, saved by another window of the app. */
+function reloadPart(part: string): void {
+  const game = useAtlas.getState().game;
+  if (!game || savePending(part)) return;
+  switch (part) {
+    case 'ownLists':
+      void loadOwnLists(game, true);
+      return;
+    case 'ownPages':
+      void loadOwnPages(game, true);
+      return;
+    case 'ownNotes':
+      void loadOwnNotes(game, true);
+      return;
+    case 'ownRoutes':
+      void loadOwnRoutes(game, true);
+      return;
+    case 'guideLinks':
+      void loadGuideLinks(game, true);
+      return;
+    case 'ownLocations':
+      void reloadShownGame(game.entry.id);
+      return;
+  }
+}
 
 // The layout (src/touch/), loaded once the first pack is: the page that says
 // "Loading…" stays small.
@@ -63,19 +97,32 @@ export function App() {
         moveMap(view.center.x, view.center.y, { zoom: view.zoom, animate: false });
       }
     });
-    const stopSaves = initSaves();
+    // The other windows of the app show what this one changes, and this one what they change.
+    const stopSync = startWindowSync(COMPANION ? 'companion' : 'main', {
+      reload: reloadPart,
+      showGame: (packId) => void switchGame(packId),
+      showProfile: (profileId) => void switchProfile(profileId),
+    });
+    // "Keep on top": how the small window is.
+    void loadCompanion();
+    const stopCompanion = followCompanion();
+    // The small window on top only shows: what the app's window looks after is left to it.
+    const nothing = () => undefined;
+    const stopSaves = COMPANION ? nothing : initSaves();
     // Before the start, so a pack file opened meanwhile is not missed.
-    const stopArrivals = followArrivals();
+    const stopArrivals = COMPANION ? nothing : followArrivals();
     // A game another program asks for, and the settings changed from the tray.
-    const stopBackground = followBackground();
+    const stopBackground = COMPANION ? nothing : followBackground();
     // The notice of a run of the kept packs that failed comes wherever the person is.
-    const stopKeptPacks = followKeptPacks();
+    const stopKeptPacks = COMPANION ? nothing : followKeptPacks();
     // Closing the window while jobs of Downloads run asks first.
-    const stopCloseAsk = followCloseAsk();
+    const stopCloseAsk = COMPANION ? nothing : followCloseAsk();
     // A quiet look for a new version of Atlas, a few seconds after the start.
-    const stopUpdates = startUpdateCheck();
+    const stopUpdates = COMPANION ? nothing : startUpdateCheck();
     void boot(parseViewHash(window.location.hash));
     return () => {
+      stopSync();
+      stopCompanion();
       stopUpdates();
       stopControls();
       stopKeepingView();
@@ -128,7 +175,7 @@ export function App() {
       void loadPadSettings();
       void loadSceneSettings();
       // The videos of pages left downloading when the app closed go on.
-      if (__ATLAS_DOWNLOADS__) {
+      if (__ATLAS_DOWNLOADS__ && !COMPANION) {
         void import('./state/importing').then((importing) => {
           importing.startPageVideos();
         });
@@ -140,7 +187,14 @@ export function App() {
   useShortcuts();
   useEffect(() => {
     document.documentElement.dataset.ui = 'touch';
+    if (COMPANION) document.documentElement.dataset.companion = '';
   }, []);
+  // The small window, as see-through as the person chose.
+  const opacity = useCompanion((s) => s.opacity);
+  useEffect(() => {
+    if (COMPANION)
+      document.documentElement.style.setProperty('--companion-opacity', String(opacity));
+  }, [opacity]);
 
   if (status.kind === 'error') {
     return (
@@ -165,7 +219,9 @@ export function App() {
         </main>
       }
     >
+      {COMPANION ? <CompanionBar /> : null}
       <TouchShell key={input} input={input} handheld={handheld} />
+      {COMPANION ? null : <ClickThroughNote />}
     </Suspense>
   );
 }

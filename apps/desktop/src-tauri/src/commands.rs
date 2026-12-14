@@ -132,6 +132,11 @@ pub struct DesktopInfo {
     /// absent on Android.
     #[serde(skip_serializing_if = "Option::is_none")]
     updates: Option<crate::updates::UpdateWay>,
+    /// "Keep on top": the small window that stays above other windows, and
+    /// which of its parts this system has (see `companion`). On a desktop
+    /// only; absent on Android.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    companion: Option<crate::companion::CompanionOffer>,
 }
 
 /// Whether this platform has what `DesktopInfo::folders` and
@@ -179,6 +184,7 @@ pub fn desktop_info<R: Runtime>(app: AppHandle<R>) -> DesktopInfo {
             .then(|| crate::linux::steam_launch(crate::linux::appimage_now().as_deref())),
         steam: crate::steam::OFFERED,
         updates: app.try_state::<crate::updates::Way>().map(|way| way.0),
+        companion: crate::companion::offer(),
     }
 }
 

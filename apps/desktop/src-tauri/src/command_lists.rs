@@ -12,6 +12,7 @@ const LIB: &str = include_str!("lib.rs");
 const BUILD: &str = include_str!("../build.rs");
 const MAIN_CAPABILITY: &str = include_str!("../capabilities/main.json");
 const DOWNLOADS_CAPABILITY: &str = include_str!("../capabilities/downloads/main-downloads.json");
+const COMPANION_CAPABILITY: &str = include_str!("../capabilities/companion.json");
 
 /// The text between `start` and the first `end` after it.
 fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
@@ -188,4 +189,80 @@ fn capabilities_name_the_apps_own_webview_and_never_its_window() {
             "{name} must not reach the offline view, its window or a remote page"
         );
     }
+}
+
+/// The small window that stays on top (`companion.rs`) has a capability of
+/// its own: for its own webview only, granting commands every build has,
+/// and none that opens a file dialog, deletes, downloads or changes the
+/// app's settings.
+#[test]
+fn the_small_window_on_top_is_granted_only_what_showing_a_game_takes() {
+    assert_eq!(capability_list(COMPANION_CAPABILITY, "windows"), None);
+    assert_eq!(
+        capability_list(COMPANION_CAPABILITY, "webviews"),
+        Some(vec![crate::companion::COMPANION_WINDOW.to_owned()])
+    );
+    let build = listed(BUILD, "COMMANDS");
+    let capability = granted(COMPANION_CAPABILITY);
+    assert!(
+        missing(&capability, &build).is_empty(),
+        "granted in capabilities/companion.json but not in COMMANDS of build.rs: {:?}",
+        missing(&capability, &build)
+    );
+    for command in &capability {
+        for word in [
+            "delete",
+            "remove",
+            "pick",
+            "choose",
+            "save_",
+            "export",
+            "import",
+            "background",
+            "steam",
+            "update",
+            "exit",
+            "offline",
+            "made_pack",
+            "packfile",
+            "open_pack",
+            "add_folder",
+            "own_game",
+            "saves",
+            "game_folder",
+            "game_files",
+            "guidebook",
+            "companion_open",
+        ] {
+            assert!(
+                !command.contains(word),
+                "capabilities/companion.json grants {command}, which the small window must not have"
+            );
+        }
+    }
+    for needed in [
+        "desktop_info",
+        "library_list",
+        "own_pages_read",
+        "own_pages_write",
+        "companion_close",
+        "companion_click_through",
+    ] {
+        assert!(
+            capability.contains(needed),
+            "the small window needs {needed}"
+        );
+    }
+    let value: serde_json::Value = serde_json::from_str(COMPANION_CAPABILITY).unwrap();
+    let plugins: Vec<&str> = value["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|permission| permission.contains(':'))
+        .collect();
+    assert_eq!(
+        plugins,
+        ["core:event:allow-listen", "core:event:allow-unlisten"]
+    );
 }

@@ -42,6 +42,7 @@ import {
 } from '../state/libraryView';
 import { ImportRailButtons, ImportWorkspace } from '../importer/ImportWorkspace';
 import { WorkspaceBar } from '../importer/WorkspaceBar';
+import { isCompanion } from '../state/companion';
 import { LibraryScreen } from '../library/LibraryScreen';
 import { CloseAskDialog, ExitButton } from '../library/ExitAtlas';
 import { SettingsScreen } from '../library/SettingsScreen';
@@ -75,6 +76,7 @@ import {
   useLocationEditor,
 } from './locations/locationEditorState';
 import { loadGuidesBar } from './guidesBar';
+import { loadReadingComfort } from './readingComfort';
 import { ListOnlyChip } from './ListMapChips';
 import { NextUpCard } from './ListNextUp';
 import { ListsScreen } from './ListsScreen';
@@ -109,6 +111,7 @@ import {
   useTouch,
 } from './state';
 import { KeysButton, SaveButton } from './DesktopTools';
+import { CompanionButton } from './Companion';
 import { TouchToast } from './TouchToast';
 import { SectionBoundary, type SectionPart } from '../components/SectionBoundary';
 import { nameScreensBy } from '../state/appErrors';
@@ -228,7 +231,8 @@ export function TouchShell({
   const pageViews = useAtlas(downloadsOffered);
   const library = useAtlas(libraryOffered);
   // An app that adds from sites has two workspaces, Import and Library, and a switch at the top.
-  const workspaces = useAtlas(workspacesOffered);
+  // Not in the small window on top: it shows the game, the app's window does the rest.
+  const workspaces = useAtlas(workspacesOffered) && !isCompanion();
   const lastWorkspace = useLibrary((s) => s.workspace);
   const workspace =
     section === 'import' ? 'import' : section === 'settings' ? lastWorkspace : 'library';
@@ -563,6 +567,7 @@ function useTouchEffects(wide: boolean, room: boolean) {
     void loadKeepScreenOn();
     // Read before Guides is shown, so a bar folded away stays so from the start.
     void loadGuidesBar();
+    void loadReadingComfort();
     // Without the layout the screen turns off as usual.
     return () => {
       keepScreenOn(false);
@@ -942,6 +947,7 @@ function Rail({
   const tools = (
     <>
       {thumbs ? <ExitButton place="rail" /> : null}
+      <CompanionButton />
       <KeysButton />
       <SaveButton />
       <button
