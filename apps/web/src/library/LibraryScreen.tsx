@@ -1,3 +1,5 @@
+import { LibraryStorage } from './SafetySettings';
+import { SectionBoundary } from '../components/SectionBoundary';
 import type { PackEntry, TitleRow } from '@atlas/core';
 import { memo, useEffect } from 'react';
 import { GamesListBar, GamesSections, TagChips } from '../components/GameListTools';
@@ -120,6 +122,7 @@ export function LibraryScreen() {
               </div>
             ) : null}
             <SideTools updatable={updatable.size > 0} />
+            {__ATLAS_DOWNLOADS__ && downloads ? <LibraryStorage /> : null}
           </div>
         </aside>
         <main className="library-main">
@@ -141,7 +144,11 @@ export function LibraryScreen() {
         ) : null
       ) : __ATLAS_DOWNLOADS__ && downloads ? (
         <>
-          {downloadsOpen ? <DownloadsPanel /> : null}
+          {downloadsOpen ? (
+            <SectionBoundary part="Downloads">
+              <DownloadsPanel />
+            </SectionBoundary>
+          ) : null}
           <KeptPacksLine />
           <DownloadsStrip />
         </>

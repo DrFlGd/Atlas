@@ -1,3 +1,4 @@
+import { SectionBoundary } from '../components/SectionBoundary';
 import { useEffect, useMemo, useState } from 'react';
 import { UiIcon } from '../components/icons';
 import { downloadsOffered } from '../features';
@@ -142,7 +143,11 @@ export function ImportsScreen() {
           ) : null}
         </ul>
       </aside>
-      {open ? <ImportView key={open.pack.id} row={open} rows={rows} /> : null}
+      {open ? (
+        <SectionBoundary key={open.pack.id} part="Import page">
+          <ImportView row={open} rows={rows} />
+        </SectionBoundary>
+      ) : null}
     </div>
   );
 }

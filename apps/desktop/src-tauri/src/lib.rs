@@ -59,19 +59,27 @@ pub mod ownpictures;
 mod packedbody;
 pub mod packfile;
 mod packs;
+// "Save a problem report…": one ZIP file with what the app knows of a problem.
 #[cfg(feature = "downloads")]
 mod pagefetch;
 #[cfg(feature = "downloads")]
 mod pagemeasure;
 #[cfg(feature = "downloads")]
 mod pageview;
+pub mod problemreport;
+// The copy of a game kept before a session writes it, to go back to.
 pub mod picked;
 #[cfg(feature = "downloads")]
 mod picturecuts;
+#[cfg(feature = "downloads")]
+pub mod previous;
 // Pack files opened from the file manager or a second start, and noticed
 // as they arrive, change or go.
 pub mod receive;
 mod removal;
+// The commands of earlier copies and of the room games take.
+#[cfg(feature = "downloads")]
+mod safety;
 pub mod saves;
 #[cfg(feature = "downloads")]
 mod scenebuilds;
@@ -81,6 +89,9 @@ pub mod sites;
 // Atlas in Steam: adding itself to Steam as a non-Steam game, with its
 // pictures (the app without downloads, on Windows and Linux).
 pub mod steam;
+// How much room each game takes, and the files no game uses.
+#[cfg(feature = "downloads")]
+pub mod storage;
 pub mod styles;
 pub mod tiles;
 // A wiki's own look: `look.json` and its pictures and fonts (see `wikilook.rs`).
@@ -166,6 +177,8 @@ macro_rules! viewer_commands {
             commands::import_run_once,
             commands::import_report,
             commands::activity_log_read,
+            commands::app_log_error,
+            commands::problem_report_save,
             saves::saves_default_folder,
             saves::saves_choose_folder,
             saves::saves_choose_file,
@@ -353,6 +366,15 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
         videos::commands::video_stop,
         videos::commands::video_discard,
         commands::video_keep,
+        safety::previous_copy_keep,
+        safety::previous_copy_list,
+        safety::previous_copy_restore,
+        safety::previous_copy_remove,
+        safety::storage_measure,
+        safety::storage_cancel,
+        safety::storage_leftovers,
+        safety::storage_remove_leftovers,
+        safety::offline_copy_remove,
     ];
     #[cfg(not(feature = "downloads"))]
     viewer_commands![]
@@ -360,6 +382,9 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A crash writes its line to the activity log before the app ends
+    // (release builds end at once on a panic, `panic = "abort"`).
+    activity::install_panic_hook();
     // First, while Atlas has no other thread: on Linux, how the web view
     // draws, so that its window is not blank (see `linux.rs`).
     #[cfg(target_os = "linux")]
@@ -411,7 +436,8 @@ pub fn run() {
         .manage(pageview::PageViews::default())
         .manage(offline::keep::Captures::default())
         .manage(Arc::new(gamefolders::GameFolders::default()))
-        .manage(Arc::new(videos::Videos::default()));
+        .manage(Arc::new(videos::Videos::default()))
+        .manage(Arc::new(storage::Measures::default()));
     builder
         .invoke_handler(invoke_handler())
         .register_asynchronous_uri_scheme_protocol(PACK_SCHEME, move |ctx, request, responder| {
@@ -530,6 +556,9 @@ pub fn run() {
                 // app stopped are put in order first (see `tiles::renumber`).
                 #[cfg(feature = "downloads")]
                 library.settle_images_at_start();
+                // Going back to an earlier copy of a game that the app stopped in the middle of.
+                #[cfg(feature = "downloads")]
+                previous::finish_at_start(&library.maps_folder());
                 let moved = library.migrate_legacy();
                 if !moved.is_empty() {
                     activity::info(

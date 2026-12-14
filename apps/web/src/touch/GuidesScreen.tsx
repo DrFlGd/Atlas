@@ -1,3 +1,4 @@
+import { SectionBoundary } from '../components/SectionBoundary';
 import type {
   ContentsEntry,
   ContentsStep,
@@ -757,7 +758,11 @@ function Reader({
           )}
         </div>
       </div>
-      {offline ? <OfflineSiteArea shown={offline} backTo={backTo} /> : null}
+      {offline ? (
+        <SectionBoundary part="Offline site">
+          <OfflineSiteArea shown={offline} backTo={backTo} />
+        </SectionBoundary>
+      ) : null}
     </section>
   );
 }

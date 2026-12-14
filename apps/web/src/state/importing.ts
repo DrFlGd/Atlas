@@ -131,6 +131,7 @@ import { gameFull, saveWhenFree } from './gameBusy';
 import { waitFor } from './shellWait';
 import { keepSavedPack, takeSavedPack } from './savedPacks';
 import { notePackSaved, packSaves, packTurn } from './packTurns';
+import { keepBeforeWrite } from './previousCopies';
 import { packWritten } from './shownGameRefresh';
 import {
   KEPT_POLL_MS,
@@ -3595,11 +3596,20 @@ async function convertAndSave(
       ? keptSceneModels(shell.tiles, turn.held, () => live(go), builds)
       : undefined;
   try {
-    return await convertPage(importer, page, rebuilt, show, onMeasuring, turn, {
-      ...(wholePicture ? { wholePicture } : {}),
-      ...(sceneModel ? { sceneModel } : {}),
-      saved,
-    });
+    const copyKey = turn.copyKey ?? `go:${go}`;
+    return await convertPage(
+      importer,
+      page,
+      rebuilt,
+      show,
+      onMeasuring,
+      { ...turn, copyKey },
+      {
+        ...(wholePicture ? { wholePicture } : {}),
+        ...(sceneModel ? { sceneModel } : {}),
+        saved,
+      },
+    );
   } finally {
     const left = cuts.filter((name) => !saved.has(name));
     if (left.length > 0) void shell.tiles.discardPictures(left).catch(() => undefined);
@@ -3632,6 +3642,11 @@ async function convertPage(
     onProgress?: (step: { done: number; total: number }) => void;
     /** Lays out the pages the importer asks to (see `ImportContext.layOut`); the caller closes it. */
     layouts?: PageLayouts | null;
+    /**
+     * The session the page is saved in, for the copy of the game kept before the session
+     * first writes it (see `previousCopies.ts`): one copy a session and game.
+     */
+    copyKey?: string;
   } = {},
   cutting: {
     wholePicture?: ImportContext['wholePicture'];
@@ -3836,6 +3851,10 @@ async function convertPage(
       ),
       images: existing ? recordedImages(existing.manifest) : new Map(),
     });
+    // The game as it was, kept once before this session (or build) first writes it, to go back to.
+    if (__ATLAS_DOWNLOADS__ && existing && !bundled && turn.copyKey) {
+      await keepBeforeWrite(outcome.packId, rebuilt ? 'rebuild' : 'session', turn.copyKey);
+    }
     let listing: Listing;
     try {
       // A game busy with other work (a pack file being made): saved again after a pause.
@@ -4218,6 +4237,9 @@ async function showMap(entry: PackEntry, mapId: string): Promise<boolean> {
  * session whose pages were written before their sheets came, without
  * showing it in the steps of adding; a line says when it starts and ends.
  */
+/** Builds again counted, each its own session for the copy kept before it. */
+let rebuilds = 0;
+
 export async function rebuildPack(
   packId: string,
   { quiet = false, why = 'sheets' }: { quiet?: boolean; why?: RebuildWhy } = {},
@@ -4338,6 +4360,7 @@ export async function rebuildPack(
           show(false);
         },
         layouts,
+        copyKey: `rebuild:${++rebuilds}`,
       },
     );
     layouts?.close();

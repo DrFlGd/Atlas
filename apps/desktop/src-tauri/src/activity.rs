@@ -25,6 +25,13 @@
 //! cannot be written, the app carries on, and every event is still printed
 //! to stderr as before.
 //!
+//! A crash of the app (a Rust panic) writes one last line before the app
+//! ends (see [`install_panic_hook`]): its message, where in the code it
+//! happened, the thread and a short backtrace when one was taken. Errors of
+//! the web app (a screen that stopped working, an error nothing caught) are
+//! written by the web app through `app_log_error`, with the screen they
+//! came from, at most once a minute for the same line (see [`ErrorGate`]).
+//!
 //! The log holds no file contents, no progress and nothing from web storage
 //! or from the pages an import reads, and nothing from inside a game save
 //! (only its file name, version, world and how many places matched), and
@@ -226,6 +233,36 @@ impl ActivityLog {
         }
     }
 
+    /// Writes one event at once, as [`ActivityLog::record`] does, without
+    /// waiting for another writer of this app (a crash may have happened
+    /// while one held the file), and asks the system to put it on the disk.
+    pub fn record_now(&self, area: Area, level: Level, message: &str) {
+        let line = format_line(
+            &timestamp(SystemTime::now()),
+            &self.0.app,
+            area,
+            level,
+            message,
+        );
+        eprint!("atlas: {}", &line[line.find(']').map_or(0, |i| i + 2)..]);
+        let Some(dir) = &self.0.dir else { return };
+        let _guard = self.0.write.try_lock();
+        let written = fs::create_dir_all(dir).and_then(|()| {
+            let mut file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join(LOG_FILE))?;
+            file.write_all(line.as_bytes())?;
+            file.sync_data()
+        });
+        if let Err(error) = written {
+            eprintln!(
+                "atlas: cannot write the activity log in {}: {error}",
+                dir.display()
+            );
+        }
+    }
+
     fn append(&self, dir: &Path, line: &str) -> std::io::Result<()> {
         let _guard = self.0.write.lock().unwrap_or_else(PoisonError::into_inner);
         fs::create_dir_all(dir)?;
@@ -359,6 +396,165 @@ pub fn timestamp(time: SystemTime) -> String {
     )
 }
 
+// ---------------------------------------------------------------------------
+// A crash's last line
+
+/// The most frames of a backtrace a crash's line holds.
+const MAX_PANIC_FRAMES: usize = 12;
+
+/// The line a crash (a Rust panic) leaves in the log: its message, where in
+/// the code it happened and on which thread, and a short backtrace when one
+/// was taken (`RUST_BACKTRACE`, or a debug build).
+pub fn panic_line(
+    message: &str,
+    location: Option<(&str, u32, u32)>,
+    thread: Option<&str>,
+    backtrace: Option<&str>,
+) -> String {
+    let mut line = format!(
+        "The app stopped with an error: {}",
+        if message.trim().is_empty() {
+            "(no message)"
+        } else {
+            message.trim()
+        }
+    );
+    if let Some((file, row, column)) = location {
+        line.push_str(&format!(" | at {file}:{row}:{column}"));
+    }
+    line.push_str(&format!(" | thread {}", thread.unwrap_or("(unnamed)")));
+    if let Some(trace) = backtrace {
+        let frames: Vec<&str> = trace
+            .lines()
+            .map(str::trim)
+            .filter(|frame| !frame.is_empty() && !frame.starts_with("at "))
+            .take(MAX_PANIC_FRAMES)
+            .collect();
+        if !frames.is_empty() {
+            line.push_str(&format!(" | backtrace: {}", frames.join(" ; ")));
+        }
+    }
+    line
+}
+
+/// The text a panic was raised with, when it is text.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_default()
+}
+
+/// Writes a crash's line to `log` and to the disk before anything else
+/// happens: release builds end the app at once after a panic
+/// (`panic = "abort"`), so this is the last thing a crash does. It never
+/// waits for another writer of this app: a panic while a line is being
+/// written appends its own line anyway.
+pub fn write_panic(log: &ActivityLog, info: &std::panic::PanicHookInfo<'_>) {
+    let location = info
+        .location()
+        .map(|place| (place.file(), place.line(), place.column()));
+    let thread = std::thread::current();
+    let backtrace = std::backtrace::Backtrace::capture();
+    let trace = (backtrace.status() == std::backtrace::BacktraceStatus::Captured)
+        .then(|| backtrace.to_string());
+    let line = panic_line(
+        &panic_message(info.payload()),
+        location,
+        thread.name(),
+        trace.as_deref(),
+    );
+    log.record_now(Area::App, Level::Error, &line);
+}
+
+/// Installs the crash hook: a panic writes its line to the app's log (see
+/// [`write_panic`]) and then does what it did before (printed on stderr).
+/// Called once, as the app starts.
+pub fn install_panic_hook() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        write_panic(&ActivityLog::global(), info);
+        before(info);
+    }));
+}
+
+// ---------------------------------------------------------------------------
+// Errors of the web app
+
+/// Lines of one text the web app's errors write at most, in [`REPEAT_WINDOW`].
+const MAX_SAME_LINE: usize = 1;
+/// Lines of the web app's errors written at most in [`REPEAT_WINDOW`], all texts together.
+const MAX_ERROR_LINES: usize = 20;
+/// The window over which the web app's errors are counted.
+const REPEAT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Whether a line of the web app's errors is written: an identical line at
+/// most once a minute, and at most [`MAX_ERROR_LINES`] lines a minute in
+/// all, so an error repeated on every frame never floods the log. What is
+/// left out is counted and said with the next line written.
+#[derive(Default)]
+pub struct ErrorGate {
+    seen: Vec<(std::time::Instant, String)>,
+    left_out: usize,
+}
+
+impl ErrorGate {
+    /// Whether `line` is written now; the count of lines left out before
+    /// it, to say, when it is.
+    pub fn pass(&mut self, line: &str, now: std::time::Instant) -> Option<usize> {
+        self.seen
+            .retain(|(at, _)| now.saturating_duration_since(*at) < REPEAT_WINDOW);
+        let same = self.seen.iter().filter(|(_, seen)| seen == line).count();
+        if same >= MAX_SAME_LINE || self.seen.len() >= MAX_ERROR_LINES {
+            self.left_out += 1;
+            return None;
+        }
+        self.seen.push((now, line.to_owned()));
+        Some(std::mem::take(&mut self.left_out))
+    }
+}
+
+/// One error of the web app, with the screen it came from, written to the
+/// log through `gate` (see [`ErrorGate`]). Answers whether it was written.
+pub fn web_error(
+    log: &ActivityLog,
+    gate: &Mutex<ErrorGate>,
+    level: Level,
+    screen: &str,
+    message: &str,
+) -> bool {
+    let screen = clean(screen).chars().take(80).collect::<String>();
+    let message = clean(message).chars().take(2000).collect::<String>();
+    let line = if screen.trim().is_empty() {
+        format!("Error on screen (unknown): {}", message.trim())
+    } else {
+        format!("Error on screen {}: {}", screen.trim(), message.trim())
+    };
+    let passed = gate
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .pass(&line, std::time::Instant::now());
+    match passed {
+        None => false,
+        Some(0) => {
+            log.record(Area::App, level, &line);
+            true
+        }
+        Some(left) => {
+            log.record(
+                Area::App,
+                level,
+                &format!(
+                    "{line} ({left} other error {} left out of the log in the last minute)",
+                    if left == 1 { "line was" } else { "lines were" }
+                ),
+            );
+            true
+        }
+    }
+}
+
 /// Writes to the app's log; see [`ActivityLog::info`].
 pub fn info(area: Area, message: impl AsRef<str>) {
     ActivityLog::global().info(area, message);
@@ -488,6 +684,111 @@ pub mod tests {
                 .count(),
             300
         );
+    }
+
+    #[test]
+    fn a_crash_leaves_its_line_in_the_log() {
+        let line = panic_line(
+            "index out of bounds",
+            Some(("src/library.rs", 12, 5)),
+            Some("main"),
+            Some("   0: atlas::thing\n             at src/x.rs:1\n   1: std::rt::lang_start\n"),
+        );
+        assert_eq!(
+            line,
+            "The app stopped with an error: index out of bounds | at src/library.rs:12:5 | thread main | backtrace: 0: atlas::thing ; 1: std::rt::lang_start"
+        );
+        assert!(panic_line("", None, None, None).contains("(no message) | thread (unnamed)"));
+
+        // A real panic, on a thread of its own, through the hook's own writer.
+        let dir = TempDir::new("activity-panic");
+        let log = ActivityLog::new(dir.0.join("logs"), "Atlas", "0.45.0");
+        let hooked = log.clone();
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if std::thread::current().name() == Some("crash-test") {
+                write_panic(&hooked, info);
+            }
+        }));
+        let crashed = std::thread::Builder::new()
+            .name("crash-test".to_owned())
+            .spawn(|| {
+                panic!("made-up crash for the test");
+            })
+            .unwrap()
+            .join();
+        std::panic::set_hook(before);
+        assert!(crashed.is_err());
+        let text = fs::read_to_string(dir.0.join("logs").join(LOG_FILE)).unwrap();
+        let line = text.lines().last().unwrap();
+        assert!(well_formed(line), "{line}");
+        assert!(line.contains(
+            "app error: The app stopped with an error: made-up crash for the test | at "
+        ));
+        assert!(line.contains("activity.rs:"));
+        assert!(line.contains("| thread crash-test"));
+    }
+
+    #[test]
+    fn a_crash_while_a_line_is_written_still_writes() {
+        let dir = TempDir::new("activity-panic-held");
+        let log = ActivityLog::new(dir.0.join("logs"), "Atlas", "0.45.0");
+        let held = log.0.write.lock().unwrap();
+        log.record_now(Area::App, Level::Error, "written though the lock is held");
+        drop(held);
+        let text = fs::read_to_string(dir.0.join("logs").join(LOG_FILE)).unwrap();
+        assert!(text.contains("app error: written though the lock is held"));
+    }
+
+    #[test]
+    fn errors_of_the_web_app_never_flood_the_log() {
+        let dir = TempDir::new("activity-web-errors");
+        let log = ActivityLog::new(dir.0.join("logs"), "Atlas", "0.45.0");
+        let gate = Mutex::new(ErrorGate::default());
+        assert!(web_error(
+            &log,
+            &gate,
+            Level::Error,
+            "Map",
+            "x is undefined"
+        ));
+        for _ in 0..50 {
+            assert!(!web_error(
+                &log,
+                &gate,
+                Level::Error,
+                "Map",
+                "x is undefined"
+            ));
+        }
+        assert!(web_error(
+            &log,
+            &gate,
+            Level::Warn,
+            "Guides",
+            "a promise failed\nline two"
+        ));
+        let text = fs::read_to_string(dir.0.join("logs").join(LOG_FILE)).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert!(lines[0].ends_with("app error: Error on screen Map: x is undefined"));
+        assert!(lines[1].ends_with(
+            "app warn: Error on screen Guides: a promise failed line two (50 other error lines were left out of the log in the last minute)"
+        ));
+        // At most twenty lines a minute, whatever they say.
+        for n in 0..40 {
+            web_error(&log, &gate, Level::Error, "", &format!("error {n}"));
+        }
+        let text = fs::read_to_string(dir.0.join("logs").join(LOG_FILE)).unwrap();
+        assert_eq!(text.lines().count(), 20);
+        assert!(text.contains("Error on screen (unknown): error 0"));
+
+        // A minute later, the same line is written again.
+        let mut gate = ErrorGate::default();
+        let start = std::time::Instant::now();
+        assert_eq!(gate.pass("a", start), Some(0));
+        assert_eq!(gate.pass("a", start + Duration::from_secs(30)), None);
+        assert_eq!(gate.pass("a", start + Duration::from_secs(61)), Some(1));
     }
 
     #[test]
