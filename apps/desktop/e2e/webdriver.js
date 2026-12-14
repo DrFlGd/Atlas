@@ -422,7 +422,17 @@ export async function answerFileDialog(title, path, env = process.env, folder = 
     if (!window && Date.now() - start > 15_000) throw new Error(`No "${title}" dialog appeared`);
   }
   await sleep(500);
-  await run('xdotool', ['windowfocus', '--sync', window], { env });
+  // xdotool can find the dialog a moment before it is shown, when focusing
+  // it fails with BadMatch: try again for a few seconds.
+  for (let tries = 0; ; tries++) {
+    try {
+      await run('xdotool', ['windowfocus', '--sync', window], { env });
+      break;
+    } catch (error) {
+      if (tries >= 20) throw error;
+      await sleep(250);
+    }
+  }
   await run('xdotool', ['key', '--window', window, 'ctrl+l'], { env });
   await run('xdotool', ['key', '--window', window, 'ctrl+a'], { env });
   await run('xdotool', ['type', '--window', window, '--delay', '20', path], { env });
