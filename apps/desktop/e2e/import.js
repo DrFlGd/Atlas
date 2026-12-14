@@ -9,8 +9,9 @@
  *     pnpm desktop:build --no-bundle
  *   xvfb-run -a pnpm --filter @atlas/desktop test:e2e:import [path/to/binary]
  *
- * Linux only, like the download test: the app's data, the shared maps folder
- * and settings live in a temporary folder (XDG_DATA_HOME). The imported pages
+ * On Linux the app's data, the shared maps folder and settings live in a
+ * temporary folder (XDG_DATA_HOME); on Windows the app's own folders are
+ * emptied first (see `isolatedEnvironment` in `webdriver.js`). The imported pages
  * come from a made-up site on 127.0.0.1 (`demoSite.js`) and the map images of
  * the test pack from the mock tile server; no request leaves this computer.
  *
@@ -23,9 +24,9 @@
  *
  * Launch 1: the old download moves into the pack folder in the maps folder
  * and finishes without fetching what was there; download settings are saved
- * to the shared file; the Maps dialog lists every location with its state and
+ * to the shared file; Settings, Folders lists every location with its state and
  * the hidden duplicate, forgets a location without deleting files, and the
- * copied pack shows its own map images. Then "Add a map": an address no
+ * copied pack shows its own map images. Then the Add screen: an address no
  * importer knows; a page whose data appears after a while (the page can't
  * call the app, read its packs, open windows or leave for another site); a
  * second map of the same game (one pack, two maps); the first page again
@@ -40,7 +41,7 @@
  * that were not added. Then a game's address: its game page is read, its
  * pages are listed (maps first, a guide as not supported yet), and the
  * ticked ones are added, a checklist among them; the site adds a map, and
- * "Update from the site…" lists it as new and adds it. The game that comes
+ * "Check the site for changes…" lists it as new and adds it. The game that comes
  * with the app and was made from the site's pages (`islesPack.js`) is
  * refreshed from the site into the maps folder with a newer version, its
  * other map kept, and the site's list of worlds is read.
@@ -66,6 +67,19 @@ import {
   remoteTileCount,
 } from './remotePack.js';
 import { drawTile, startTileServer } from './tileServer.js';
+import {
+  addFrom,
+  openLibraryGame,
+  openLibraryMore,
+  press,
+  showGame,
+  showImportPane,
+  showSection,
+  showSettingsTopic,
+  shownGame,
+  text,
+  waitForPhase as phaseIs,
+} from './ui.js';
 import { check, here, isolatedEnvironment, sleep, startDriver } from './webdriver.js';
 
 const port = Number(process.env.ATLAS_E2E_TILE_PORT ?? DEFAULT_PORT);
@@ -91,10 +105,10 @@ const readJson = async (/** @type {string} */ path) =>
 // ---- What earlier runs left behind -----------------------------------------
 
 const environment = await isolatedEnvironment();
-const data = environment.env.XDG_DATA_HOME ?? '';
-const shared = join(data, 'atlas');
-const maps = join(shared, 'maps');
-const legacy = join(data, 'dev.atlas.desktop');
+const shared = environment.shared;
+const maps = environment.maps;
+// The app's own data folder, where version 0.2.0 kept its downloads.
+const legacy = environment.appData;
 const root = environment.root;
 
 /** Writes the test pack's files into `dir`, under another id and title if asked. */
@@ -184,12 +198,8 @@ await writeFile(
 
 /** @typedef {import('./webdriver.js').Session} Session */
 
-/** @param {Session} s */
-const gameId = (s) =>
-  s.run(`
-    const select = [...document.querySelectorAll('.topbar select')]
-      .find((el) => [...el.options].some((o) => o.value === 'demo'));
-    return select?.value ?? null;`);
+/** The game the map shows. @param {Session} s */
+const gameId = (s) => shownGame(s);
 
 /** @param {Session} s @param {string} state */
 const waitForPanel = (s, state, timeout = 60_000) =>
@@ -199,34 +209,59 @@ const waitForPanel = (s, state, timeout = 60_000) =>
   );
 
 /** @param {Session} s @param {string} phase */
-const waitForPhase = (s, phase, timeout = 30_000) =>
-  s.waitFor(
-    `document.querySelector('[data-testid="add-map-dialog"]')?.dataset.phase === '${phase}'`,
-    { timeout, what: `the import to be ${phase}` },
-  );
+const waitForPhase = (s, phase, timeout = 30_000) => phaseIs(s, phase, timeout);
 
-/** @param {Session} s @param {string} testId */
-const text = (s, testId) =>
-  s.run(`return document.querySelector('[data-testid="${testId}"]')?.textContent ?? null;`);
+/** Opens the Add screen on "One address" with an empty address box and starts adding. @param {Session} s @param {string} url */
+const importFrom = (s, url) => addFrom(s, url);
 
-/** Opens "Add a map" with an empty address field and starts an import. @param {Session} s @param {string} url */
-async function importFrom(s, url) {
-  const open = await s.run(
-    `return document.querySelector('[data-testid="add-map-dialog"]')?.open ?? false;`,
+/** Ends what the Add screen shows, back to its start. @param {Session} s */
+async function closeAddMap(s) {
+  await press(s, '[data-testid="library-flow-close"]');
+  // "Done" leaves for the game added, if any, and the Add screen with it.
+  await s.waitFor(
+    `(document.querySelector('[data-testid="library-flow"]')?.dataset.phase ?? 'idle') === 'idle'`,
+    { what: 'the steps of adding to close' },
   );
-  if (open) await s.click('[data-testid="add-map-dialog"] .dialog-head .icon-button');
-  await s.click('[data-testid="add-map-button"]');
-  await s.waitFor(`document.querySelector('[data-testid="add-map-url"]')`);
-  await s.type('[data-testid="add-map-url"]', url);
-  await s.click('[data-testid="add-map-start"]');
 }
 
-/** @param {Session} s */
-const closeAddMap = (s) => s.click('[data-testid="add-map-dialog"] .dialog-head .icon-button');
+/** Shows the map images panel of the game on the map. @param {Session} s */
+async function openMapImages(s) {
+  await showSection(s, 'map');
+  await s.waitFor(`document.querySelector('[data-testid="download-map-images"]')`, {
+    what: 'the map images button',
+  });
+  await press(s, '[data-testid="download-map-images"]');
+}
+
+/**
+ * Starts "Check the site for changes…" of a game in the Library: on the
+ * game's card when it has one, else in its More menu.
+ * @param {Session} s @param {string} packId
+ */
+async function updateFromSite(s, packId) {
+  await openLibraryGame(s, packId);
+  if (await press(s, '[data-testid="library-game-pane"] [data-testid="library-check-site"]'))
+    return;
+  await openLibraryMore(s);
+  await s.waitFor(`document.querySelector('[data-testid="update-pack"]')`, {
+    what: `"Check the site for changes" for ${packId}`,
+  });
+  await press(s, '[data-testid="update-pack"]');
+}
+
+/** Sets a select box by script, as a person choosing an option. @param {Session} s @param {string} selector @param {string} value */
+const choose = (s, selector, value) =>
+  s.run(
+    `const select = document.querySelector(${JSON.stringify(selector)});
+     const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+     set.call(select, ${JSON.stringify(value)});
+     select.dispatchEvent(new Event('change', { bubbles: true }));
+     return true;`,
+  );
 
 /** The activity log's lines of the area `import`, with their times in ms. */
 async function importLog() {
-  const text = await readFile(join(shared, 'logs', 'atlas.log'), 'utf8');
+  const text = await readFile(environment.log, 'utf8');
   return text.split('\n').flatMap((line) => {
     const match = /^(\S+) \[[^\]]+\] import (\w+): (.*)$/.exec(line);
     return match
@@ -287,17 +322,16 @@ try {
   );
 
   // Download settings are saved for every app, then the job finishes.
-  await s.click('[data-testid="download-map-images"], [data-testid="map-images-button"]');
-  await s.waitFor(`document.querySelector('[data-testid="download-unfinished"]')`, {
-    what: 'the unfinished download to be offered',
+  await showSettingsTopic(s, 'downloads');
+  await s.waitFor(`document.querySelector('[data-testid="setting-parallel"]')`, {
+    what: 'the download settings',
   });
-  await s.waitFor(`document.querySelector('[data-testid="download-settings"]')`);
-  await s.click('[data-testid="download-settings"] summary');
-  await s.click('[data-testid="setting-parallel"] option[value="1"]');
-  await s.click('[data-testid="setting-rpm-on"]');
-  await s.click('[data-testid="save-download-settings"]');
+  await choose(s, '[data-testid="setting-parallel"]', '1');
+  await press(s, '[data-testid="setting-rpm-on"]');
+  await press(s, '[data-testid="save-download-settings"]');
   await s.waitFor(
     `document.querySelector('[data-testid="save-download-settings"]')?.disabled === true`,
+    { what: 'the download settings to be saved' },
   );
   await s.screenshot('import-0-download-settings');
   const savedSettings = await readJson(join(shared, 'settings.json'));
@@ -308,7 +342,11 @@ try {
       savedSettings.locations.length === 4,
     'the download settings are in the shared settings file, next to the locations',
   );
-  await s.click('[data-testid="download-unfinished"] .button-primary');
+  await openMapImages(s);
+  await s.waitFor(`document.querySelector('[data-testid="download-unfinished"]')`, {
+    what: 'the unfinished download to be offered',
+  });
+  await press(s, '[data-testid="download-unfinished"] .button-primary');
   await waitForPanel(s, 'done', 120_000);
   const fetched = tiles.seen.filter((r) => r.status === 200).map((r) => r.path);
   check(
@@ -324,10 +362,10 @@ try {
     'the status file is in the pack folder',
   );
   check(!(await exists(join(legacy, 'packs', PACK_ID))), 'nothing was written to the old folder');
-  await s.click('[data-testid="download-panel"] .download-head .icon-button');
+  await press(s, '[data-testid="download-panel"] .download-head .icon-button');
 
-  // The Maps dialog.
-  await s.click('[data-testid="maps-button"]');
+  // Settings, Folders.
+  await showSettingsTopic(s, 'folders');
   await s.waitFor(`document.querySelectorAll('[data-testid="location-row"]').length === 4`, {
     what: 'the remembered locations',
   });
@@ -344,10 +382,11 @@ try {
     hidden.includes('Remote tiles test') &&
       hidden.includes('same id') &&
       hidden.includes(otherMaps),
-    'the second copy of the test pack is not shown, and the dialog says why',
+    'the second copy of the test pack is not shown, and Settings says why',
   );
-  await s.screenshot('import-1-maps-dialog');
-  await s.click(
+  await s.screenshot('import-1-folders');
+  await press(
+    s,
     '[data-testid="location-row"][data-state="missing"] [data-testid="remove-location"]',
   );
   await s.waitFor(`document.querySelectorAll('[data-testid="location-row"]').length === 3`);
@@ -360,12 +399,8 @@ try {
   check(await exists(join(notAPack, 'notes.txt')), 'no files were deleted');
 
   // The copied pack shows the map images it brought along.
-  await s.click('[data-pack="e2e-copied"] .row-actions .link-button');
-  // Wait for the game itself: a notice from the step before may still be showing.
-  await s.waitFor(
-    `[...document.querySelectorAll('.topbar select')].some((el) => el.value === 'e2e-copied')`,
-    { what: 'the copied pack' },
-  );
+  await showGame(s, 'e2e-copied');
+  await showSection(s, 'map');
   await s.waitFor(
     `document.querySelector('[data-testid="marker-count"]')?.textContent === '5' &&
       !document.querySelector('[data-testid="tile-notice"]') &&
@@ -442,13 +477,11 @@ try {
   // A second map of the same game joins its pack.
   await importFrom(s, page('test-valley', 'west-ridge'));
   await waitForPhase(s, 'done', 60_000);
-  const mapNames = await s.run(`
-    const select = [...document.querySelectorAll('.topbar select')]
-      .find((el) => [...el.options].some((o) => o.textContent.startsWith('West Ridge')));
-    return select ? [...select.options].map((o) => o.textContent) : null;`);
+  await openLibraryGame(s, 'test-valley');
+  const pane = (await text(s, 'library-game-pane')) ?? '';
   check(
-    Array.isArray(mapNames) && mapNames.length === 2,
-    `one game with two maps in the map switcher (${mapNames})`,
+    pane.includes('2 maps') && pane.includes('West Ridge') && pane.includes('East Field'),
+    'one game with two maps in the Library',
   );
   check(
     (await readdir(maps)).filter((name) => name.startsWith('test-valley')).length === 1,
@@ -510,7 +543,7 @@ try {
     what: 'the still-waiting hint',
   });
   await s.screenshot('import-7-still-waiting');
-  await s.click('[data-testid="add-map-cancel"]');
+  await press(s, '[data-testid="add-map-cancel"]');
   await waitForPhase(s, 'idle');
   await closeAddMap(s);
   await importFrom(s, page('test-valley', 'never'));
@@ -523,10 +556,11 @@ try {
   await closeAddMap(s);
 
   // Map images of the imported game download into its pack folder.
-  await s.click('[data-testid="download-map-images"], [data-testid="map-images-button"]');
+  await showGame(s, 'test-valley');
+  await openMapImages(s);
   await waitForPanel(s, 'choose');
-  await s.click('[data-detail="full"]');
-  await s.click('[data-testid="start-download"]');
+  await press(s, '[data-detail="full"]');
+  await press(s, '[data-testid="start-download"]');
   await waitForPanel(s, 'done', 120_000);
   check(
     await exists(join(valleyDir, 'tiles', 'east-field', String(eastField.maxZoom), '0', '0.png')),
@@ -545,7 +579,7 @@ try {
     images?.complete === true && images.files > 0 && images.levels.includes(eastField.maxZoom),
     'the manifest records the downloaded images',
   );
-  await s.click('[data-testid="download-panel"] .download-head .icon-button');
+  await press(s, '[data-testid="download-panel"] .download-head .icon-button');
   await s.screenshot('import-9-imported-game');
   await s.close();
   session = null;
@@ -553,24 +587,29 @@ try {
   // ---- Launch 2 --------------------------------------------------------------
   session = await driver.session();
   s = session;
-  await s.waitFor(
-    `[...document.querySelectorAll('.topbar select')].some((el) => el.value === 'test-valley')`,
-    { what: 'the imported game after a restart' },
-  );
-  await s.click('[data-testid="maps-button"]');
+  await showSettingsTopic(s, 'folders');
   await s.waitFor(`document.querySelectorAll('[data-testid="location-row"]').length === 3`, {
     what: 'the remembered locations after a restart',
   });
-  await s.click('[data-pack="test-valley"] [data-testid="delete-pack"]');
-  await s.click('[data-testid="confirm-delete-pack"]');
-  await s.waitFor(`!document.querySelector('[data-pack="test-valley"]')`, {
-    what: 'the imported pack to be deleted',
+  await openLibraryGame(s, 'test-valley');
+  await openLibraryMore(s);
+  await press(s, '[data-testid="library-more-menu"] [data-testid="delete-pack"]');
+  await s.waitFor(`document.querySelector('[data-testid="confirm-delete-pack"]')`, {
+    what: 'the question before deleting',
   });
+  await press(s, '[data-testid="confirm-delete-pack"]');
+  await s.waitFor(
+    `!document.querySelector('[data-testid="library-game"][data-pack="test-valley"]')`,
+    { what: 'the imported pack to be deleted' },
+  );
   check(!(await exists(valleyDir)), 'the pack folder is deleted');
   check(await exists(copied), 'packs in other folders are left alone');
-  await s.waitFor(`document.querySelector('.topbar select')?.value !== 'test-valley'`);
+  await showSection(s, 'map');
+  await s.waitFor(
+    `!(document.querySelector('[data-testid="map-status"]')?.dataset.layer ?? '').startsWith('test-valley:')`,
+    { what: 'another game to be shown' },
+  );
   await s.screenshot('import-10-deleted');
-  await s.click('[data-testid="maps-dialog"] .dialog-head .icon-button');
 
   // ---- Several addresses at once ---------------------------------------------
   const runPages = [
@@ -607,13 +646,13 @@ try {
   );
   check(site.seen.length === seenBefore, 'no page was opened before the run started');
   await s.screenshot('import-11-check');
-  await s.click('[data-testid="add-map-confirm"]');
+  await press(s, '[data-testid="add-map-confirm"]');
   await s.waitFor(`document.querySelector('[data-testid="add-map-run-page"][data-state="open"]')`, {
     what: 'the first page of the run to open',
   });
   await s.screenshot('import-12-run');
   await s.waitFor(
-    `document.querySelector('[data-testid="add-map-dialog"]')?.dataset.run === 'finished'`,
+    `document.querySelector('[data-testid="library-flow"]')?.dataset.run === 'finished'`,
     { timeout: 180_000, what: 'the run to end' },
   );
   await s.screenshot('import-13-run-done');
@@ -659,11 +698,13 @@ try {
   // The log: the run's start, each page opened only after the one before
   // ended and the pause, and the summary.
   const log = (await importLog()).slice(logBefore);
-  const start = log.findIndex((l) => l.message.startsWith('Adding 5 pages, one page at a time'));
+  const start = log.findIndex((l) =>
+    l.message.startsWith(`Adding 5 pages from ${site.url.slice(0, -1)}`),
+  );
   check(
     start >= 0 &&
       log[start]?.message ===
-        `Adding 5 pages, one page at a time, from ${site.url.slice(0, -1)} | left out, as no importer recognises them: 1`,
+        `Adding 5 pages from ${site.url.slice(0, -1)} | left out, as no importer recognises them: 1`,
     'the activity log has the start of the run, with the site only',
   );
   let ended = /** @type {number | null} */ (null);
@@ -686,7 +727,7 @@ try {
     log.some(
       (l) =>
         l.message ===
-        'Adding maps ended: 3 added, 0 refreshed, 2 not added, 0 not started | left out, as no importer recognises them: 1',
+        'Adding pages ended: 3 added, 0 refreshed, 2 not added, 0 not started | left out, as no importer recognises them: 1',
     ),
     'the activity log has the summary',
   );
@@ -725,7 +766,7 @@ try {
   };
   const waitForRun = (/** @type {Session} */ s, timeout = 180_000) =>
     s.waitFor(
-      `document.querySelector('[data-testid="add-map-dialog"]')?.dataset.run === 'finished'`,
+      `document.querySelector('[data-testid="library-flow"]')?.dataset.run === 'finished'`,
       { timeout, what: 'the run to end' },
     );
   const runRows = (/** @type {Session} */ s) =>
@@ -759,14 +800,15 @@ try {
     `the game page's pages are listed, maps first, the guide not supported yet (${gameChoice.join('; ')})`,
   );
   await s.screenshot('import-14-game-pages');
-  await s.click(
+  await press(
+    s,
     `[data-testid="add-map-choose-page"][data-url="${page('test-valley', 'west-ridge')}"] input`,
   );
   check(
     (await text(s, 'add-map-choose-confirm')) === 'Add 2 pages',
     'unticking a map leaves two pages to add',
   );
-  await s.click('[data-testid="add-map-choose-confirm"]');
+  await press(s, '[data-testid="add-map-choose-confirm"]');
   await waitForRun(s);
   const gameRun = await runRows(s);
   console.log(gameRun.join('\n'));
@@ -801,7 +843,7 @@ try {
     gameLog.some(
       (l) =>
         l.message ===
-        `Read the list of a game's pages from ${site.url.slice(0, -1)}: 2 map pages (0 already added, 2 new), 1 of kind checklists, 1 of kind guides`,
+        `Read the list of a game's pages from ${site.url.slice(0, -1)}: 2 map pages (0 already added, 2 new), 1 of type checklists, 1 of type guides`,
     ),
     'the activity log names the kinds of pages found, and the site only',
   );
@@ -812,17 +854,10 @@ try {
   );
   await closeAddMap(s);
 
-  // ---- Update from the site: a new map ----------------------------------------
+  // ---- Check the site for changes: a new map ---------------------------------
   site.addMap();
   const seenBeforeUpdate = site.seen.length;
-  await s.click('[data-testid="maps-button"]');
-  await s.waitFor(
-    `document.querySelector('[data-pack="test-valley"] [data-testid="update-pack"]')`,
-    {
-      what: '"Update from the site…" for the game added from web pages',
-    },
-  );
-  await s.click('[data-pack="test-valley"] [data-testid="update-pack"]');
+  await updateFromSite(s, 'test-valley');
   await waitForPhase(s, 'choose', 60_000);
   const updateChoice = await choiceRows(s);
   check(
@@ -837,7 +872,7 @@ try {
     `the update lists the new map as new and the added pages as added (${updateChoice.join('; ')})`,
   );
   await s.screenshot('import-15-update');
-  await s.click('[data-testid="add-map-choose-confirm"]');
+  await press(s, '[data-testid="add-map-choose-confirm"]');
   await waitForRun(s);
   const updateRun = await runRows(s);
   console.log(updateRun.join('\n'));
@@ -867,14 +902,7 @@ try {
   // ---- Refreshing the game that comes with the app ----------------------------
   const seenBeforeIsles = site.seen.length;
   const logBeforeIsles = (await importLog()).length;
-  await s.click('[data-testid="maps-button"]');
-  await s.waitFor(
-    `document.querySelector('[data-pack="${ISLES_ID}"] [data-testid="update-pack"]')`,
-    {
-      what: '"Update from the site…" for the game that comes with the app',
-    },
-  );
-  await s.click(`[data-pack="${ISLES_ID}"] [data-testid="update-pack"]`);
+  await updateFromSite(s, ISLES_ID);
   await waitForPhase(s, 'choose', 60_000);
   const islesChoice = await choiceRows(s);
   check(
@@ -885,10 +913,11 @@ try {
       ]),
     `the bundled game's maps are listed as added (${islesChoice.join('; ')})`,
   );
-  await s.click(
+  await press(
+    s,
     `[data-testid="add-map-choose-page"][data-url="${page(ISLES_ID, 'south-isle')}"] input`,
   );
-  await s.click('[data-testid="add-map-choose-confirm"]');
+  await press(s, '[data-testid="add-map-choose-confirm"]');
   await waitForRun(s);
   check(
     (await text(s, 'add-map-summary')) === '1 map refreshed.',
@@ -924,8 +953,12 @@ try {
   await closeAddMap(s);
 
   // ---- The site's list of worlds ----------------------------------------------
-  await s.click('[data-testid="add-map-button"]');
-  await s.click('[data-testid="add-map-browse-games"]');
+  await showImportPane(s, 'add');
+  await press(s, '[data-testid="add-way-list"]');
+  await s.waitFor(`document.querySelector('[data-testid="add-map-browse-games"]')`, {
+    what: 'the site lists to browse',
+  });
+  await press(s, '[data-testid="add-map-browse-games"]');
   await waitForPhase(s, 'catalogue', 60_000);
   const worlds = await s.run(
     `return [...document.querySelectorAll('[data-testid="add-map-catalogue-game"]')].map((row) => row.textContent);`,

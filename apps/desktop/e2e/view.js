@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * "View map page" and "Save map images as I browse" test, on a desktop
- * build with downloads (Linux):
+ * build with downloads (Linux and Windows):
  *
  *   ATLAS_ENABLE_DOWNLOADS=1 pnpm desktop:build --no-bundle
  *   xvfb-run -a pnpm --filter @atlas/desktop test:e2e:view [path/to/binary]
@@ -11,7 +11,7 @@
  * launch the test writes a pack made from two of the site's pages into the
  * maps folder, with one map image already in it.
  *
- * It checks that the Maps dialog lists the pack's pages; that "Open in my
+ * It checks that the Library lists the pack's pages; that "Open in my
  * browser" hands the recorded address to the system browser; that pages
  * the pack does not record are refused; that plain viewing saves nothing;
  * and then, with saving on, that the map images the page loads with fetch
@@ -29,7 +29,6 @@
  * A page that shows its images with `<img>` elements gets "could not be
  * saved" and nothing written; closing the window stops saving.
  */
-import { execFileSync } from 'node:child_process';
 import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -42,7 +41,16 @@ import {
   WORLD,
   writePack,
 } from './mapPageSite.js';
-import { check, isolatedEnvironment, sleep, startDriver } from './webdriver.js';
+import { openLibraryGame, press, showGame, showSection } from './ui.js';
+import {
+  check,
+  closeWindowByHand,
+  isolatedEnvironment,
+  lockIsFree,
+  skip,
+  sleep,
+  startDriver,
+} from './webdriver.js';
 
 const exists = (/** @type {string} */ path) =>
   access(path).then(
@@ -53,8 +61,7 @@ const readJson = async (/** @type {string} */ path) =>
   /** @type {any} */ (JSON.parse(await readFile(path, 'utf8')));
 
 const environment = await isolatedEnvironment();
-const data = environment.env.XDG_DATA_HOME ?? '';
-const maps = join(data, 'atlas', 'maps');
+const maps = environment.maps;
 const pack = join(maps, PACK_ID);
 
 const site = await startMapPageSite();
@@ -104,30 +111,27 @@ const waitForCard = (s, state, timeout = 30_000) =>
     { timeout, what: `the map page card to be ${state}` },
   );
 
-/** Opens the Maps dialog and the pack's page list. @param {Session} s */
+/** Opens the pack in the Library and its page list. @param {Session} s */
 async function openPageList(s) {
-  await s.click('[data-testid="maps-button"]');
-  await s.waitFor(
-    `document.querySelector('[data-pack="${PACK_ID}"] [data-testid="map-page-details"]')`,
-    {
-      what: 'the pack in the Maps dialog',
-    },
+  await openLibraryGame(s, PACK_ID);
+  const pane = '[data-testid="library-game-pane"]';
+  await s.waitFor(`document.querySelector('${pane} [data-testid="map-page-details"]')`, {
+    what: 'the pack’s map pages in the Library',
+  });
+  const open = await s.run(
+    `return document.querySelector('${pane} [data-testid="map-page-details"]').open;`,
   );
-  // The pack list scrolls; bring the pack into view as a person would.
-  await s.run(
-    `document.querySelector('[data-pack="${PACK_ID}"]').scrollIntoView({ block: 'center' });`,
-  );
-  await s.click(`[data-pack="${PACK_ID}"] [data-testid="map-page-details"] summary`);
-  await s.waitFor(
-    `document.querySelectorAll('[data-pack="${PACK_ID}"] [data-testid="map-page"]').length === 2`,
-    { what: 'the pack’s two pages' },
-  );
+  if (!open) await press(s, `${pane} [data-testid="map-page-details"] summary`);
+  await s.waitFor(`document.querySelectorAll('${pane} [data-testid="map-page"]').length === 2`, {
+    what: 'the pack’s two pages',
+  });
 }
 
 /** Clicks an action of one of the pack's pages. @param {Session} s @param {number} index @param {string} action */
 const pageAction = (s, index, action) =>
-  s.click(
-    `[data-pack="${PACK_ID}"] [data-testid="map-page"]:nth-child(${index + 1}) [data-testid="${action}"]`,
+  press(
+    s,
+    `[data-testid="library-game-pane"] [data-testid="map-page"]:nth-child(${index + 1}) [data-testid="${action}"]`,
   );
 
 /** Total requests the image server saw. */
@@ -148,69 +152,8 @@ const invoke = (s, command, args) =>
      catch (error) { return 'refused: ' + String(error && error.message || error); }`,
   );
 
-/**
- * Sends the "close" request a window's close button sends (WM_DELETE_WINDOW)
- * to a window of the app whose title starts with `title`, through Xlib with
- * Python's ctypes: there is no window manager under Xvfb, and xdotool's
- * `windowclose` destroys the window instead, which ends the app. False when
- * that cannot be done here.
- */
-function closeWindowByHand(/** @type {string} */ title) {
-  const run = (/** @type {string} */ command, /** @type {string[]} */ args) =>
-    execFileSync(command, args, { env: environment.env }).toString().trim();
-  const send = `
-import ctypes, sys
-x = ctypes.cdll.LoadLibrary('libX11.so.6')
-x.XOpenDisplay.restype = ctypes.c_void_p
-x.XOpenDisplay.argtypes = [ctypes.c_char_p]
-x.XInternAtom.restype = ctypes.c_ulong
-x.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-class Event(ctypes.Structure):
-    _fields_ = [('type', ctypes.c_int), ('serial', ctypes.c_ulong), ('send_event', ctypes.c_int),
-                ('display', ctypes.c_void_p), ('window', ctypes.c_ulong), ('message_type', ctypes.c_ulong),
-                ('format', ctypes.c_int), ('l', ctypes.c_long * 5), ('pad', ctypes.c_long * 12)]
-x.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.POINTER(Event)]
-x.XFlush.argtypes = [ctypes.c_void_p]
-x.XCloseDisplay.argtypes = [ctypes.c_void_p]
-display = x.XOpenDisplay(None)
-window = int(sys.argv[1])
-event = Event(type=33, window=window, message_type=x.XInternAtom(display, b'WM_PROTOCOLS', 0), format=32)
-event.l[0] = x.XInternAtom(display, b'WM_DELETE_WINDOW', 0)
-sent = x.XSendEvent(display, window, 0, 0, ctypes.byref(event))
-x.XFlush(display)
-x.XCloseDisplay(display)
-sys.exit(0 if sent else 1)
-`;
-  try {
-    // Every window, by class: xdotool's name search does not read every title encoding.
-    const id = run('xdotool', ['search', '--class', ''])
-      .split('\n')
-      .find((window) => {
-        try {
-          return run('xdotool', ['getwindowname', window]).startsWith(title);
-        } catch {
-          return false;
-        }
-      });
-    if (!id) return false;
-    run('python3', ['-I', '-c', send, id]);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Whether the pack folder's lock is free, as another app would find it. */
-function packIsFree() {
-  try {
-    execFileSync('flock', ['--nonblock', join(pack, '.atlas', 'lock'), 'true'], {
-      stdio: 'ignore',
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
+const packIsFree = () => lockIsFree(join(pack, '.atlas', 'lock'));
 
 const driver = await startDriver({ env: environment.env });
 /** @type {Session | null} */
@@ -222,27 +165,35 @@ const worldRequests = worldTiles.length + 2;
 try {
   session = await driver.session();
   const s = session;
-  await s.waitFor(`document.querySelector('[data-testid="maps-button"]')`, {
+  await s.resize(1400, 900).catch(() => undefined);
+  await s.waitFor(`document.querySelector('[data-testid="workspace-switch"]')`, {
     what: 'the app to start',
   });
 
   // ---- The pack's pages ------------------------------------------------------
   await openPageList(s);
   const labels = await s.run(
-    `return [...document.querySelectorAll('[data-pack="${PACK_ID}"] [data-testid="map-page"] .map-page-name')].map((el) => el.textContent);`,
+    `return [...document.querySelectorAll('[data-testid="library-game-pane"] [data-testid="map-page"] .map-page-name')].map((el) => el.textContent);`,
   );
   check(
     JSON.stringify(labels) === JSON.stringify(['World', 'Caves']),
-    `the Maps dialog lists the pages the pack was made from (${labels})`,
+    `the Library lists the pages the pack was made from (${labels})`,
   );
   await s.screenshot('view-0-map-pages');
 
-  await pageAction(s, 0, 'map-page-browser');
-  for (let start = Date.now(); Date.now() - start < 10_000; await sleep(200)) {
-    if (await exists(environment.opened)) break;
+  if (environment.opened) {
+    const openedFile = environment.opened;
+    await pageAction(s, 0, 'map-page-browser');
+    for (let start = Date.now(); Date.now() - start < 10_000; await sleep(200)) {
+      if (await exists(openedFile)) break;
+    }
+    const opened = (await readFile(openedFile, 'utf8').catch(() => '')).trim();
+    check(opened === worldPage, `"Open in my browser" opens the recorded address (${opened})`);
+  } else {
+    skip(
+      '"Open in my browser": Windows has no stand-in browser, and the real one would open the page',
+    );
   }
-  const opened = (await readFile(environment.opened, 'utf8').catch(() => '')).trim();
-  check(opened === worldPage, `"Open in my browser" opens the recorded address (${opened})`);
 
   for (const [command, args] of /** @type {[string, Record<string, unknown>][]} */ ([
     ['view_open', { packId: PACK_ID, url: `${site.url}/my-game/other`, save: false }],
@@ -375,7 +326,7 @@ try {
     worldTiles.every((tile) => site.imageRequests.get(tile.path) === 1),
     'saving made no request of its own',
   );
-  const logText = await readFile(join(data, 'atlas', 'logs', 'atlas.log'), 'utf8');
+  const logText = await readFile(environment.log, 'utf8');
   const edgeLog = logText
     .split('\n')
     .find((line) => line.includes('Saving as you browse: counting'));
@@ -401,15 +352,10 @@ try {
   await waitForCard(s, 'closed');
   check(packIsFree(), 'the pack is free again after saving stopped');
   // The map shows the saved images, without asking any server.
-  await s.click('[data-testid="maps-button"]');
-  await s.waitFor(`document.querySelector('[data-pack="${PACK_ID}"]')`);
-  await s.run(
-    `document.querySelector('[data-pack="${PACK_ID}"]').scrollIntoView({ block: 'center' });`,
-  );
-  await s.click(`[data-pack="${PACK_ID}"] .row-actions .link-button`);
+  await showGame(s, PACK_ID);
+  await showSection(s, 'map');
   await s.waitFor(
-    `[...document.querySelectorAll('.topbar select')].some((el) => el.value === '${PACK_ID}') &&
-      !document.querySelector('[data-testid="tile-notice"]') &&
+    `!document.querySelector('[data-testid="tile-notice"]') &&
       document.querySelectorAll('.atlas-tiles img.leaflet-tile-loaded').length > 0`,
     { what: 'the pack to show its saved map images' },
   );
@@ -447,7 +393,7 @@ try {
   await s.screenshot('view-3-not-saved');
   // Closing the window itself stops saving.
   // Closing the window itself (as with its close button) stops saving.
-  const closedByHand = closeWindowByHand('Map page');
+  const closedByHand = closeWindowByHand('Map page', environment.env);
   if (!closedByHand) await s.click('[data-testid="map-page-close"]');
   await waitForCard(s, 'closed');
   check(true, `closing the window ${closedByHand ? 'itself' : 'from the card'} stops saving`);
