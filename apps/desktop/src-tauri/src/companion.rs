@@ -182,24 +182,27 @@ mod shell {
         };
         let navigation_app = app.clone();
         let new_window_app = app.clone();
-        let builder =
-            WebviewWindowBuilder::new(app, COMPANION_WINDOW, WebviewUrl::App(address.into()))
-                .title("Atlas – on top")
-                .inner_size(FIRST_SIZE.0, FIRST_SIZE.1)
-                .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
-                .always_on_top(true)
-                .visible(false)
-                .on_navigation(move |url| {
-                    if crate::is_app_url(url, dev_url.as_ref()) {
-                        return true;
-                    }
-                    crate::open_link_outside(&navigation_app, url);
-                    false
-                })
-                .on_new_window(move |url, _features| {
-                    crate::open_link_outside(&new_window_app, &url);
-                    tauri::webview::NewWindowResponse::Deny
-                });
+        let builder = crate::with_webview2_env_args(WebviewWindowBuilder::new(
+            app,
+            COMPANION_WINDOW,
+            WebviewUrl::App(address.into()),
+        ))
+        .title("Atlas – on top")
+        .inner_size(FIRST_SIZE.0, FIRST_SIZE.1)
+        .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
+        .always_on_top(true)
+        .visible(false)
+        .on_navigation(move |url| {
+            if crate::is_app_url(url, dev_url.as_ref()) {
+                return true;
+            }
+            crate::open_link_outside(&navigation_app, url);
+            false
+        })
+        .on_new_window(move |url, _features| {
+            crate::open_link_outside(&new_window_app, &url);
+            tauri::webview::NewWindowResponse::Deny
+        });
         let builder = if SEE_THROUGH {
             builder.transparent(true)
         } else {

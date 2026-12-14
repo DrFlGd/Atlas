@@ -835,6 +835,37 @@ type WindowStart = (
 #[cfg(target_os = "android")]
 type WindowStart = ();
 
+/// WebView2 leaves out `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` when an app
+/// passes browser arguments of its own, as Tauri always does (wry's
+/// defaults). Microsoft Edge WebDriver, which the desktop window tests use on
+/// Windows, starts the app with that variable to open the window's DevTools
+/// port, so without this it cannot reach the window ("DevToolsActivePort file
+/// doesn't exist"). This passes wry's own defaults followed by the variable's
+/// arguments. Every window that shares the app's WebView2 profile must be
+/// made with the same arguments, so the main window, the Keep on top window
+/// and the map page window all go through here. Without the variable (every
+/// ordinary start) the window is made exactly as before.
+#[cfg(windows)]
+pub(crate) fn with_webview2_env_args<'a, R: tauri::Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        Ok(extra) if !extra.trim().is_empty() => builder.additional_browser_args(&format!(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {}",
+            extra.trim()
+        )),
+        _ => builder,
+    }
+}
+
+/// Elsewhere WebView2 is not used: the builder is returned as it is.
+#[cfg(not(windows))]
+pub(crate) fn with_webview2_env_args<'a, R: tauri::Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    builder
+}
+
 /// Creates the window declared in `tauri.conf.json` (which has `create:
 /// false`), adding a navigation guard that keeps the webview on the app and
 /// sends web links to the system browser.
@@ -854,7 +885,7 @@ fn create_main_window(app: &App, start: WindowStart) -> tauri::Result<()> {
     };
     let navigation_app = app.handle().clone();
     let new_window_app = app.handle().clone();
-    let builder = WebviewWindowBuilder::from_config(app.handle(), &config)?;
+    let builder = with_webview2_env_args(WebviewWindowBuilder::from_config(app.handle(), &config)?);
     #[cfg(all(feature = "downloads", not(target_os = "android")))]
     let builder = builder.min_inner_size(
         IMPORTER_MIN_WIDTH,
