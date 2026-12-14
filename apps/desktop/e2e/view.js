@@ -296,7 +296,9 @@ try {
     'the page cannot read the app’s packs',
   );
   check(!site.seen.some((r) => r.path === '/popup'), 'the page cannot open windows');
-  check(!site.seen.some((r) => r.path === '/elsewhere'), 'the page cannot leave for another site');
+  const left = site.seen.filter((r) => r.path === '/elsewhere');
+  if (left.length > 0) console.log('Requests for /elsewhere:', JSON.stringify(left));
+  check(left.length === 0, 'the page cannot leave for another site');
 
   await s.click('[data-testid="map-page-stop"]');
   await waitForCard(s, 'open');

@@ -506,6 +506,11 @@ try {
       what: 'the demo game',
     },
   );
+  // The last game picked is saved a moment after; closing the app before
+  // that save ends would lose it.
+  await s.waitFor(`document.documentElement.dataset.saving === 'false'`, {
+    what: 'the last game picked to be saved',
+  });
   await sleep(500);
   await s.close();
   session = null;

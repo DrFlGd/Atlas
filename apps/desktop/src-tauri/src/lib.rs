@@ -858,6 +858,19 @@ pub(crate) fn with_webview2_env_args<'a, R: tauri::Runtime, M: Manager<R>>(
     }
 }
 
+/// Whether Microsoft Edge WebDriver started the app (the desktop window tests
+/// on Windows): it sets `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` and a profile
+/// of its own for every WebView2 the app makes, so a window that asks for a
+/// data folder and browser arguments of its own cannot be made ("the group
+/// or resource is not in the correct state"). Such windows then share the
+/// main window's settings through `with_webview2_env_args`. Never true on an
+/// ordinary start.
+pub(crate) fn webdriver_started() -> bool {
+    cfg!(windows)
+        && std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
+            .is_ok_and(|extra| !extra.trim().is_empty())
+}
+
 /// Elsewhere WebView2 is not used: the builder is returned as it is.
 #[cfg(not(windows))]
 pub(crate) fn with_webview2_env_args<'a, R: tauri::Runtime, M: Manager<R>>(

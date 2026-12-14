@@ -686,6 +686,8 @@ export class Session {
     const shown = await this.run(
       `return {
         address: location.href,
+        layer: document.querySelector('[data-testid="map-status"]')?.dataset.layer ?? null,
+        markers: document.querySelector('[data-testid="marker-count"]')?.textContent ?? null,
         notices: [...document.querySelectorAll('[data-testid="toast"], [role="alert"], [role="status"]')]
           .map((n) => n.textContent.trim()).filter(Boolean).slice(0, 8),
         dialogs: [...document.querySelectorAll('dialog[open], [role="dialog"]')]

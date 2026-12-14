@@ -981,11 +981,13 @@ impl Imports {
         // for long: page windows run without that slowing. Browser arguments
         // other than the app window's need a data folder of their own; every
         // page window shares this one (they are private windows anyway).
+        // Under the Windows window tests every window keeps the main
+        // window's settings instead (see `webdriver_started`).
         let builder = match page_window_data(app) {
-            Some(folder) if cfg!(windows) => builder
+            Some(folder) if cfg!(windows) && !crate::webdriver_started() => builder
                 .data_directory(folder)
                 .additional_browser_args(PAGE_WINDOW_BROWSER_ARGS),
-            _ => builder,
+            _ => crate::with_webview2_env_args(builder),
         };
         // A page's map only loads the images in its view: as large as the
         // screen allows while it is measured.
