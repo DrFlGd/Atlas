@@ -5,7 +5,7 @@
  */
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -331,6 +331,27 @@ export function windowIsOpen(title) {
 const escapeRegExp = (/** @type {string} */ text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
+ * On Windows, a build made for these tests (`ATLAS_E2E_DIALOG_BUILD` set
+ * when it was compiled) takes a dialog's answer from the file named in
+ * `ATLAS_E2E_DIALOG_ANSWER` instead of showing the system's dialog, which
+ * hosted runners could not be relied on to drive (see `window_test_answer`
+ * in the shell). True when the answer was given and taken that way.
+ * @param {string} title @param {string} path
+ */
+async function answerThroughFile(title, path) {
+  const file = process.env.ATLAS_E2E_DIALOG_ANSWER;
+  if (!windows || !file) return false;
+  await writeFile(file, path);
+  for (let start = Date.now(); Date.now() - start < 20_000; await sleep(200)) {
+    if (!existsSync(file)) {
+      console.log(`"${title}": the app took ${path} (the test build's stand-in for the dialog)`);
+      return true;
+    }
+  }
+  throw new Error(`The app did not ask for "${title}" (its answer ${path} was not taken)`);
+}
+
+/**
  * Waits for a native file dialog with this title, then types a path into it
  * and presses Enter, as a person would. On Linux (GTK) with xdotool: Ctrl+L
  * opens the location field in an open dialog; in a save dialog it selects
@@ -343,6 +364,7 @@ const escapeRegExp = (/** @type {string} */ text) => text.replace(/[.*+?^${}()|[
  * @param {boolean} [folder]
  */
 export async function answerFileDialog(title, path, env = process.env, folder = false) {
+  if (await answerThroughFile(title, path)) return;
   if (windows) {
     for (let start = Date.now(); !windowIsExactlyOpen(title); await sleep(250)) {
       if (Date.now() - start > 15_000) throw new Error(`No "${title}" dialog appeared`);
@@ -427,6 +449,7 @@ function windowIsExactlyOpen(title) {
  * @param {string} title @param {string} path @param {NodeJS.ProcessEnv} [env]
  */
 export async function answerFolderDialog(title, path, env = process.env) {
+  if (await answerThroughFile(title, path)) return;
   if (windows) {
     for (let start = Date.now(); !windowIsExactlyOpen(title); await sleep(250)) {
       if (Date.now() - start > 15_000) throw new Error(`No "${title}" dialog appeared`);

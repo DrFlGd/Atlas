@@ -225,11 +225,38 @@ pub(crate) fn file_dialog<R: Runtime>(webview: &Webview<R>, title: &str) -> File
 async fn chosen_file(
     pick: impl FnOnce(Box<dyn FnOnce(Option<FilePath>) + Send>),
 ) -> Option<FilePath> {
+    #[cfg(windows)]
+    if let Some(answer) = window_test_answer().await {
+        return answer;
+    }
     let (send, receive) = oneshot::channel();
     pick(Box::new(move |path| {
         let _ = send.send(path);
     }));
     receive.await.ok().flatten()
+}
+
+/// The answer the desktop window tests give a file or folder dialog on
+/// Windows, where driving the system's own dialog from a test proved
+/// unreliable on hosted runners (the Linux tests still answer the real GTK
+/// dialogs). Only in a build made for those tests: `ATLAS_E2E_DIALOG_BUILD`
+/// set when the app was compiled, which no release build sets; and only when
+/// the test names its answer file in `ATLAS_E2E_DIALOG_ANSWER`. The test
+/// writes the path chosen (an empty file closes the dialog) and the app
+/// takes it, waiting up to 15 seconds for it. `None`: show the real dialog.
+#[cfg(windows)]
+async fn window_test_answer() -> Option<Option<FilePath>> {
+    option_env!("ATLAS_E2E_DIALOG_BUILD")?;
+    let file = PathBuf::from(std::env::var_os("ATLAS_E2E_DIALOG_ANSWER")?);
+    for _ in 0..150 {
+        if let Ok(text) = std::fs::read_to_string(&file) {
+            let _ = std::fs::remove_file(&file);
+            let answer = text.trim();
+            return Some((!answer.is_empty()).then(|| FilePath::Path(PathBuf::from(answer))));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Some(None)
 }
 
 pub(crate) async fn chosen_path(

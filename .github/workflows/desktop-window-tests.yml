@@ -55,7 +55,14 @@ jobs:
       # The tests empty the app's own data folders of the runner's account
       # on Windows (see isolatedEnvironment in apps/desktop/e2e/webdriver.js).
       ATLAS_E2E_RESET_APP_DATA: '1'
+      # On Windows the app built here takes a file or folder dialog's answer
+      # from a file the test writes (commands.rs window_test_answer): hosted
+      # runners could not be relied on to drive the system's own dialogs.
+      # Release builds never set this. Linux answers the real GTK dialogs.
+      ATLAS_E2E_DIALOG_BUILD: '1'
     steps:
+      - name: Where the tests leave a dialog's answer
+        run: echo "ATLAS_E2E_DIALOG_ANSWER=$RUNNER_TEMP/atlas-dialog-answer.txt" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v6
