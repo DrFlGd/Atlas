@@ -694,7 +694,15 @@ export class Session {
   async waitFor(expression, { timeout = 30_000, what = expression } = {}) {
     let value;
     for (let start = Date.now(); Date.now() - start < timeout; await sleep(250)) {
-      value = await this.run(`return (${expression});`);
+      // Notices come and go: those seen while waiting are kept for the note below.
+      value = await this.run(
+        `const seen = (window.__atlasE2eNotices ??= new Set());
+        for (const n of document.querySelectorAll('[data-testid="toast"], [role="alert"], [role="status"]')) {
+          const text = n.textContent.trim();
+          if (text) seen.add(text);
+        }
+        return (${expression});`,
+      );
       if (value) return value;
     }
     // What the window shows, so a failure in CI (where its screenshots may
@@ -706,6 +714,7 @@ export class Session {
         markers: document.querySelector('[data-testid="marker-count"]')?.textContent ?? null,
         screens: [...document.querySelectorAll('[data-testid$="-screen"]')].map((n) => n.dataset.testid),
         text: (document.querySelector('main') ?? document.body).innerText.replace(/\\s+/g, ' ').slice(0, 400),
+        noticesSeen: [...(window.__atlasE2eNotices ?? [])].slice(-12),
         notices: [...document.querySelectorAll('[data-testid="toast"], [role="alert"], [role="status"]')]
           .map((n) => n.textContent.trim()).filter(Boolean).slice(0, 8),
         dialogs: [...document.querySelectorAll('dialog[open], [role="dialog"]')]

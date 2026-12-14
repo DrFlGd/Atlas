@@ -849,12 +849,22 @@ type WindowStart = ();
 pub(crate) fn with_webview2_env_args<'a, R: tauri::Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
 ) -> WebviewWindowBuilder<'a, R, M> {
+    match webview2_env_args() {
+        Some(args) => builder.additional_browser_args(&args),
+        None => builder,
+    }
+}
+
+/// The browser arguments `with_webview2_env_args` gives a window: wry's own
+/// defaults followed by the variable's, or none without it.
+#[cfg(windows)]
+pub(crate) fn webview2_env_args() -> Option<String> {
     match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
-        Ok(extra) if !extra.trim().is_empty() => builder.additional_browser_args(&format!(
+        Ok(extra) if !extra.trim().is_empty() => Some(format!(
             "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {}",
             extra.trim()
         )),
-        _ => builder,
+        _ => None,
     }
 }
 
