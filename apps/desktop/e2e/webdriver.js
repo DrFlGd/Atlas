@@ -5,6 +5,7 @@
  */
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -93,7 +94,9 @@ export async function appIdentifier() {
  * @returns {Promise<Environment>}
  */
 export async function isolatedEnvironment() {
-  const root = await mkdtemp(join(tmpdir(), 'atlas-e2e-'));
+  // The long form of the path: Windows runners give TEMP as an 8.3 short
+  // name (C:\Users\RUNNER~1\…), which a person's own folders never are.
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), 'atlas-e2e-')));
   const identifier = await appIdentifier();
   if (windows) {
     const local = process.env.LOCALAPPDATA;
