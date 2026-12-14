@@ -319,7 +319,10 @@ pub fn read_checks(folder: &Path, name: &str) -> Result<Option<String>, String> 
     }
     let mut bytes = Vec::new();
     fs::File::open(&path)
-        .and_then(|file| file.take(MAX_CHECKS_INDEX_BYTES + 1).read_to_end(&mut bytes))
+        .and_then(|file| {
+            file.take(MAX_CHECKS_INDEX_BYTES + 1)
+                .read_to_end(&mut bytes)
+        })
         .map_err(|error| format!("The checks cannot be read: {error}"))?;
     if bytes.len() as u64 > MAX_CHECKS_INDEX_BYTES {
         return Ok(None);

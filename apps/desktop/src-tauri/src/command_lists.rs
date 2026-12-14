@@ -360,6 +360,8 @@ fn the_small_window_on_top_is_granted_only_what_showing_a_game_takes() {
         "library_list",
         "own_pages_read",
         "own_pages_write",
+        "progress_file_sync",
+        "app_log_error",
         "companion_close",
         "companion_click_through",
     ] {

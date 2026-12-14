@@ -29,6 +29,7 @@ import { startWindowSync } from './state/windowSync';
 import { reloadShownGame, switchGame, switchProfile } from './state/actions';
 import { savePending } from './state/services';
 import { CompanionBar, ClickThroughNote } from './touch/Companion';
+import { SectionBoundary } from './components/SectionBoundary';
 
 /** This window is the small window that stays on top (see `state/companion.ts`). */
 const COMPANION = isCompanion();
@@ -219,7 +220,11 @@ export function App() {
         </main>
       }
     >
-      {COMPANION ? <CompanionBar /> : null}
+      {COMPANION ? (
+        <SectionBoundary part="Keep on top">
+          <CompanionBar />
+        </SectionBoundary>
+      ) : null}
       <TouchShell key={input} input={input} handheld={handheld} />
       {COMPANION ? null : <ClickThroughNote />}
     </Suspense>

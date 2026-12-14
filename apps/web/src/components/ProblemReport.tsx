@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { desktop } from '../desktop';
+import { isCompanion } from '../state/companion';
 import type { ImportJob } from '../state/importJobs';
 import {
   PROBLEM_REPORT_BUTTON,
@@ -11,7 +12,9 @@ import { UiIcon } from './icons';
 
 /**
  * "Save a problem report…" (see `state/problemReport.ts`), with the line it
- * comes to under it. Only in the desktop apps, which save files.
+ * comes to under it. Only in the desktop apps, which save files, and not
+ * in the small window that stays on top, which opens no file dialog (the
+ * main window's Settings has it).
  */
 export function ProblemReportButton({
   screen,
@@ -36,7 +39,7 @@ export function ProblemReportButton({
     | { kind: 'saved'; line: string }
     | { kind: 'failed'; message: string }
   >({ kind: 'idle' });
-  if (!desktop?.safety) return null;
+  if (!desktop?.safety || isCompanion()) return null;
   const save = () => {
     setState({ kind: 'saving' });
     saveProblemReport(screen, { game, job }).then(
@@ -91,7 +94,7 @@ export function ProblemReportButton({
  * what it holds.
  */
 export function ProblemReportSetting() {
-  if (!desktop?.safety) return null;
+  if (!desktop?.safety || isCompanion()) return null;
   return (
     <section
       className="settings-group"

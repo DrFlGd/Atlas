@@ -5,7 +5,7 @@ import { ProblemReportButton } from './ProblemReport';
 /**
  * A part of the app that may stop working on its own (Map, Guides, Lists,
  * Progress, Library, Settings, Downloads, an import's page, Site rules,
- * the Offline site): an error while it draws shows "This part stopped
+ * the Offline site, the bar of the small window that stays on top): an error while it draws shows "This part stopped
  * working" in its place, with "Reload it" and "Save a problem report…",
  * while the rest of the window keeps working. The error is written to the
  * activity log with the part's name (`appErrors.ts`).
@@ -26,7 +26,8 @@ export type SectionPart =
   | 'Downloads'
   | 'Import page'
   | 'Site rules'
-  | 'Offline site';
+  | 'Offline site'
+  | 'Keep on top';
 
 /**
  * The key a test sets in the window's session storage to make one part

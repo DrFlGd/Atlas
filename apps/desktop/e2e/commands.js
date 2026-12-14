@@ -43,6 +43,7 @@ const NOT_CALLED = /** @type {Record<string, string>} */ ({
   packfile_pick_copy: 'opens a native open dialog',
   map_picture_pick: 'opens a native open dialog',
   list_file_open: 'opens a native open dialog',
+  table_file_open: 'opens a native open dialog',
   own_picture_pick: 'opens a native open dialog',
   guidebook_pick: 'opens a native open dialog',
   sites_pick: 'opens a native open dialog',
