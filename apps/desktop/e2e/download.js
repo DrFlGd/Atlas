@@ -525,6 +525,8 @@ try {
     })
     .catch(async (error) => {
       console.log('Stored after the restart:', await storedPack(s).catch(String));
+      const lines = (await readFile(logFile, 'utf8').catch(() => '')).trim().split('\n');
+      console.log(`The activity log's last lines:\n${lines.slice(-30).join('\n')}`);
       throw error;
     });
   check((await gameId(s)) === 'demo', 'the last game picked is shown after a restart');

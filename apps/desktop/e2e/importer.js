@@ -534,6 +534,9 @@ try {
     });
     await sleep(1500);
     desktopPicture('importer-14-offline-site');
+    await s.waitFor(`document.querySelector('[data-testid="guides-offline-pop-out"]')`, {
+      what: 'the offline site’s Pop out button',
+    });
     await s.click('[data-testid="guides-offline-pop-out"]');
     await s.waitFor(`document.querySelector('[data-testid="guides-offline-out"]')`, {
       what: 'the offline site to be shown in its own window',
