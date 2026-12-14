@@ -419,32 +419,47 @@ function windowIsExactlyOpen(title) {
 /**
  * Chooses a folder in a native folder dialog, as a person would by typing
  * its path. On Linux, Enter accepts the completed path and opens the folder
- * in the dialog, and the Open button (Alt+O) chooses it. On Windows, Enter
- * in the folder box chooses the folder; when the dialog went into the
- * folder instead, Enter again chooses it.
+ * in the dialog, and the Open button (Alt+O) chooses it. On Windows, UI
+ * Automation puts the path in the folder box and presses Select Folder.
  * @param {string} title @param {string} path @param {NodeJS.ProcessEnv} [env]
  */
 export async function answerFolderDialog(title, path, env = process.env) {
-  await answerFileDialog(title, path, env, true);
   if (windows) {
-    for (let tries = 0; tries < 2; tries++) {
-      await sleep(1000);
-      if (!windowIsExactlyOpen(title)) return;
-      // Enter went into the folder instead of choosing it: press the
-      // dialog's own Select Folder button (its OK button, id 1), which
-      // chooses the folder the dialog shows.
-      console.log(`The "${title}" dialog is still open: pressing its Select Folder button`);
-      powershell(
-        `${USER32}
-        $dialog = [AtlasWindows]::Find($env:ATLAS_E2E_TITLE, $true)
-        [void][AtlasWindows]::PostMessage([AtlasWindows]::GetDlgItem($dialog, 1), 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)`,
-        { ATLAS_E2E_TITLE: title },
-      );
+    for (let start = Date.now(); !windowIsExactlyOpen(title); await sleep(250)) {
+      if (Date.now() - start > 15_000) throw new Error(`No "${title}" dialog appeared`);
     }
-    await sleep(1000);
+    await sleep(700);
+    // UI Automation, not keys: the path goes into the dialog's name box
+    // (id 1152) and its Select Folder button (id 1) is pressed, whatever
+    // has the focus. If the first press only went into the folder, the
+    // second chooses the folder the dialog then shows.
+    for (let tries = 0; tries < 3 && windowIsExactlyOpen(title); tries++) {
+      const said = powershell(
+        `${USER32}
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $A = [System.Windows.Automation.AutomationElement]
+        $scope = [System.Windows.Automation.TreeScope]::Descendants
+        $root = $A::FromHandle([AtlasWindows]::Find($env:ATLAS_E2E_TITLE, $true))
+        $box = $root.FindFirst($scope, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, '1152')))
+        if ($box -ne $null -and $env:ATLAS_E2E_TRY -eq '0') {
+          $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($env:ATLAS_E2E_PATH)
+        }
+        $button = $root.FindFirst($scope, (New-Object System.Windows.Automation.AndCondition(
+          (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, '1')),
+          (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))))
+        if ($button -eq $null) { 'no Select Folder button' } else {
+          $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          "pressed Select Folder (name box found: $($box -ne $null))"
+        }`,
+        { ATLAS_E2E_TITLE: title, ATLAS_E2E_PATH: path, ATLAS_E2E_TRY: String(tries) },
+      );
+      console.log(`"${title}" dialog: ${said}`);
+      await sleep(1000);
+    }
     if (windowIsExactlyOpen(title)) throw new Error(`The "${title}" dialog did not choose ${path}`);
     return;
   }
+  await answerFileDialog(title, path, env, true);
   const run = promisify(execFile);
   for (const key of ['Return', 'alt+o']) {
     await sleep(1000);
