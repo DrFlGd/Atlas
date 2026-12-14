@@ -444,10 +444,16 @@ export async function answerFolderDialog(title, path, env = process.env) {
         if ($box -ne $null -and $env:ATLAS_E2E_TRY -eq '0') {
           $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($env:ATLAS_E2E_PATH)
         }
-        $button = $root.FindFirst($scope, (New-Object System.Windows.Automation.AndCondition(
-          (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, '1')),
-          (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))))
-        if ($button -eq $null) { 'no Select Folder button' } else {
+        $button = $root.FindFirst($scope, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, '1')))
+        if ($button -eq $null) { $button = $root.FindFirst($scope, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Select Folder'))) }
+        if ($button -eq $null -and $box -ne $null) {
+          Add-Type -AssemblyName System.Windows.Forms
+          [void][AtlasWindows]::SetForegroundWindow([AtlasWindows]::Find($env:ATLAS_E2E_TITLE, $true))
+          $box.SetFocus()
+          Start-Sleep -Milliseconds 300
+          [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+          'no Select Folder button: pressed Enter in the name box'
+        } elseif ($button -eq $null) { 'no Select Folder button and no name box' } else {
           $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
           "pressed Select Folder (name box found: $($box -ne $null))"
         }`,
