@@ -484,7 +484,10 @@ try {
     'one game with two maps in the Library',
   );
   check(
-    (await readdir(maps)).filter((name) => name.startsWith('test-valley')).length === 1,
+    // The game's progress file and its backups folder stand beside its folder.
+    (await readdir(maps)).filter(
+      (name) => name.startsWith('test-valley') && !/\.progress[.-]/.test(name),
+    ).length === 1,
     'both maps are in one pack folder',
   );
   await s.screenshot('import-5-second-map');
