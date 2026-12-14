@@ -16,7 +16,8 @@
 //! in the apps' working folders (`.importing-*`, only while nothing is being
 //! read or downloaded) and half-written files (`*.part`). Never the
 //! person's own files (`*.my-*.json`, `*.guide-links.json`,
-//! `game-groups.json`, `*.my-pictures`, `<game>.progress*.json`), never a
+//! `game-groups.json`, `*.my-pictures`, `<game>.progress*` with its lock,
+//! backups folder and half-written file), never a
 //! game, and never anything it does not recognise.
 
 use std::{
@@ -256,7 +257,10 @@ pub fn is_own_file(name: &str) -> bool {
         || lower.ends_with(".guide-links.json")
         || lower == "game-groups.json"
         || lower.ends_with(".my-pictures")
-        || (lower.contains(".progress") && lower.ends_with(".json"))
+        // A game's progress file and what goes with it: its lock, its
+        // backups folder, a file kept aside as unreadable and the
+        // half-written file of a write under way (see `progressfile.rs`).
+        || lower.contains(".progress")
 }
 
 fn bytes_of(path: &Path) -> u64 {
@@ -467,9 +471,20 @@ mod tests {
             "game-groups.json",
             "lantern-quest.progress.json",
             "lantern-quest.progress-2.json",
+            "lantern-quest.progress.lock",
+            "lantern-quest.progress.20261201T000000000Z.unreadable.json",
+            "lantern-quest.progress-backups/lantern-quest.progress.20261201T000000000Z.json",
+            "gone-game.progress.json",
+            ".lantern-quest.progress.json.part",
         ] {
             file(&maps.join(own), 5);
         }
+        fs::File::options()
+            .write(true)
+            .open(maps.join(".lantern-quest.progress.json.part"))
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3_600))
+            .unwrap();
         fs::create_dir_all(maps.join("lantern-quest.my-pictures")).unwrap();
         file(&maps.join("lantern-quest.my-pictures/p.jpg"), 5);
         // Things it does not know: left alone.
@@ -524,6 +539,8 @@ mod tests {
                 "notes.txt".to_owned(),
                 "../outside".to_owned(),
                 ".previous-copies/gone-game".to_owned(),
+                "lantern-quest.progress-backups".to_owned(),
+                ".lantern-quest.progress.json.part".to_owned(),
             ],
             &known,
             false,
@@ -531,7 +548,13 @@ mod tests {
         assert_eq!(freed, 4_000 + 300 + 50);
         assert_eq!(
             kept,
-            vec!["lantern-quest.my-notes.json", "notes.txt", "../outside"]
+            vec![
+                "lantern-quest.my-notes.json",
+                "notes.txt",
+                "../outside",
+                "lantern-quest.progress-backups",
+                ".lantern-quest.progress.json.part",
+            ]
         );
         assert!(!maps.join(".importing-videos/v-123").exists());
         assert!(!maps.join(".previous-copies").exists());
@@ -540,6 +563,11 @@ mod tests {
             "lantern-quest.guide-links.json",
             "game-groups.json",
             "lantern-quest.progress.json",
+            "lantern-quest.progress.lock",
+            "lantern-quest.progress.20261201T000000000Z.unreadable.json",
+            "lantern-quest.progress-backups/lantern-quest.progress.20261201T000000000Z.json",
+            "gone-game.progress.json",
+            ".lantern-quest.progress.json.part",
             "lantern-quest.my-pictures/p.jpg",
             "notes.txt",
             "some-folder/thing.bin",

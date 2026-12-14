@@ -12,6 +12,8 @@ import { followArrivals } from './state/packArrivals';
 import { followKeptPacks } from './state/keptPacks';
 import { startUpdateCheck } from './state/updates';
 import { loadOwnNotes } from './state/ownNotes';
+// Each game's progress kept as a file in the maps folder, where the shell offers it.
+import './state/progressFile';
 import { loadOwnRoutes } from './state/ownRoutes';
 import { loadOwnPages } from './state/ownPages';
 import { loadOwnLists } from './state/ownLists';

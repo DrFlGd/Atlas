@@ -73,6 +73,7 @@ pub mod picked;
 mod picturecuts;
 #[cfg(feature = "downloads")]
 pub mod previous;
+pub mod progressfile;
 // Pack files opened from the file manager or a second start, and noticed
 // as they arrive, change or go.
 pub mod receive;
@@ -231,9 +232,15 @@ macro_rules! viewer_commands {
             owngame_commands::own_routes_delete,
             commands::list_file_save,
             commands::list_file_open,
+            commands::table_file_save,
+            commands::table_file_open,
             guidelinks::guide_links_read,
             guidelinks::guide_links_write,
             guidelinks::guide_links_delete,
+            progressfile::progress_file_sync,
+            progressfile::progress_file_backups,
+            progressfile::progress_file_backup_read,
+            progressfile::progress_file_delete,
             gamegroups::game_groups_read,
             gamegroups::game_groups_write,
             ownpictures::own_pictures_read,

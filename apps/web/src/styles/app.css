@@ -1718,6 +1718,42 @@ th[aria-sort='descending'] .table-sort-arrow::after {
   accent-color: var(--atlas-accent);
 }
 
+/* Export to a spreadsheet (TablesDialog.tsx). */
+.tables-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.tables-rows {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--atlas-border);
+  border-radius: var(--atlas-radius);
+  overflow: hidden;
+}
+
+.tables-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+
+.tables-row + .tables-row {
+  border-top: 1px solid var(--atlas-border);
+}
+
+.tables-row-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
 .error-text {
   margin: 10px 0 0;
   white-space: pre-wrap;

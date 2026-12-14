@@ -381,6 +381,13 @@ export interface DesktopInfo {
    * Absent counts as true.
    */
   progressFiles?: boolean;
+  /**
+   * Each game's progress is also kept as a file in the maps folder
+   * (`<game id>.progress.json`, see `progressFile`), with dated backups,
+   * shared by the apps that share the folder. Absent (an older shell)
+   * counts as false: progress is then kept in the app's own storage only.
+   */
+  progressFile?: boolean;
   /** Web pages can be opened for importers. False in the Android app. Absent counts as true. */
   imports?: boolean;
   /**
@@ -2067,6 +2074,27 @@ export interface VideoProgress {
   stage: string;
 }
 
+/** What merging a game's progress with its file did (see `progressFile.sync`). */
+export interface ProgressFileSynced {
+  /** The file's text now. */
+  contents: string;
+  written: boolean;
+  /** A newer Atlas wrote the file: it was read and not written. */
+  newer: boolean;
+  /** The name an unreadable file was kept aside under. */
+  setAside: string | null;
+  /** The name of the backup kept this time. */
+  backup: string | null;
+}
+
+/** One backup of a game's progress file. */
+export interface ProgressFileBackup {
+  name: string;
+  /** When it was kept (ISO 8601). */
+  savedAt: string;
+  bytes: number;
+}
+
 export interface DesktopBridge {
   info(): Promise<DesktopInfo>;
   /** Opens an http or https link in the system browser. */
@@ -2728,6 +2756,30 @@ export interface DesktopBridge {
     /** Asks for a file and reads it. Null when the dialog was closed. */
     open(): Promise<{ name: string; contents: string } | null>;
   };
+  /** A game's locations, types or lists as a spreadsheet (CSV) or JSON, and a spreadsheet of locations to add. */
+  tableFiles: {
+    /** Asks where to save, then saves. Null when the dialog was closed. */
+    save(suggestedName: string, contents: string): Promise<{ name: string } | null>;
+    /** Asks for a file and reads it. Null when the dialog was closed. */
+    open(): Promise<{ name: string; contents: string } | null>;
+  };
+  /**
+   * Each game's progress as a file in the maps folder, with dated backups
+   * (see `progressFile` in `DesktopInfo` and `state/progressFile.ts`).
+   */
+  progressFile: {
+    /**
+     * Merges the game's records as this app has them (a progress file's
+     * text) with the file, writes the result and answers it.
+     */
+    sync(gameId: string, contents: string, forceBackup: boolean): Promise<ProgressFileSynced>;
+    /** The backups of a game's file, newest first. */
+    backups(gameId: string): Promise<ProgressFileBackup[]>;
+    /** The text of one backup. */
+    readBackup(gameId: string, name: string): Promise<string>;
+    /** Deletes a game's file and its backups. Whether there was a file. */
+    delete(gameId: string): Promise<boolean>;
+  };
   /**
    * The shell's events. Each resolves to a function that stops listening;
    * outside the shell, or without events, nothing ever comes.
@@ -3285,6 +3337,17 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
     listFiles: {
       save: (suggestedName, contents) => call('list_file_save', { suggestedName, contents }),
       open: () => call('list_file_open'),
+    },
+    tableFiles: {
+      save: (suggestedName, contents) => call('table_file_save', { suggestedName, contents }),
+      open: () => call('table_file_open'),
+    },
+    progressFile: {
+      sync: (gameId, contents, forceBackup) =>
+        call('progress_file_sync', { gameId, contents, forceBackup }),
+      backups: (gameId) => call('progress_file_backups', { gameId }),
+      readBackup: (gameId, name) => call('progress_file_backup_read', { gameId, name }),
+      delete: (gameId) => call('progress_file_delete', { gameId }),
     },
     events: {
       libraryChanged: (handler) =>

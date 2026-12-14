@@ -1,5 +1,6 @@
 import { checklistTally, tallyStates, type ChecklistEntry, type ChecklistTally } from '@atlas/core';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { TablesDialog } from '../components/TablesDialog';
 import { UiIcon } from '../components/icons';
 import { openChecklist, openGuide } from '../state/checklists';
 import { numberFormat } from '../state/derived';
@@ -53,6 +54,8 @@ export function ListsHome({ game }: { game: LoadedGame }) {
     [ownLists, game],
   );
   const last = lastId ? listById(game, lastId) : undefined;
+  const [exporting, setExporting] = useState(false);
+  const allLists = useMemo(() => [...ownEntries, ...checklists], [ownEntries, checklists]);
 
   const listRow = (entry: ChecklistEntry) => (
     <li key={entry.checklist.id}>
@@ -69,6 +72,18 @@ export function ListsHome({ game }: { game: LoadedGame }) {
             {profile ? ` · ${profile}` : ''}
           </p>
         </div>
+        <button
+          type="button"
+          className="touch-icon-button"
+          aria-label="Export to a spreadsheet"
+          title="Export the locations, types and lists to a spreadsheet"
+          data-testid="lists-export"
+          onClick={() => {
+            setExporting(true);
+          }}
+        >
+          <UiIcon name="download" size={22} strokeWidth={1.8} />
+        </button>
         <button
           type="button"
           className="touch-icon-button"
@@ -144,6 +159,15 @@ export function ListsHome({ game }: { game: LoadedGame }) {
           </section>
         ) : null}
       </div>
+      {exporting ? (
+        <TablesDialog
+          game={game}
+          lists={allLists}
+          onClose={() => {
+            setExporting(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

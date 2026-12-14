@@ -172,6 +172,10 @@ export async function loadGame(
     const search = new SearchIndex(pack);
     const checklists = new ChecklistIndex(pack, (id) => counter.isTrackable(id));
 
+    // What another app wrote to the game's progress file, first, so a
+    // first profile is made only when neither app has one.
+    await syncProgressFile(gameId);
+    if (token !== loadToken) return false;
     let profiles = await store.listProfiles(gameId);
     if (profiles.length === 0) {
       const first = newProfile(gameId, 'Playthrough 1', clock());
@@ -403,6 +407,18 @@ export function jumpToNearestUnfound(): void {
 }
 
 /**
+ * What brings a game's progress up to date with its progress file before
+ * it is read (see `progressFile.ts`, which gives it, so this file need not
+ * import it). Never fails: a problem is said by the giver.
+ */
+let syncProgressFile: (gameId: string) => Promise<void> = () => Promise.resolve();
+
+/** Says how a game's progress file is merged in before its progress is read. */
+export function provideProgressFileSync(sync: (gameId: string) => Promise<void>): void {
+  syncProgressFile = sync;
+}
+
+/**
  * The locations of a game with a note of the person's own (see
  * `ownNotes.ts`, which gives it, so this file need not import it).
  */
@@ -620,6 +636,20 @@ async function refreshProfiles(activeId?: string): Promise<void> {
     undo: active.id === get().profileId ? get().undo : [],
   });
   saveSetting(SETTINGS.profile(gameId), active.id);
+}
+
+/**
+ * Reads the progress, profiles and presets of the game shown again, after
+ * its progress file brought changes from another app or a backup: where
+ * the person is stays, and Undo keeps what it can take back.
+ */
+export async function reloadShownProgress(gameId: string): Promise<void> {
+  const { game } = get();
+  if (game?.pack.manifest.gameId !== gameId) return;
+  const userPresets = await progressStore().listPresets(gameId);
+  if (get().game !== game) return;
+  set({ userPresets: sortByName(userPresets) });
+  await refreshProfiles();
 }
 
 export async function switchProfile(id: string): Promise<void> {
