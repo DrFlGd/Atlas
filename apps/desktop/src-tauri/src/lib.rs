@@ -865,6 +865,7 @@ pub(crate) fn with_webview2_env_args<'a, R: tauri::Runtime, M: Manager<R>>(
 /// or resource is not in the correct state"). Such windows then share the
 /// main window's settings through `with_webview2_env_args`. Never true on an
 /// ordinary start.
+#[cfg(desktop)]
 pub(crate) fn webdriver_started() -> bool {
     cfg!(windows)
         && std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
