@@ -937,6 +937,140 @@ export interface OfflineReportAsk {
 }
 
 /** A report of an offline copy, saved (`SavedReport` of the shell). */
+/** One error the web app met (see `state/appErrors.ts`). */
+export interface AppErrorEntry {
+  /** ISO 8601 UTC. */
+  at: string;
+  /** The screen it came from. */
+  screen: string;
+  message: string;
+}
+
+/** The site's rules file in use, for a problem report of an import. */
+export interface ProblemRules {
+  name: string;
+  own: boolean;
+  key: string;
+  minor: number | null;
+  comesWith: string | null;
+  text: string;
+}
+
+/** What the web app gives for "Save a problem report…" (`problemreport.rs`). */
+export interface ProblemAsk {
+  /** The screen it was saved from. */
+  screen: string;
+  /** What the web view says it is, when the shell cannot tell. */
+  webView: string;
+  errors: AppErrorEntry[];
+  /** For a report of an import (a build with downloads). */
+  import?: {
+    packId: string;
+    title: string;
+    address: string;
+    rules: ProblemRules | null;
+    /** Its entry of the job list. */
+    job: unknown;
+    /** What the report of its offline copy needs, when it keeps one. */
+    offline: OfflineReportAsk | null;
+  };
+}
+
+/** What a problem report came to. */
+export interface SavedProblemReport {
+  /** The file's name. */
+  name: string;
+  /** The files in it. */
+  files: string[];
+  bytes: number;
+}
+
+/** Why an earlier copy of a game was kept. */
+export type PreviousCopyWhy = 'session' | 'rebuild' | 'back';
+
+/** What a game holds, in numbers. */
+export interface CopyCounts {
+  pages: number;
+  pictures: number;
+  locations: number;
+  maps: number;
+}
+
+/** One earlier copy of a game (`previous.rs`). */
+export interface PreviousCopy {
+  /** What going back to it names. */
+  name: string;
+  keptAt: string;
+  why: PreviousCopyWhy;
+  counts: CopyCounts;
+  bytes: number;
+  /** The room it takes beyond the game itself. */
+  extraBytes: number;
+  /** Its files are hard links to the game's (false: copied). */
+  linked: boolean;
+}
+
+export interface PreviousCopies {
+  /** Newest first. */
+  copies: PreviousCopy[];
+  current: CopyCounts;
+}
+
+export interface WentBack {
+  wentBack: { undo: string; counts: CopyCounts };
+  listing: Listing;
+}
+
+/** How much room a game takes, by part, in bytes (`storage.rs`). */
+export interface GameStorage {
+  pages: number;
+  pictures: number;
+  mapImages: number;
+  videos: number;
+  offline: number;
+  look: number;
+  previous: number;
+  other: number;
+  total: number;
+  files: number;
+  /** Measuring was stopped: the figures are what was counted until then. */
+  stopped: boolean;
+}
+
+/** A file or folder of the maps folder no game uses. */
+export interface Leftover {
+  name: string;
+  kind: 'previousCopies' | 'removing' | 'unfinished' | 'part';
+  bytes: number;
+}
+
+export interface LeftoversRemoved {
+  freed: number;
+  kept: string[];
+}
+
+/** Crashes, problem reports, earlier copies and the room games take. */
+export interface SafetyBridge {
+  /** Writes an error of the web app to the activity log; false when the log left it out (said lately). */
+  logError: (level: 'warn' | 'error', screen: string, message: string) => Promise<boolean>;
+  /** "Save a problem report…": asks where, then saves. Null when the dialog was closed. */
+  saveReport: (suggestedName: string, ask: ProblemAsk) => Promise<SavedProblemReport | null>;
+  /** A build with downloads only, as the rest. */
+  keepCopy?: (
+    packId: string,
+    why: 'session' | 'rebuild',
+    keep: number,
+  ) => Promise<PreviousCopy | null>;
+  listCopies?: (packId: string) => Promise<PreviousCopies>;
+  goBack?: (packId: string, name: string, keep: number) => Promise<WentBack>;
+  removeCopies?: (packId: string, name: string | null) => Promise<number>;
+  measure?: (packId: string) => Promise<GameStorage>;
+  cancelMeasure?: (packId: string | null) => Promise<void>;
+  leftovers?: (busy: boolean) => Promise<Leftover[]>;
+  removeLeftovers?: (names: readonly string[], busy: boolean) => Promise<LeftoversRemoved>;
+  removeOfflineCopy?: (packId: string) => Promise<number>;
+}
+
 export interface SavedOfflineReport {
   /** The file's name. */
   name: string;
@@ -2261,6 +2395,8 @@ export interface DesktopBridge {
   activityLog: {
     read(): Promise<RecentLog>;
   };
+  /** Crashes, problem reports, earlier copies and the room games take (optional in stand-ins). */
+  safety?: SafetyBridge;
   /** Game saves, read-only: the shell reads only where the person chose. */
   saves: {
     /** Where a game keeps its saves (under Documents), with the saves there. */
@@ -2967,6 +3103,28 @@ export function createBridge(invoke: Invoke, listen: Listen = noEvents): Desktop
     },
     activityLog: {
       read: () => call('activity_log_read'),
+    },
+    safety: {
+      logError: (level, screen, message) => call('app_log_error', { level, screen, message }),
+      saveReport: (suggestedName, ask) => call('problem_report_save', { suggestedName, ask }),
+      ...(__ATLAS_DOWNLOADS__
+        ? {
+            keepCopy: (packId: string, why: 'session' | 'rebuild', keep: number) =>
+              call<PreviousCopy | null>('previous_copy_keep', { packId, why, keep }),
+            listCopies: (packId: string) => call<PreviousCopies>('previous_copy_list', { packId }),
+            goBack: (packId: string, name: string, keep: number) =>
+              call<WentBack>('previous_copy_restore', { packId, name, keep }),
+            removeCopies: (packId: string, name: string | null) =>
+              call<number>('previous_copy_remove', { packId, name }),
+            measure: (packId: string) => call<GameStorage>('storage_measure', { packId }),
+            cancelMeasure: (packId: string | null) =>
+              call<null>('storage_cancel', { packId }).then(() => undefined),
+            leftovers: (busy: boolean) => call<Leftover[]>('storage_leftovers', { busy }),
+            removeLeftovers: (names: readonly string[], busy: boolean) =>
+              call<LeftoversRemoved>('storage_remove_leftovers', { names, busy }),
+            removeOfflineCopy: (packId: string) => call<number>('offline_copy_remove', { packId }),
+          }
+        : {}),
     },
     saves: {
       defaultFolder: (game) => call('saves_default_folder', { game }),

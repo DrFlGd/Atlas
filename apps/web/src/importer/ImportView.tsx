@@ -43,6 +43,7 @@ import { loadImportVideos, useImportVideoRows, videoCounts } from '../state/impo
 import { usePageVideos } from '../state/pageVideos';
 import type { WikiFailure } from '../state/wikiNotes';
 import { ReaderRows } from './DownloadsScreen';
+import { PreviousCopyCard, ProblemReportCard, StorageCard } from './SafetyCards';
 import { SiteSettingsTab } from './SiteSettingsTab';
 import { VideosTab } from './VideosTab';
 import {
@@ -703,6 +704,9 @@ function Overview({
           </Card>
         ) : null}
         {downloads ? <OfflineReportCard row={row} /> : null}
+        {downloads ? <PreviousCopyCard row={row} /> : null}
+        {downloads ? <StorageCard row={row} /> : null}
+        <ProblemReportCard row={row} />
         <Card label="Pack file" testId="import-pack-card">
           <div className="imp-heading imp-heading-2">
             <UiIcon name="cube" size={18} />

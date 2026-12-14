@@ -3405,3 +3405,43 @@ button.games-heading-button:hover {
 .type-look-button:focus-visible {
   color: var(--atlas-text);
 }
+
+/* A part of the window that stopped working (see `SectionBoundary.tsx`). */
+.section-stopped {
+  margin: 24px auto;
+  max-width: 560px;
+  padding: 20px 24px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 12px;
+  background: var(--atlas-surface);
+  color: var(--atlas-text);
+}
+
+.section-stopped h2 {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+}
+
+.section-stopped p {
+  margin: 0 0 14px;
+  color: var(--atlas-muted);
+}
+
+.section-stopped .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* "Save a problem report…" and the line it comes to. */
+.problem-report {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.problem-report-line {
+  flex-basis: 100%;
+}

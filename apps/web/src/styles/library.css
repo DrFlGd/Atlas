@@ -2772,3 +2772,67 @@
   width: 100%;
   font-family: var(--atlas-mono);
 }
+
+/* Storage, in the Library of the Importer (see `SafetySettings.tsx`). */
+.library-storage {
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--atlas-border);
+  border-radius: 12px;
+  background: var(--atlas-surface);
+}
+
+.library-storage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.library-storage-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.library-storage-list {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.library-storage-head .imp-grow {
+  flex: 1 1 0;
+}
+
+.library-storage-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 0 10px;
+  align-items: baseline;
+}
+
+.library-storage-list li .muted {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  font-size: 0.85em;
+}
+
+.library-storage-list code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.safety-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--atlas-border-strong);
+  border-radius: 8px;
+  background: var(--atlas-surface-raised);
+}
+
+.safety-confirm p {
+  margin: 0 0 8px;
+}

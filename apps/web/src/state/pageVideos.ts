@@ -1171,6 +1171,58 @@ async function keepVideo(
   }
 }
 
+/**
+ * The pack's videos without those its pages show that were downloaded
+ * (each one with a file and the addresses pages link to it by), and the
+ * files to remove: their files and captions. Videos of a video guide stay.
+ */
+export function withoutPageVideos(videos: readonly Video[]): { videos: Video[]; remove: string[] } {
+  const gone = videos.filter((one) => one.file && one.pageLinks && one.pageLinks.length > 0);
+  const kept = videos.filter((one) => !gone.includes(one));
+  const named = new Set(
+    kept.flatMap((one) => [one.file, ...(one.subtitles ?? []).map((subtitle) => subtitle.file)]),
+  );
+  const remove = gone
+    .flatMap((one) => [one.file, ...(one.subtitles ?? []).map((subtitle) => subtitle.file)])
+    .filter((file): file is string => typeof file === 'string' && !named.has(file));
+  return { videos: kept, remove: [...new Set(remove)] };
+}
+
+/**
+ * "Remove the videos" (Storage, the Importer): the videos the pages of the
+ * game `packId` show that were downloaded are removed, so its pages show
+ * their links again; they can be downloaded again from its Videos tab.
+ * Videos of a video guide stay. In the game's turn. Answers how many went.
+ */
+export async function removePageVideos(packId: string): Promise<number> {
+  const shell = desktop;
+  if (!shell) throw new Error('This app does not keep videos.');
+  const turn = packTurn(packId);
+  await turn.ready;
+  try {
+    const listed = useAtlas.getState().library?.packs.find((pack) => pack.id === packId);
+    if (!listed) throw new Error('The game is not in the maps folder any more.');
+    const pack = (await loadPack(listed.url)).data;
+    const before = pack.videos ?? [];
+    const { videos, remove } = withoutPageVideos(before);
+    const gone = before.length - videos.length;
+    if (gone === 0) return 0;
+    PACK_COLLECTIONS.videos.schema.parse(videos);
+    const listing = await shell.videos.keep({
+      packId,
+      files: { [PACK_COLLECTIONS.videos.file]: `${JSON.stringify(videos, null, 2)}\n` },
+      videoFiles: [],
+      ...(remove.length > 0 ? { removeFiles: remove } : {}),
+    });
+    notePackSaved(packId);
+    applyListing(listing);
+    packWritten(packId);
+    return gone;
+  } finally {
+    turn.done();
+  }
+}
+
 /** For tests: the run's own state, as it is when the app starts. */
 export function resetPageVideos(): void {
   holds = 0;

@@ -152,16 +152,31 @@ export function reportSavedLine(saved: SavedOfflineReport): string {
  * saves it. Null when the person closed the dialog; throws the shell's
  * message when it could not be made.
  */
-export async function exportOfflineReport(game: {
-  packId: string;
-  title: string;
-  url: string | null;
-  importerId: string | null;
-}): Promise<SavedOfflineReport | null> {
+export async function exportOfflineReport(game: ReportGame): Promise<SavedOfflineReport | null> {
   const bridge = desktop?.importWindow;
   if (!__ATLAS_DOWNLOADS__ || !bridge?.offlineReport) {
     throw new Error('This app does not save reports of offline copies.');
   }
+  const ask = await offlineReportAsk(bridge, game);
+  return bridge.offlineReport(game.packId, reportFileName(game.packId, new Date()), ask);
+}
+
+/** The game a report is of. */
+export interface ReportGame {
+  packId: string;
+  title: string;
+  url: string | null;
+  importerId: string | null;
+}
+
+/**
+ * What the shell is given for a report of the offline copy of `game`: also
+ * what a problem report of the game hands on for it (`problemReport.ts`).
+ */
+export async function offlineReportAsk(
+  bridge: ReportBridge,
+  game: ReportGame,
+): Promise<OfflineReportAsk> {
   const url = game.url ?? '';
   const importers = await loadImporters().catch(() => [] as AtlasImporter[]);
   const importer =
@@ -172,7 +187,7 @@ export async function exportOfflineReport(game: {
   await loadSites(importers).catch(() => undefined);
   const entry = url ? rulesFileFor(hostOf(url), useSites.getState().entries) : null;
   const text = entry ? await rulesTextOf(entry.key).catch(() => null) : null;
-  const ask = reportAskOf({
+  return reportAskOf({
     title: game.title,
     url,
     app: useAtlas.getState().app,
@@ -183,5 +198,4 @@ export async function exportOfflineReport(game: {
       () => [],
     ),
   });
-  return bridge.offlineReport(game.packId, reportFileName(game.packId, new Date()), ask);
 }

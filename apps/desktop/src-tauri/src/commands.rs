@@ -4245,6 +4245,150 @@ pub async fn activity_log_read() -> Result<RecentLog, String> {
     blocking(|| ActivityLog::global().read_recent(LOG_LINES, LOG_BYTES)).await
 }
 
+/// The gate of the web app's error lines (see `activity::ErrorGate`).
+fn error_gate() -> &'static std::sync::Mutex<activity::ErrorGate> {
+    static GATE: std::sync::OnceLock<std::sync::Mutex<activity::ErrorGate>> =
+        std::sync::OnceLock::new();
+    GATE.get_or_init(Default::default)
+}
+
+/// Writes an error of the web app to the activity log, with the screen it
+/// came from (`level` "warn" or "error"): an identical line at most once a
+/// minute, and at most twenty lines a minute in all. Answers whether it
+/// was written.
+#[tauri::command]
+pub async fn app_log_error(level: String, screen: String, message: String) -> Result<bool, String> {
+    blocking(move || {
+        let level = if level == "warn" {
+            activity::Level::Warn
+        } else {
+            activity::Level::Error
+        };
+        Ok(activity::web_error(
+            &ActivityLog::global(),
+            error_gate(),
+            level,
+            &screen,
+            &message,
+        ))
+    })
+    .await
+}
+
+/// "Save a problem report…": asks where to save one ZIP file with what
+/// the app knows of a problem (see `problemreport.rs`), and saves it.
+/// Null when the person closed the dialog. An app without downloads makes
+/// the app's report only, whatever it is asked.
+#[tauri::command]
+pub async fn problem_report_save<R: Runtime>(
+    window: Webview<R>,
+    app: AppHandle<R>,
+    library: LibraryState<'_>,
+    suggested_name: String,
+    ask: crate::problemreport::ProblemAsk,
+) -> Result<Option<crate::problemreport::SavedProblemReport>, String> {
+    use crate::problemreport::{self, AppFacts, HomeOut};
+    let library = Arc::clone(&library);
+    let dialog = file_dialog(&window, "Save a problem report")
+        .set_file_name(safe_file_name_or(
+            &suggested_name,
+            "atlas-problem-report.zip",
+        ))
+        .add_filter("ZIP file", &["zip"]);
+    let Some(path) = chosen_path(|done| dialog.save_file(done)).await? else {
+        return Ok(None);
+    };
+    let info = app.package_info();
+    let facts = AppFacts {
+        name: info.name.clone(),
+        version: info.version.to_string(),
+        os: std::env::consts::OS.to_owned(),
+        arch: std::env::consts::ARCH.to_owned(),
+        web_view: tauri::webview_version().ok(),
+    };
+    blocking(move || {
+        let lines = ActivityLog::global()
+            .read_recent(problemreport::MAX_LOG_LINES, problemreport::MAX_LOG_BYTES)
+            .map(|recent| recent.lines)
+            .unwrap_or_default();
+        let home = HomeOut::of_this_computer();
+        let made_at = activity::timestamp(std::time::SystemTime::now());
+        // An import's own parts: only in an app with downloads, of a game in the Library.
+        #[cfg(feature = "downloads")]
+        let pack = ask
+            .import
+            .as_ref()
+            .and_then(|asked| library.pack_folder(&asked.pack_id));
+        #[cfg(not(feature = "downloads"))]
+        let pack: Option<PathBuf> = {
+            let _ = &library;
+            None
+        };
+        #[cfg(feature = "downloads")]
+        let offline_report = match (&pack, ask.import.as_ref()) {
+            (Some(dir), Some(asked)) if crate::offline::store::read_index(dir).is_some() => {
+                let offline = asked.offline.clone().unwrap_or_default();
+                let all = ActivityLog::global()
+                    .read_recent(50_000, 16 << 20)
+                    .map(|recent| recent.lines)
+                    .unwrap_or_default();
+                let home_text = std::env::var("USERPROFILE")
+                    .or_else(|_| std::env::var("HOME"))
+                    .ok();
+                let log = crate::offline::store::Store::read(dir)
+                    .map(|copy| {
+                        crate::offline::report::offline_lines(
+                            &all,
+                            &asked.pack_id,
+                            &copy,
+                            home_text.as_deref(),
+                        )
+                    })
+                    .unwrap_or_default();
+                crate::offline::report::make(dir, &asked.pack_id, &offline, &log, &made_at)
+                    .map(|made| made.zip)
+                    .ok()
+            }
+            _ => None,
+        };
+        #[cfg(not(feature = "downloads"))]
+        let offline_report: Option<Vec<u8>> = None;
+        let import = if cfg!(feature = "downloads") && ask.import.is_some() {
+            Some(problemreport::ImportParts {
+                pack: pack.as_deref(),
+                offline_report,
+            })
+        } else {
+            None
+        };
+        let (bytes, files) = problemreport::make(&facts, &ask, &lines, import, &home, &made_at)?;
+        problemreport::save(&path, &bytes)?;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        activity::info(
+            Area::App,
+            format!(
+                "Saved a problem report as {}: {} files{}",
+                short(&name),
+                files.len(),
+                ask.import
+                    .as_ref()
+                    .filter(|_| cfg!(feature = "downloads"))
+                    .map(|asked| format!(", with the import {}", short(&asked.pack_id)))
+                    .unwrap_or_default()
+            ),
+        );
+        Ok(Some(problemreport::SavedProblemReport {
+            name,
+            files,
+            bytes: bytes.len() as u64,
+        }))
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     #[tokio::test]

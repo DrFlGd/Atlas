@@ -382,6 +382,24 @@ export interface MockShell {
     downloadFails: string | null;
     calls: string[];
   };
+  /**
+   * Crashes, problem reports, earlier copies and storage (the shell's
+   * `problemreport.rs`, `previous.rs` and `storage.rs`), with made-up
+   * answers. `reportDialog` 'closed' closes the save dialog; 'fails' has
+   * the shell fail. `copies` are each game's earlier copies, newest first;
+   * `storage` what measuring a game finds; `leftovers` what "Find files no
+   * game uses" finds. `calls` notes each command, in order.
+   */
+  safety: {
+    logged: { level: string; screen: string; message: string }[];
+    reports: { suggestedName: string; ask: Record<string, unknown> }[];
+    reportDialog: 'closed' | 'fails' | null;
+    copies: Record<string, Record<string, unknown>[]>;
+    current: Record<string, unknown>;
+    storage: Record<string, unknown>;
+    leftovers: { name: string; kind: string; bytes: number }[];
+    calls: { command: string; args: Record<string, unknown> }[];
+  };
 }
 
 /** The state of the kept packs, as the shell sends it. */
@@ -456,6 +474,28 @@ function installFakeShell({
       saved: [],
     },
     offline: { supported: true, held: {}, calls: [], window: null, serial: 0 },
+    safety: {
+      logged: [],
+      reports: [],
+      reportDialog: null,
+      copies: {},
+      current: { pages: 3, pictures: 12, locations: 40, maps: 1 },
+      storage: {
+        pages: 2_400_000,
+        pictures: 18_000_000,
+        mapImages: 52_000_000,
+        videos: 120_000_000,
+        offline: 9_500_000,
+        look: 300_000,
+        previous: 1_200_000,
+        other: 40_000,
+        total: 203_440_000,
+        files: 812,
+        stopped: false,
+      },
+      leftovers: [],
+      calls: [],
+    },
     videos: {
       ready: false,
       inspect: {},
@@ -1314,6 +1354,85 @@ function installFakeShell({
         return shell.offline.held[args.packId as string] ?? [];
       case 'offline_site_data':
         return shell.offline.data?.[args.packId as string]?.[args.url as string] ?? null;
+      case 'app_log_error':
+        shell.safety.logged.push({
+          level: args.level as string,
+          screen: args.screen as string,
+          message: args.message as string,
+        });
+        return true;
+      case 'problem_report_save': {
+        shell.safety.calls.push({ command, args });
+        if (shell.safety.reportDialog === 'closed') return null;
+        if (shell.safety.reportDialog === 'fails') {
+          // Tauri rejects with the command's error value, a string.
+          // eslint-disable-next-line @typescript-eslint/only-throw-error
+          throw 'Could not save the problem report: the disk is full.';
+        }
+        const ask = args.ask as Record<string, unknown>;
+        shell.safety.reports.push({ suggestedName: args.suggestedName as string, ask });
+        const files = ['README.txt', 'report.json', 'activity.log', 'errors.json'];
+        if (ask.import) files.push('import/job.json', 'import/state/manifest.json');
+        return { name: args.suggestedName as string, files, bytes: 48_213 };
+      }
+      case 'previous_copy_keep':
+        shell.safety.calls.push({ command, args });
+        return null;
+      case 'previous_copy_list':
+        return {
+          copies: structuredClone(shell.safety.copies[args.packId as string] ?? []),
+          current: structuredClone(shell.safety.current),
+        };
+      case 'previous_copy_restore': {
+        shell.safety.calls.push({ command, args });
+        const packId = args.packId as string;
+        const copies = shell.safety.copies[packId] ?? [];
+        const chosen = copies.find((copy) => copy.name === args.name);
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        if (!chosen) throw 'That copy is not there any more.';
+        const undo = {
+          name: '20261212T101500000Z',
+          keptAt: '2026-12-12T10:15:00Z',
+          why: 'back',
+          counts: structuredClone(shell.safety.current),
+          bytes: 80_000_000,
+          extraBytes: 0,
+          linked: true,
+        };
+        shell.safety.current = structuredClone(chosen.counts as Record<string, unknown>);
+        shell.safety.copies[packId] = [undo, ...copies.filter((copy) => copy !== chosen)];
+        return { wentBack: { undo: undo.name, counts: undo.counts }, listing: listing() };
+      }
+      case 'previous_copy_remove': {
+        shell.safety.calls.push({ command, args });
+        const packId = args.packId as string;
+        const before = shell.safety.copies[packId] ?? [];
+        shell.safety.copies[packId] =
+          args.name === null ? [] : before.filter((copy) => copy.name !== args.name);
+        return before.length - shell.safety.copies[packId].length;
+      }
+      case 'storage_measure':
+        shell.safety.calls.push({ command, args });
+        return structuredClone(shell.safety.storage);
+      case 'storage_cancel':
+        shell.safety.calls.push({ command, args });
+        return null;
+      case 'storage_leftovers':
+        shell.safety.calls.push({ command, args });
+        return structuredClone(shell.safety.leftovers);
+      case 'storage_remove_leftovers': {
+        shell.safety.calls.push({ command, args });
+        const names = args.names as string[];
+        const gone = shell.safety.leftovers.filter((left) => names.includes(left.name));
+        shell.safety.leftovers = shell.safety.leftovers.filter(
+          (left) => !names.includes(left.name),
+        );
+        return { freed: gone.reduce((sum, left) => sum + left.bytes, 0), kept: [] };
+      }
+      case 'offline_copy_remove':
+        shell.safety.calls.push({ command, args });
+        shell.safety.storage = { ...shell.safety.storage, offline: 0 };
+        return 9_500_000;
       case 'offline_report_save': {
         if (shell.offline.reportDialog === 'closed') return null;
         const packId = args.packId as string;

@@ -4,11 +4,14 @@ import { installAndroidBars } from './androidBars';
 import { App } from './App';
 import { installController } from './controller';
 import { desktop, openLinksOutside } from './desktop';
+import { followAppErrors } from './state/appErrors';
 import './styles/theme.css';
 import './styles/app.css';
 import './styles/pad.css';
 import './styles/scene.css';
 
+// Errors nothing caught go to the activity log, with the screen they came from.
+followAppErrors();
 // In the desktop app, links to other sites open in the system browser.
 if (desktop) openLinksOutside(desktop);
 // In the Android app, the page keeps clear of the system bars.

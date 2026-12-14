@@ -14,6 +14,7 @@ import {
   replacedParts,
   stoppedWithLeft,
   withPageVideosKept,
+  withoutPageVideos,
   type PageVideoItem,
 } from './pageVideos';
 import type { VideoInfo } from './videoInfo';
@@ -305,5 +306,26 @@ describe('the videos a page shows', () => {
       { url: `${CLIPS}b`, words: 'B', state: 'waiting' },
     ]);
     expect(stoppedWithLeft(job!)).toBe(true);
+  });
+});
+
+describe('withoutPageVideos (Storage, Remove the videos)', () => {
+  it('drops the downloaded videos pages show, with their files, and keeps a video guide’s', () => {
+    const shown = video('shown', [`${CLIPS}shown`]);
+    const guide = video('guide');
+    const notKept = { ...video('later', [`${CLIPS}later`]), file: undefined } as unknown as Video;
+    const withCaptions = {
+      ...video('spoken', [`${CLIPS}spoken`]),
+      subtitles: [{ file: 'videos/spoken.en.vtt', language: 'en' }],
+    } as unknown as Video;
+    const { videos, remove } = withoutPageVideos([shown, guide, notKept, withCaptions]);
+    expect(videos.map((one) => one.id)).toEqual([guide.id, notKept.id]);
+    expect(remove).toEqual(['videos/shown.mp4', 'videos/spoken.mp4', 'videos/spoken.en.vtt']);
+  });
+
+  it('never removes a file a kept video still names', () => {
+    const shared = video('shared', [`${CLIPS}shared`]);
+    const guide = { ...video('guide'), file: 'videos/shared.mp4' };
+    expect(withoutPageVideos([shared, guide]).remove).toEqual([]);
   });
 });

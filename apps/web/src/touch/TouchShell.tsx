@@ -110,6 +110,8 @@ import {
 } from './state';
 import { KeysButton, SaveButton } from './DesktopTools';
 import { TouchToast } from './TouchToast';
+import { SectionBoundary, type SectionPart } from '../components/SectionBoundary';
+import { nameScreensBy } from '../state/appErrors';
 import { KeyHint, ProgressRing } from './widgets';
 import '../styles/touch.css';
 import '../styles/handheld.css';
@@ -231,6 +233,10 @@ export function TouchShell({
   const workspace =
     section === 'import' ? 'import' : section === 'settings' ? lastWorkspace : 'library';
   useTouchEffects(wide, room);
+  // Errors that come without a screen are said with the one shown.
+  useEffect(() => {
+    nameScreensBy(screenNow);
+  }, []);
   useLibraryHost(library, workspaces);
   useFollowRecentGames();
   // The Library, Settings, a game's home page and the Import workspace cover the map and its panel.
@@ -276,7 +282,9 @@ export function TouchShell({
     ((wide && section !== 'guides' && !page) || (section === 'map' && !search && !filters));
   const map = mapShown ? (
     <main className="touch-map" aria-label="Map">
-      <MapStage touch={mapOptions} />
+      <SectionBoundary part="Map">
+        <MapStage touch={mapOptions} />
+      </SectionBoundary>
       {wide ? (
         <WideMapControls
           editing={editorMode === 'edit'}
@@ -323,7 +331,9 @@ export function TouchShell({
               <SectionContent section={section} />
             </div>
           ) : section === 'guides' && editorMode === null && !locating ? (
-            <GuidesScreen wide />
+            <SectionBoundary part="Guides">
+              <GuidesScreen wide />
+            </SectionBoundary>
           ) : (
             <aside
               className={
@@ -397,6 +407,19 @@ export function TouchShell({
   );
 }
 
+/** The screen shown now, by its name, for errors that come without one (see `appErrors.ts`). */
+function screenNow(): string {
+  const section = useTouch.getState().section;
+  if (section !== 'import') return SECTION_PART[section];
+  const library = useLibrary.getState();
+  if (library.importPane === 'imports') return 'Import page';
+  return library.importPane === 'add'
+    ? 'Add'
+    : library.importPane === 'downloads'
+      ? 'Downloads'
+      : 'Site rules';
+}
+
 const PANEL_LABEL: Record<Section | 'search', string> = {
   map: 'Find and filter',
   search: 'Search',
@@ -411,7 +434,33 @@ const PANEL_LABEL: Record<Section | 'search', string> = {
   import: 'Import',
 };
 
+/** The name of a section's part, as "This part stopped working" and the activity log say it. */
+const SECTION_PART: Record<Section, SectionPart> = {
+  map: 'Map',
+  lists: 'Lists',
+  progress: 'Progress',
+  games: 'Library',
+  game: 'Game',
+  guides: 'Guides',
+  videos: 'Videos',
+  library: 'Library',
+  settings: 'Settings',
+  import: 'Imports',
+};
+
+/** A section's content, in a part of its own that may stop working alone (see `SectionBoundary`). */
 function SectionContent({ section }: { section: Section }) {
+  if (section === 'map') return null;
+  // The Import workspace names each of its screens itself.
+  if (section === 'import') return <SectionScreen section={section} />;
+  return (
+    <SectionBoundary key={section} part={SECTION_PART[section]}>
+      <SectionScreen section={section} />
+    </SectionBoundary>
+  );
+}
+
+function SectionScreen({ section }: { section: Section }) {
   switch (section) {
     case 'lists':
       return <ListsScreen />;

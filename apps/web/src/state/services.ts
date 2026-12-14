@@ -185,6 +185,11 @@ export const SETTINGS = {
    * (see `gameGroups.ts`): the text of the file, as the desktop app keeps it.
    */
   gameGroups: 'gameGroups',
+  /**
+   * How many earlier copies of a game the Importer keeps, kept before a
+   * session or a build writes it (see `previousCopies.ts`); 0 keeps none.
+   */
+  previousCopies: 'previousCopies',
   /** The source last used under each title, by the title's id: this device's own. */
   gameGroupsLast: 'gameGroupsLast',
   /** Games the Importer offered to show with a game of the same title, once each. */

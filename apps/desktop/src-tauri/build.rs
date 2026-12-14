@@ -37,6 +37,8 @@ const COMMANDS: &[&str] = &[
     "import_run_once",
     "import_report",
     "activity_log_read",
+    "app_log_error",
+    "problem_report_save",
     "saves_default_folder",
     "saves_choose_folder",
     "saves_choose_file",
@@ -225,6 +227,15 @@ const DOWNLOAD_COMMANDS: &[&str] = &[
     "video_stop",
     "video_discard",
     "video_keep",
+    "previous_copy_keep",
+    "previous_copy_list",
+    "previous_copy_restore",
+    "previous_copy_remove",
+    "storage_measure",
+    "storage_cancel",
+    "storage_leftovers",
+    "storage_remove_leftovers",
+    "offline_copy_remove",
 ];
 
 /// Where tauri-build writes a permission file per command.

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { VideoToolsSettings } from '../components/VideoTools';
 import { UiIcon, type UiIconName } from '../components/icons';
+import { ProblemReportSetting } from '../components/ProblemReport';
 import { sitesOffered } from '../features';
 import { openSiteRules, workspacesOffered } from '../state/libraryView';
 import { showSettingsTopic, useSettingsTopic, type SettingsTopic } from '../state/settingsView';
@@ -13,6 +14,7 @@ import { BackgroundSettings } from './BackgroundSettings';
 import { ExitButton } from './ExitAtlas';
 import { KeptPacks } from './KeptPacks';
 import { OldFolders } from './OldFolders';
+import { PreviousCopiesSetting } from './SafetySettings';
 import { SitesSettings } from './SitesSettings';
 import { SteamLaunchSettings } from './SteamLaunchSettings';
 import { SteamShortcutSettings } from './SteamShortcutSettings';
@@ -64,7 +66,7 @@ const TOPICS: readonly Topic[] = [
     group: 'Importing',
     label: 'Adding',
     icon: 'plus',
-    words: 'defaults follow links pictures licence jobs at once pack file',
+    words: 'defaults follow links pictures licence jobs at once pack file earlier copies go back',
   },
   {
     id: 'answers',
@@ -106,7 +108,7 @@ const TOPICS: readonly Topic[] = [
     group: 'Help',
     label: 'Activity log',
     icon: 'bullets',
-    words: 'log what happened copy',
+    words: 'log what happened copy problem report crash error send',
   },
   { id: 'about', group: 'Help', label: 'About', icon: 'details', words: 'version name' },
 ];
@@ -271,7 +273,15 @@ export function SettingsScreen() {
           </>,
         )}
         {panel('updates', <UpdateSettings />)}
-        {panel('adding', __ATLAS_DOWNLOADS__ ? <AddingSettings /> : null)}
+        {panel(
+          'adding',
+          __ATLAS_DOWNLOADS__ ? (
+            <>
+              <AddingSettings />
+              <PreviousCopiesSetting />
+            </>
+          ) : null,
+        )}
         {panel('answers', __ATLAS_DOWNLOADS__ ? <AnswerSettings /> : null)}
         {panel(
           'downloads',
@@ -282,7 +292,13 @@ export function SettingsScreen() {
         )}
         {panel('finding', __ATLAS_DOWNLOADS__ ? <FindingSites standalone /> : null)}
         {panel('packs', __ATLAS_DOWNLOADS__ ? <KeptPacks /> : null)}
-        {panel('log', <ActivityLogSetting />)}
+        {panel(
+          'log',
+          <>
+            <ActivityLogSetting />
+            <ProblemReportSetting />
+          </>,
+        )}
         {panel(
           'about',
           <section className="settings-group" aria-label="About">

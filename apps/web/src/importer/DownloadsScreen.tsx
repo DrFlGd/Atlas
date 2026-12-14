@@ -59,6 +59,7 @@ import { WAY_WORDS, atOnceWords, hostOf, pauseWords, useSiteFacts } from '../sta
 import { useAtlas } from '../state/store';
 import { stopVideos, useVideoImport, videosGoing } from '../state/videoImport';
 import { stoppedWithLeft, usePageVideos, type PageVideoJob } from '../state/pageVideos';
+import { ProblemReportButton } from '../components/ProblemReport';
 import { JobTitle } from './JobTitle';
 import { PageVideoDone, PageVideoRow } from './PageVideoRow';
 import { useTick, type ShownState } from './shown';
@@ -890,6 +891,15 @@ function SessionRow({
   );
 }
 
+/** Whether the last session of a job stopped short (the site refused, or it was stopped). */
+function jobStopped(job: ImportJob): boolean {
+  return (
+    (job.left !== undefined && job.left.length > 0) ||
+    (job.last !== undefined &&
+      /\b(stopped|refused|could not|cannot|not added|not run|held)\b/iu.test(job.last.text))
+  );
+}
+
 /** A job: running with its readers and counts, waiting with its place, or saved and not started. */
 function JobItem({
   job,
@@ -1212,6 +1222,26 @@ function JobItem({
         </p>
       ) : null}
       {failedCount > 0 && (more || !inQueue) && !active ? <FailedPages job={job} /> : null}
+      {!inQueue && (failedCount > 0 || job.interrupted !== undefined || jobStopped(job)) ? (
+        <div className="downloads-job-lines">
+          <ProblemReportButton
+            screen="Downloads"
+            job={job}
+            compact
+            testId="saved-job-problem-report"
+            game={
+              packId
+                ? {
+                    packId,
+                    title: job.name,
+                    url: job.what.kind === 'pages' ? (job.what.pages[0]?.url ?? null) : null,
+                    importerId: null,
+                  }
+                : null
+            }
+          />
+        </div>
+      ) : null}
       {more || editing === 'what' || removing ? (
         <div className="downloads-job-more" data-testid="saved-job-details">
           {several ? <JobSites sites={sites} /> : null}
@@ -1627,6 +1657,19 @@ function DownloadItem({
               >
                 Resume
               </button>
+            ) : null}
+            {job.state === 'stopped' ? (
+              <ProblemReportButton
+                screen="Downloads"
+                compact
+                testId="downloads-problem-report"
+                game={{
+                  packId: entry.packId,
+                  title: gameTitle(entry),
+                  url: null,
+                  importerId: null,
+                }}
+              />
             ) : null}
             {job.state === 'stopped' ? (
               <button
