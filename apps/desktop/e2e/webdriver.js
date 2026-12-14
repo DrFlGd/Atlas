@@ -4,7 +4,7 @@
  * opens sessions on the built app and drives the page.
  */
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -341,7 +341,10 @@ const escapeRegExp = (/** @type {string} */ text) => text.replace(/[.*+?^${}()|[
 async function answerThroughFile(title, path) {
   const file = process.env.ATLAS_E2E_DIALOG_ANSWER;
   if (!windows || !file) return false;
-  await writeFile(file, path);
+  // Written beside it and renamed, so the app never reads a half-written
+  // (empty) answer, which it would take as a cancelled dialog.
+  await writeFile(`${file}.part`, path);
+  await rename(`${file}.part`, file);
   for (let start = Date.now(); Date.now() - start < 20_000; await sleep(200)) {
     if (!existsSync(file)) {
       console.log(`"${title}": the app took ${path} (the test build's stand-in for the dialog)`);
