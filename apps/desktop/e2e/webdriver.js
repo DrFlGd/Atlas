@@ -444,8 +444,11 @@ export async function answerFolderDialog(title, path, env = process.env) {
         if ($box -ne $null -and $env:ATLAS_E2E_TRY -eq '0') {
           $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($env:ATLAS_E2E_PATH)
         }
-        $button = $root.FindFirst($scope, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, '1')))
-        if ($button -eq $null) { $button = $root.FindFirst($scope, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Select Folder'))) }
+        $buttons = $root.FindAll($scope, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))
+        $seen = ($buttons | ForEach-Object { "$($_.Current.Name)#$($_.Current.AutomationId)" }) -join ', '
+        $button = $buttons | Where-Object { $_.Current.Name -eq 'Select Folder' } | Select-Object -First 1
+        if ($button -eq $null) { $button = $buttons | Where-Object { $_.Current.AutomationId -eq '1' } | Select-Object -First 1 }
+        "buttons: $seen" 
         if ($button -eq $null -and $box -ne $null) {
           Add-Type -AssemblyName System.Windows.Forms
           [void][AtlasWindows]::SetForegroundWindow([AtlasWindows]::Find($env:ATLAS_E2E_TITLE, $true))
