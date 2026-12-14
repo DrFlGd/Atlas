@@ -218,6 +218,7 @@ public static class AtlasWindows {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
   public static IntPtr Find(string start, bool exact) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((window, data) => {
@@ -352,13 +353,16 @@ export async function answerFileDialog(title, path, env = process.env, folder = 
       $shell = New-Object -ComObject WScript.Shell
       [void]$shell.AppActivate($env:ATLAS_E2E_TITLE)
       Start-Sleep -Milliseconds 400
-      [System.Windows.Forms.SendKeys]::SendWait('%n')
-      Start-Sleep -Milliseconds 200
+      if ($env:ATLAS_E2E_FOLDER -ne '1') { [System.Windows.Forms.SendKeys]::SendWait('%n'); Start-Sleep -Milliseconds 200 }
       [System.Windows.Forms.SendKeys]::SendWait('^a')
       [System.Windows.Forms.SendKeys]::SendWait($env:ATLAS_E2E_KEYS)
       Start-Sleep -Milliseconds 300
       [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')`,
-      { ATLAS_E2E_TITLE: title, ATLAS_E2E_KEYS: path.replace(/[+^%~(){}[\]]/g, '{$&}') },
+      {
+        ATLAS_E2E_TITLE: title,
+        ATLAS_E2E_KEYS: path.replace(/[+^%~(){}[\]]/g, '{$&}'),
+        ATLAS_E2E_FOLDER: folder ? '1' : '0',
+      },
     );
     if (folder) return;
     // An Open dialog can keep the typed name without accepting it (the
@@ -426,15 +430,19 @@ export async function answerFolderDialog(title, path, env = process.env) {
     for (let tries = 0; tries < 2; tries++) {
       await sleep(1000);
       if (!windowIsExactlyOpen(title)) return;
+      // Enter went into the folder instead of choosing it: press the
+      // dialog's own Select Folder button (its OK button, id 1), which
+      // chooses the folder the dialog shows.
+      console.log(`The "${title}" dialog is still open: pressing its Select Folder button`);
       powershell(
         `${USER32}
-        Add-Type -AssemblyName System.Windows.Forms
-        [void][AtlasWindows]::SetForegroundWindow([AtlasWindows]::Find($env:ATLAS_E2E_TITLE, $true))
-        Start-Sleep -Milliseconds 300
-        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')`,
+        $dialog = [AtlasWindows]::Find($env:ATLAS_E2E_TITLE, $true)
+        [void][AtlasWindows]::PostMessage([AtlasWindows]::GetDlgItem($dialog, 1), 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)`,
         { ATLAS_E2E_TITLE: title },
       );
     }
+    await sleep(1000);
+    if (windowIsExactlyOpen(title)) throw new Error(`The "${title}" dialog did not choose ${path}`);
     return;
   }
   const run = promisify(execFile);
