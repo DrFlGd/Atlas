@@ -331,11 +331,14 @@ const escapeRegExp = (/** @type {string} */ text) => text.replace(/[.*+?^${}()|[
  * and presses Enter, as a person would. On Linux (GTK) with xdotool: Ctrl+L
  * opens the location field in an open dialog; in a save dialog it selects
  * the name field, and either way the typed path replaces its text. On
- * Windows the dialog's name box has the focus when it opens: the path is
- * typed there with SendKeys.
+ * Windows Alt+N puts the focus in the dialog's name box and the path is
+ * typed there with SendKeys; a file dialog that is still open afterwards
+ * gets Enter once more, then fails the test with a clear message. A folder
+ * dialog (`folder`) is left to `answerFolderDialog`.
  * @param {string} title @param {string} path @param {NodeJS.ProcessEnv} [env]
+ * @param {boolean} [folder]
  */
-export async function answerFileDialog(title, path, env = process.env) {
+export async function answerFileDialog(title, path, env = process.env, folder = false) {
   if (windows) {
     for (let start = Date.now(); !windowIsExactlyOpen(title); await sleep(250)) {
       if (Date.now() - start > 15_000) throw new Error(`No "${title}" dialog appeared`);
@@ -349,12 +352,35 @@ export async function answerFileDialog(title, path, env = process.env) {
       $shell = New-Object -ComObject WScript.Shell
       [void]$shell.AppActivate($env:ATLAS_E2E_TITLE)
       Start-Sleep -Milliseconds 400
+      [System.Windows.Forms.SendKeys]::SendWait('%n')
+      Start-Sleep -Milliseconds 200
       [System.Windows.Forms.SendKeys]::SendWait('^a')
       [System.Windows.Forms.SendKeys]::SendWait($env:ATLAS_E2E_KEYS)
       Start-Sleep -Milliseconds 300
       [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')`,
       { ATLAS_E2E_TITLE: title, ATLAS_E2E_KEYS: path.replace(/[+^%~(){}[\]]/g, '{$&}') },
     );
+    if (folder) return;
+    // An Open dialog can keep the typed name without accepting it (the
+    // focus was on the list of files, or the first Enter only completed the
+    // name): press Enter in the name box once more before giving up.
+    for (let tries = 0; tries < 2; tries++) {
+      for (let start = Date.now(); Date.now() - start < 3_000; await sleep(250)) {
+        if (!windowIsExactlyOpen(title)) return;
+      }
+      console.log(`The "${title}" dialog is still open: pressing Enter in its name box again`);
+      powershell(
+        `${USER32}
+        Add-Type -AssemblyName System.Windows.Forms
+        [void][AtlasWindows]::SetForegroundWindow([AtlasWindows]::Find($env:ATLAS_E2E_TITLE, $true))
+        Start-Sleep -Milliseconds 300
+        [System.Windows.Forms.SendKeys]::SendWait('%n')
+        Start-Sleep -Milliseconds 200
+        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')`,
+        { ATLAS_E2E_TITLE: title },
+      );
+    }
+    if (windowIsExactlyOpen(title)) throw new Error(`The "${title}" dialog did not take ${path}`);
     return;
   }
   const run = promisify(execFile);
@@ -395,7 +421,7 @@ function windowIsExactlyOpen(title) {
  * @param {string} title @param {string} path @param {NodeJS.ProcessEnv} [env]
  */
 export async function answerFolderDialog(title, path, env = process.env) {
-  await answerFileDialog(title, path, env);
+  await answerFileDialog(title, path, env, true);
   if (windows) {
     for (let tries = 0; tries < 2; tries++) {
       await sleep(1000);
