@@ -109,14 +109,16 @@ export const SITE_RULES_VERSION = 1;
  * and a domain in `pictures.hosts` and `offline.hosts` (see
  * {@link fileHostProblem}); 1.2 adds `offline.everyPage`,
  * `offline.dataPictures`, `article.missingWords`, `pages.onlyFrom` and the
- * mark `{number}` of an address pattern (see {@link minorTwoProblems}). A file that uses a field or a form added
+ * mark `{number}` of an address pattern (see {@link minorTwoProblems}); 1.3
+ * adds the file of the person's that builds on a shipped file and holds only
+ * its changes (`buildsOn`, see `siteRulesChanges.ts`). A file that uses a field or a form added
  * later says so with `"minor"` (its minor version), so an app that does
  * not know that field refuses the file with one sentence that a newer app
  * reads it, rather than a problem for each field it does not know. A file
  * without `minor` is 1.0. A file is checked strictly at every minor
  * version: a limit an app does not know is never skipped.
  */
-export const SITE_RULES_MINOR = 2;
+export const SITE_RULES_MINOR = 3;
 /** A site rules file larger than this (as UTF-8) is refused. */
 export const MAX_SITE_RULES_BYTES = 64 * 1024;
 /** The end of every site rules file's name. */
@@ -2629,7 +2631,7 @@ function problemsOf(issue: z.core.$ZodIssue, at: Path, part: boolean): SiteRules
 }
 
 /** The problems of `value` against `schema`, under `at`; the parsed value when there are none. */
-function checkAgainst<T>(
+export function checkAgainst<T>(
   schema: z.ZodType<T>,
   value: unknown,
   at: Path,
@@ -3885,7 +3887,7 @@ function siteFileProblems(file: SiteFile): SiteRulesProblem[] {
 }
 
 /** The problems of a file whose format and version are not this app's, or null. */
-function formatProblem(value: Record<string, unknown>): SiteRulesProblem | null {
+export function siteRulesFormatProblem(value: Record<string, unknown>): SiteRulesProblem | null {
   if (value.format !== SITE_RULES_FORMAT) {
     return {
       field: 'format',
@@ -3943,7 +3945,7 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
     return fail([{ field: '', message: 'must be one JSON object, written between { and }' }]);
   }
   const record = value as Record<string, unknown>;
-  const wrongFormat = formatProblem(record);
+  const wrongFormat = siteRulesFormatProblem(record);
   if (wrongFormat) return fail([wrongFormat]);
 
   if (Object.hasOwn(record, 'refusal')) {

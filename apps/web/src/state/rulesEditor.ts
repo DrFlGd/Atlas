@@ -12,6 +12,7 @@ import { create } from 'zustand';
 import { lineAndColumnOf, scanJson, spotOfField, type JsonSpot } from './jsonText';
 import { copyForSite, type NewSite } from './rulesCopy';
 import {
+  buildsOnOfKey,
   canonicalAddressOf,
   closeTrial,
   importerNotesOf,
@@ -53,6 +54,14 @@ export interface StartPage {
  */
 export type RulesEditorView = 'form' | 'json';
 
+/**
+ * How a file that takes the place of a shipped file is kept: only the
+ * settings it changes, laid over the shipped file each time it is read
+ * (`changes`, the default for a copy of a shipped file), or the whole file
+ * (`full`), which newer shipped fixes no longer reach.
+ */
+export type RulesKeep = 'changes' | 'full';
+
 /** What the editor is opened on. */
 export type RulesEditorStart =
   | { kind: 'new' }
@@ -64,6 +73,10 @@ export type RulesEditorStart =
       text: string;
       page?: StartPage;
       view?: RulesEditorView;
+      /** How the file is kept now: a file of changes opens as the whole file it makes. */
+      keep?: RulesKeep;
+      /** The page is opened to choose a part of it for a field ("Choose on the page"). */
+      pick?: boolean;
     }
   /** A copy of a shipped file: its name, and the title of the importer it comes with. */
   | {
@@ -74,6 +87,9 @@ export type RulesEditorStart =
       text: string;
       page?: StartPage;
       view?: RulesEditorView;
+      /** How the copy is kept: only the changes, unless the person keeps a full copy. */
+      keep?: RulesKeep;
+      pick?: boolean;
     };
 
 export const useRulesEditor = create<{
@@ -102,10 +118,13 @@ export async function editRulesFile(
   entry: Pick<SiteEntry, 'key' | 'name' | 'title' | 'own' | 'importer'>,
   page?: StartPage,
   view: RulesEditorView = 'json',
+  pick = false,
 ): Promise<void> {
   let text: string | null;
+  let keep: RulesKeep = entry.own ? 'full' : 'changes';
   try {
     text = await rulesTextOf(entry.key);
+    if (entry.own && (await buildsOnOfKey(entry.key))) keep = 'changes';
   } catch (error) {
     text = null;
     useRulesEditor.setState({ error: error instanceof Error ? error.message : String(error) });
@@ -116,10 +135,10 @@ export async function editRulesFile(
     }));
     return;
   }
-  const withPage = page ? { page } : {};
+  const withPage = page ? { page, ...(pick ? { pick } : {}) } : {};
   open(
     entry.own
-      ? { kind: 'own', name: entry.name, title: entry.title, text, view, ...withPage }
+      ? { kind: 'own', name: entry.name, title: entry.title, text, view, keep, ...withPage }
       : {
           kind: 'copy',
           name: entry.name,
@@ -127,6 +146,7 @@ export async function editRulesFile(
           importer: entry.importer ?? 'an importer',
           text,
           view,
+          keep,
           ...withPage,
         },
   );
@@ -139,6 +159,7 @@ export async function editRulesFile(
  */
 export async function openTrialInEditor(
   entry: Pick<SiteEntry, 'key' | 'name' | 'title' | 'own' | 'importer'>,
+  pick = false,
 ): Promise<void> {
   const tried = trialPageNow(entry.key);
   const page: StartPage | undefined = tried
@@ -150,7 +171,7 @@ export async function openTrialInEditor(
           tried.data !== undefined ? null : (tried.address ?? canonicalAddressOf(tried.html)),
       }
     : undefined;
-  await editRulesFile(entry, page);
+  await editRulesFile(entry, page, 'json', pick && page !== undefined && !page.data);
   if (useRulesEditor.getState().start) closeTrial();
 }
 

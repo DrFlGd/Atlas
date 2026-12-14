@@ -1,5 +1,8 @@
 import {
   PAGE_VALUES_FILE_NAME,
+  changedFields,
+  changesBetween,
+  fieldInWords,
   type SiteMapTrial,
   type SiteTrial,
   type SiteTrialNeed,
@@ -28,8 +31,11 @@ import {
   type ExamplePage,
   type RulesEditorStart,
   type RulesEditorView,
+  type RulesKeep,
 } from '../state/rulesEditor';
-import { ownNameOfKey, readRulesForm } from '../state/rulesForm';
+import { ownNameOfKey, parsed, readRulesForm, setInText, valueAt } from '../state/rulesForm';
+import { pickFieldsOfPart } from '../state/selectorPick';
+import { PagePicker } from './PagePicker';
 import { hostOf, idFromName, idProblem } from '../state/rulesCopy';
 import {
   RULES_TEMPLATES,
@@ -55,6 +61,7 @@ import {
   trialRead,
   tryRulesOn,
   useSites,
+  type ShippedRules,
   type SiteEntry,
 } from '../state/siteRules';
 import type { TrialLayoutOutcome } from '../state/trialLayout';
@@ -89,11 +96,15 @@ import { AddedFile } from './SiteSwitchOn';
 const CHECK_PAUSE_MS = 400;
 
 /**
- * The views of the right side. One for now: a view of the example page
- * itself, to pick a part of it for a field, can be added beside it later,
- * with tabs to switch between them.
+ * The views of the right side, as tabs: what the reader makes of the
+ * example page, and the page itself, to choose a part of it for a field
+ * ("Choose on the page", see `PagePicker.tsx`).
  */
-const RESULT_VIEWS = [{ id: 'result', name: 'What the reader makes of it' }] as const;
+const RESULT_VIEWS = [
+  { id: 'result', name: 'What the reader makes of it' },
+  { id: 'page', name: 'Choose on the page' },
+] as const;
+type ResultView = (typeof RESULT_VIEWS)[number]['id'];
 
 export function RulesEditor() {
   const start = useRulesEditor((s) => s.start);
@@ -214,13 +225,22 @@ function EditorBody({
   );
   /** The text the file was just reverted to, and whether a file of the person's was removed: said while it stands. */
   const [reverted, setReverted] = useState<{ text: string; removed: boolean } | null>(null);
+  /** How the file is kept against the shipped file of its site, and how it was last saved. */
+  const startKeep: RulesKeep =
+    start.kind === 'new' ? 'full' : (start.keep ?? (start.kind === 'copy' ? 'changes' : 'full'));
+  const [keep, setKeep] = useState<RulesKeep>(startKeep);
+  const [savedKeep, setSavedKeep] = useState<RulesKeep>(startKeep);
+  /** The right side shows the example page to choose a part of it for a field. */
+  const [resultView, setResultView] = useState<ResultView>(
+    start.kind !== 'new' && start.pick ? 'page' : 'result',
+  );
   const textRef = useRef<HTMLTextAreaElement>(null);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
   const nextPage = useRef(startPages(start).length + 1);
   const entries = useSites((s) => s.entries);
   const confirm = useSites((s) => s.confirm);
 
-  const dirty = !choosing && text !== baseline;
+  const dirty = !choosing && (text !== baseline || keep !== savedKeep);
   useEffect(() => {
     leaveRef.current = () => {
       if (inline) return;
@@ -357,6 +377,8 @@ function EditorBody({
       text: fresh,
     });
     setReverted({ text: fresh, removed: savedCopy !== null });
+    setKeep('changes');
+    setSavedKeep('changes');
   };
 
   // What saving would do follows the Sites folder as it changes.
@@ -369,7 +391,7 @@ function EditorBody({
     if (!now.rules) return false;
     setSaving(true);
     setSaveProblem(null);
-    const saved = await saveRulesText(text, editing);
+    const saved = await saveRulesText(text, editing, keep === 'changes' ? shipped : null);
     setSaving(false);
     if ('problem' in saved) {
       setSaveProblem(saved.problem);
@@ -377,6 +399,7 @@ function EditorBody({
     }
     setEditing(saved.name);
     setBaseline(text);
+    setSavedKeep(keep);
     return true;
   };
 
@@ -613,9 +636,9 @@ function EditorBody({
               ) : null}
               {origin.kind === 'copy' && !editing ? (
                 <p className="muted small" data-testid="rules-editor-copy">
-                  This is a copy of the shipped file {origin.name} that comes with {origin.importer}
-                  . Saving keeps it as a file of yours: the shipped file does not change. While your
-                  copy is switched on, it is used in place of the shipped file.
+                  {keep === 'changes' && shipped
+                    ? `You are changing the shipped file ${origin.name} that comes with ${origin.importer}. Saving keeps only your changes, as a file of yours: the shipped file does not change. While your file is switched on, your changes are laid over the shipped file, so its newer fixes still reach you.`
+                    : `This is a copy of the shipped file ${origin.name} that comes with ${origin.importer}. Saving keeps it as a file of yours: the shipped file does not change. While your copy is switched on, it is used in place of the shipped file.`}
                 </p>
               ) : null}
             </section>
@@ -625,7 +648,30 @@ function EditorBody({
               aria-labelledby={`${titleId}-result`}
             >
               <div className="rules-editor-pane-head">
-                <h3 id={`${titleId}-result`}>{RESULT_VIEWS[0].name}</h3>
+                <h3 id={`${titleId}-result`} className="visually-hidden">
+                  The example page
+                </h3>
+                <div
+                  className="rules-view-tabs"
+                  role="tablist"
+                  aria-label="What the right side shows"
+                >
+                  {RESULT_VIEWS.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={resultView === v.id}
+                      className="rules-view-tab"
+                      data-testid={`rules-editor-view-${v.id}`}
+                      onClick={() => {
+                        setResultView(v.id);
+                      }}
+                    >
+                      {v.name}
+                    </button>
+                  ))}
+                </div>
               </div>
               <ConsoleLine rules={rules} />
               <ExamplePages
@@ -639,23 +685,44 @@ function EditorBody({
                 onRemove={removePage}
                 onAddress={setAddress}
               />
-              <TrialPane
-                page={page}
-                check={check}
-                pending={check.text !== text}
-                trial={trial}
-                running={
-                  rules !== null &&
-                  page !== null &&
-                  (page.data || page.address !== null) &&
-                  trial?.text !== check.text
-                }
-                onGoToField={goToField}
-              />
+              {resultView === 'page' ? (
+                <ChooseOnPage
+                  page={page}
+                  pages={pages}
+                  text={text}
+                  onText={(next) => {
+                    setText(next);
+                    setCheck(checkEditorText(next));
+                  }}
+                />
+              ) : (
+                <TrialPane
+                  page={page}
+                  check={check}
+                  pending={check.text !== text}
+                  trial={trial}
+                  running={
+                    rules !== null &&
+                    page !== null &&
+                    (page.data || page.address !== null) &&
+                    trial?.text !== check.text
+                  }
+                  onGoToField={goToField}
+                />
+              )}
             </section>
           </div>
 
           <footer className="rules-editor-foot">
+            {shipped && rules ? (
+              <KeepChoice
+                keep={keep}
+                shipped={shipped}
+                text={text}
+                onKeep={setKeep}
+                name={titleId}
+              />
+            ) : null}
             <SaveNotes
               fromTemplate={origin.kind === 'new' && started?.from !== 'copy'}
               saving={saving_}
@@ -2201,6 +2268,153 @@ function ExampleNote({
 }
 
 /** What saving does, said before the person saves. */
+/**
+ * "Choose on the page" in the editor: the example page shown, to press the
+ * part of it a field of the file's first part read by `rules` names. The
+ * selector goes into the text, which is checked and tried again as after
+ * any change. The saved pages it is counted on are the example pages.
+ */
+function ChooseOnPage({
+  page,
+  pages,
+  text,
+  onText,
+}: {
+  page: ExamplePage | null;
+  pages: readonly ExamplePage[];
+  text: string;
+  onText: (text: string) => void;
+}) {
+  const root = useMemo(() => parsed(text), [text]);
+  const parts = isRecord(root) && Array.isArray(root.parts) ? (root.parts as unknown[]) : [];
+  const index = parts.findIndex(
+    (part) => isRecord(part) && part.reader === 'rules' && part.type !== 'map',
+  );
+  const saved = useMemo(
+    () => pages.filter((p) => !p.data).map((p) => ({ name: p.name, html: p.text })),
+    [pages],
+  );
+  if (!page || page.data) {
+    return (
+      <p className="muted small" data-testid="rules-editor-pick-none">
+        Add a page saved from the site (an .html file) to choose a part of it here.
+      </p>
+    );
+  }
+  if (index < 0) {
+    return (
+      <p className="muted small" data-testid="rules-editor-pick-none">
+        Choosing on the page is for a wiki or guide part read by rules (the general reader), and
+        this file has none. Its own reader knows where things are on the site’s pages.
+      </p>
+    );
+  }
+  return (
+    <PagePicker
+      key={page.id}
+      html={page.text}
+      pages={saved}
+      fields={pickFieldsOfPart(index)}
+      testId="rules-editor-pick"
+      onUse={(field, selector) => {
+        if (!field.path) return;
+        const now: unknown = valueAt(parsed(text), field.path);
+        const listed = Array.isArray(now) ? (now as unknown[]).filter((v) => v !== selector) : [];
+        const value = field.list ? [...listed, selector] : selector;
+        onText(setInText(text, field.path, value));
+      }}
+    />
+  );
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * How a file that takes the place of a shipped file is kept: only the
+ * person's changes (laid over the shipped file each time it is read, so
+ * its newer fixes still reach them), or a full copy. With changes, what is
+ * saved, setting by setting.
+ */
+function KeepChoice({
+  keep,
+  shipped,
+  text,
+  name,
+  onKeep,
+}: {
+  keep: RulesKeep;
+  shipped: ShippedRules;
+  text: string;
+  name: string;
+  onKeep: (keep: RulesKeep) => void;
+}) {
+  const fields = useMemo(() => {
+    try {
+      return changedFields(changesBetween(shipped.value, JSON.parse(text)));
+    } catch {
+      return [];
+    }
+  }, [shipped, text]);
+  const count = fields.length;
+  return (
+    <fieldset className="rules-keep" data-testid="rules-editor-keep">
+      <legend>How to keep your file</legend>
+      <p className="muted small" data-testid="rules-editor-builds-on">
+        Builds on the shipped file {shipped.name} that comes with {shipped.importer} (version{' '}
+        {shipped.version}).
+      </p>
+      <label className="rules-keep-choice">
+        <input
+          type="radio"
+          name={`${name}-keep`}
+          checked={keep === 'changes'}
+          data-testid="rules-editor-keep-changes"
+          onChange={() => {
+            onKeep('changes');
+          }}
+        />{' '}
+        Only my changes{' '}
+        <span className="muted small">(newer fixes of the shipped file still reach you)</span>
+      </label>
+      <label className="rules-keep-choice">
+        <input
+          type="radio"
+          name={`${name}-keep`}
+          checked={keep === 'full'}
+          data-testid="rules-editor-keep-full"
+          onChange={() => {
+            onKeep('full');
+          }}
+        />{' '}
+        A full copy{' '}
+        <span className="muted small">(newer fixes of the shipped file do not reach it)</span>
+      </label>
+      {keep === 'changes' ? (
+        count === 0 ? (
+          <p className="muted small" data-testid="rules-editor-changes">
+            No changes yet: your file reads the site as the shipped file does.
+          </p>
+        ) : (
+          <details className="rules-keep-changes" data-testid="rules-editor-changes">
+            <summary>
+              What is saved: {count.toLocaleString('en')} {count === 1 ? 'change' : 'changes'}
+            </summary>
+            <ul>
+              {fields.map((field) => (
+                <li key={field.field}>
+                  {fieldInWords(field.field)}
+                  {field.removed ? ' (taken out)' : ''}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )
+      ) : null}
+    </fieldset>
+  );
+}
+
 function SaveNotes({
   fromTemplate,
   saving,

@@ -276,6 +276,8 @@ export interface MockShell {
     page: { name: string; text: string } | null;
     /** What the person saved with "Save the guide…" and "Save the schema…". */
     saved: { what: string; contents: string }[];
+    /** Saved pages kept as checks, by the file's name: the index and the pages by name. */
+    checks?: Record<string, { index: string; pages: Record<string, string> }>;
   };
   /**
    * The packs folder under "Games in other folders", as the shell's
@@ -418,6 +420,7 @@ function installFakeShell({
   steam,
   exit,
   updates,
+  siteFiles,
 }: {
   worlds: Record<string, World>;
   downloads: boolean;
@@ -431,6 +434,7 @@ function installFakeShell({
   steam: Record<string, unknown> | null;
   exit: boolean;
   updates: { way: Record<string, unknown>; platform: string } | null;
+  siteFiles: Record<string, string>;
 }) {
   const shell: MockShell = {
     events: [],
@@ -444,7 +448,13 @@ function installFakeShell({
     styleTexts: {},
     jobsGoing: 0,
     reports: [],
-    sites: { files: {}, switches: { on: {}, off: [] }, pick: null, page: null, saved: [] },
+    sites: {
+      files: { ...siteFiles },
+      switches: { on: {}, off: [] },
+      pick: null,
+      page: null,
+      saved: [],
+    },
     offline: { supported: true, held: {}, calls: [], window: null, serial: 0 },
     videos: {
       ready: false,
@@ -530,6 +540,8 @@ function installFakeShell({
     /** Opened for the person to browse: each page they go to is handed over once. */
     browse?: boolean;
     read?: boolean;
+    /** Opened by "Set up this site": a made-up page of `pages` is handed over as its copy. */
+    setup?: boolean;
   } | null = null;
   // The person goes to another page in a window opened for browsing (see `browseTo`).
   (window as unknown as { __browseTo: (url: string) => void }).__browseTo = (url) => {
@@ -922,7 +934,33 @@ function installFakeShell({
             .sort()
             .map((name) => ({ name, text: shell.sites.files[name] })),
           switches: structuredClone(shell.sites.switches),
+          checks: Object.keys(shell.sites.checks ?? {}).sort(),
         };
+      case 'sites_checks_read':
+        return shell.sites.checks?.[args.name as string]?.index ?? null;
+      case 'sites_check_page': {
+        const text = shell.sites.checks?.[args.name as string]?.pages[args.page as string];
+        if (text === undefined) throw new Error('The page kept as a check is not there any more.');
+        return text;
+      }
+      case 'sites_checks_write': {
+        const name = args.name as string;
+        const checks = (shell.sites.checks ??= {});
+        if (args.index === null) {
+          /* eslint-disable-next-line @typescript-eslint/no-dynamic-delete */
+          delete checks[name];
+          return null;
+        }
+        const kept = (checks[name] ??= { index: '', pages: {} });
+        for (const page of args.remove as string[]) {
+          /* eslint-disable-next-line @typescript-eslint/no-dynamic-delete */
+          delete kept.pages[page];
+        }
+        const add = args.add as { page: string; text: string } | null;
+        if (add) kept.pages[add.page] = add.text;
+        kept.index = args.index as string;
+        return null;
+      }
       case 'sites_pick': {
         const picked = shell.sites.pick;
         shell.sites.pick = null;
@@ -1028,6 +1066,9 @@ function installFakeShell({
           keep: args.keep === true,
           previous: null,
           ...(args.browse === true ? { browse: true, read: false } : {}),
+          ...(typeof args.reader === 'string' && args.reader.includes('const PICK =')
+            ? { setup: true }
+            : {}),
         };
         shell.events.push({
           what: 'open',
@@ -1083,7 +1124,11 @@ function installFakeShell({
         if (shell.check.includes(slug)) {
           return { state: 'waiting', loading: false, note: null, attention: current.polls > 3 };
         }
-        const data = wikiWindowData(current.url) ?? pageData(current.url);
+        const setupHtml = current.setup ? pages[current.url] : undefined;
+        const data =
+          setupHtml === undefined
+            ? (wikiWindowData(current.url) ?? pageData(current.url))
+            : { url: current.url, html: setupHtml };
         if (!data || shell.hold.includes(slug) || current.polls < 2) {
           return { state: 'waiting', loading: current.polls < 2, note: null };
         }
@@ -1633,6 +1678,7 @@ export async function setUp(
     pages = {},
     importers = [],
     updates = null,
+    siteFiles = {},
   }: {
     wiki?: WikiSite | null;
     /** Wikis no importer knows, by host, read by the "Other wikis" importer (a general reader). */
@@ -1669,6 +1715,8 @@ export async function setUp(
      * system it runs on; see {@link MockShell.updates} for its answers.
      */
     updates?: { way: Record<string, unknown>; platform: string } | null;
+    /** Rules files of the person's in the Sites folder from the start, by name. */
+    siteFiles?: Record<string, string>;
   } = {},
 ) {
   const packs: Record<string, Record<string, string>> = {};
@@ -1778,6 +1826,7 @@ export async function setUp(
     steam,
     exit,
     updates,
+    siteFiles,
   });
   await page.goto('./');
   await expect(page.getByTestId('marker-count')).toHaveText('5,000');

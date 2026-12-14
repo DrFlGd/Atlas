@@ -42,7 +42,14 @@ export function SiteSettingsTab({ row, rows }: { row: ImportRow; rows: readonly 
         setStart({
           key: entry.key,
           start: entry.own
-            ? { kind: 'own', name: entry.name, title: entry.title, text, view: 'form' }
+            ? {
+                kind: 'own',
+                name: entry.name,
+                title: entry.title,
+                text,
+                view: 'form',
+                keep: entry.buildsOn ? 'changes' : 'full',
+              }
             : {
                 kind: 'copy',
                 name: entry.name,
@@ -86,7 +93,7 @@ export function SiteSettingsTab({ row, rows }: { row: ImportRow; rows: readonly 
         <div className="site-tab-head">
           <Heading
             level={2}
-            info="These are the settings of the site’s rules file: how its pages are read, the pause between them, how many at a time, its pictures, its menu, its layout, its licence and what to do when it refuses. Saving a shipped file’s settings makes a file of yours, which wins over the shipped file. Back to the shipped file removes yours."
+            info="These are the settings of the site’s rules file: how its pages are read, the pause between them, how many at a time, its pictures, its menu, its layout, its licence and what to do when it refuses. Saving a shipped file’s settings makes a file of yours that holds only your changes: they are laid over the shipped file, so its newer fixes still reach you. Back to the shipped file removes yours."
             infoLabel="About a site’s settings"
           >
             How Atlas reads {title}
