@@ -43,7 +43,15 @@ import {
   STORE_MISSING_TILE,
 } from './remotePack.js';
 import { DOT, startTileServer } from './tileServer.js';
-import { check, here, isolatedEnvironment, skip, sleep, startDriver } from './webdriver.js';
+import {
+  check,
+  here,
+  isolatedEnvironment,
+  skip,
+  sleep,
+  startDriver,
+  windows,
+} from './webdriver.js';
 import { press, selectByName, showGame, showSection, shownGame } from './ui.js';
 
 const port = Number(process.env.ATLAS_E2E_TILE_PORT ?? DEFAULT_PORT);
@@ -519,11 +527,32 @@ try {
   // ---- Third launch -------------------------------------------------------
   session = await driver.session();
   s = session;
+  /** What the window showed in its first seconds, for a failure's note. */
+  /** @type {string[]} */
+  const firstSeconds = [];
+  if (windows) {
+    let last = '';
+    for (let start = Date.now(); Date.now() - start < 8000; await sleep(100)) {
+      const now = await s
+        .run(
+          `return JSON.stringify({
+            href: location.href,
+            layer: document.querySelector('[data-testid="map-status"]')?.dataset.layer ?? null,
+            markers: document.querySelector('[data-testid="marker-count"]')?.textContent ?? null,
+            notices: [...document.querySelectorAll('[data-testid="toast"], [role="alert"], [role="status"]')].map((n) => n.textContent.trim()).filter(Boolean),
+          });`,
+        )
+        .catch(String);
+      if (now !== last) firstSeconds.push(`${Date.now() - start} ms: ${now}`);
+      last = now;
+    }
+  }
   await s
     .waitFor(`document.querySelector('[data-testid="marker-count"]')?.textContent === '5,000'`, {
       what: 'the demo game after a restart',
     })
     .catch(async (error) => {
+      console.log(`The window's first seconds:\n${firstSeconds.join('\n')}`);
       console.log('Stored after the restart:', await storedPack(s).catch(String));
       const lines = (await readFile(logFile, 'utf8').catch(() => '')).trim().split('\n');
       console.log(`The activity log's last lines:\n${lines.slice(-30).join('\n')}`);
