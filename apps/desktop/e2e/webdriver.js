@@ -621,6 +621,18 @@ export class Session {
       value = await this.run(`return (${expression});`);
       if (value) return value;
     }
+    // What the window shows, so a failure in CI (where its screenshots may
+    // be out of reach) says what the app said: its notices and open dialogs.
+    const shown = await this.run(
+      `return {
+        address: location.href,
+        notices: [...document.querySelectorAll('[data-testid="toast"], [role="alert"], [role="status"]')]
+          .map((n) => n.textContent.trim()).filter(Boolean).slice(0, 8),
+        dialogs: [...document.querySelectorAll('dialog[open], [role="dialog"]')]
+          .map((d) => d.textContent.trim().replace(/\\s+/g, ' ').slice(0, 300)).slice(0, 4),
+      };`,
+    ).catch((error) => ({ error: String(error) }));
+    console.log(`The window when ${what} timed out: ${JSON.stringify(shown)}`);
     throw new Error(`Timed out waiting for ${what} (last value ${JSON.stringify(value)})`);
   }
 
