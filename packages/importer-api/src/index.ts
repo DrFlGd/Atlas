@@ -2247,6 +2247,18 @@ const waitSchema = z.int().min(MIN_WAIT_SECONDS).max(MAX_WAIT_SECONDS).optional(
 const fetchSchema = z.object({
   addresses: z.custom<PageFetch['addresses']>(isFunction, 'must be a function'),
   inWindow: z.custom<NonNullable<PageFetch['inWindow']>>(isFunction).optional(),
+  revisions: z
+    .object({
+      address: z.custom<NonNullable<PageFetch['revisions']>['address']>(
+        isFunction,
+        'must be a function',
+      ),
+      read: z.custom<NonNullable<PageFetch['revisions']>['read']>(isFunction, 'must be a function'),
+      ofPage: z
+        .custom<NonNullable<NonNullable<PageFetch['revisions']>['ofPage']>>(isFunction)
+        .optional(),
+    })
+    .optional(),
 });
 
 const readsSomehow = (part: { pageReader?: string; fetch?: unknown }) =>

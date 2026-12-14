@@ -762,18 +762,22 @@ pub async fn picture_cancel<R: Runtime>(
 }
 
 /// Reads one address for an importer that reads pages by fetching them
-/// (see `pagefetch.rs`). Only the app's own window may ask.
+/// (see `pagefetch.rs`). With `conditions` ("Check for changes"), the
+/// site's `ETag` and `Last-Modified` of the last answer are sent back, and
+/// a page that has not changed is answered 304, with no text. Only the
+/// app's own window may ask.
 #[cfg(feature = "downloads")]
 #[tauri::command]
 pub async fn import_fetch<R: Runtime>(
     window: Webview<R>,
     url: String,
+    conditions: Option<crate::pagefetch::Conditions>,
 ) -> Result<crate::pagefetch::FetchedPage, String> {
     if window.label() != crate::MAIN_WINDOW {
         return Err("Only the app's own window can read pages.".to_owned());
     }
     crate::keep::reading();
-    let page = crate::pagefetch::fetch_page(&url).await?;
+    let page = crate::pagefetch::fetch_page_if(&url, &conditions.unwrap_or_default()).await?;
     if page.cut {
         activity::warn(
             Area::Import,
@@ -3850,6 +3854,8 @@ pub struct ImportReport {
     picture: Option<PictureReport>,
     /// What a site answered, when it was an error code or no answer.
     answer: Option<AnswerReport>,
+    /// What "Check for changes" found.
+    changes: Option<ChangesCounts>,
 }
 
 /// One answer of a site that was an error code or no answer, and the rule
@@ -3930,6 +3936,25 @@ pub enum ImportOutcome {
     PageVideoNotKept,
     /// A session reached a limit its site's rules file sets (`message` says which).
     Limit,
+    /// "Check for changes" on an import ended: its counts (`changes`), and how it asked (`message`).
+    ChangesChecked,
+}
+
+/// What "Check for changes" on an import found: counts of pages, never which.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangesCounts {
+    #[serde(default)]
+    changed: u64,
+    #[serde(default)]
+    new: u64,
+    #[serde(default)]
+    gone: u64,
+    #[serde(default)]
+    unchanged: u64,
+    /// Pages that could not be checked or read again.
+    #[serde(default)]
+    failed: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -4208,6 +4233,7 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
                 ),
             );
         }
+        ImportOutcome::ChangesChecked => return changes_report_line(report, &importer),
     };
     let mut line = format!("Import with importer {importer} {what}");
     if let Some(pack) = &report.pack_id {
@@ -4263,6 +4289,32 @@ fn import_report_line(report: &ImportReport) -> (bool, String) {
         ),
         line,
     )
+}
+
+/// The line of "Check for changes": its counts and how it asked; a warning
+/// when pages could not be checked or read again.
+fn changes_report_line(report: &ImportReport, importer: &str) -> (bool, String) {
+    let counts = report.changes.as_ref();
+    let count = |pick: fn(&ChangesCounts) -> u64| counts.map_or(0, pick);
+    let mut line = format!(
+        "Checked for changes with importer {importer}{}: {} changed, {} new, {} gone, {} unchanged",
+        report
+            .pack_id
+            .as_deref()
+            .map_or_else(String::new, |pack| format!(": pack {}", short(pack))),
+        count(|c| c.changed),
+        count(|c| c.new),
+        count(|c| c.gone),
+        count(|c| c.unchanged),
+    );
+    let failed = count(|c| c.failed);
+    if failed > 0 {
+        line.push_str(&format!(", {failed} not checked"));
+    }
+    if let Some(message) = &report.message {
+        line.push_str(&format!(" | {}", short(message)));
+    }
+    (failed > 0, line)
 }
 
 /// Records how an import ended in the activity log.
@@ -4465,6 +4517,31 @@ mod tests {
         ] {
             assert!(external_url(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn logs_what_a_check_for_changes_found_without_its_pages() {
+        let report: ImportReport = serde_json::from_str(
+            r#"{"importerId":"wiki","outcome":"changes-checked","packId":"lantern-quest",
+                "changes":{"changed":12,"new":3,"gone":1,"unchanged":840},
+                "message":"asked by revision ids"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            import_report_line(&report),
+            (
+                false,
+                "Checked for changes with importer wiki: pack lantern-quest: 12 changed, 3 new, 1 gone, 840 unchanged | asked by revision ids"
+                    .to_owned()
+            )
+        );
+        let failed: ImportReport = serde_json::from_str(
+            r#"{"importerId":"wiki","outcome":"changes-checked","changes":{"failed":2}}"#,
+        )
+        .unwrap();
+        let (warning, line) = import_report_line(&failed);
+        assert!(warning);
+        assert!(line.ends_with("0 unchanged, 2 not checked"), "{line}");
     }
 
     #[test]

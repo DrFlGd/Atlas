@@ -1,4 +1,4 @@
-import { pageChange, setPageHidden } from '@atlas/core';
+import { pageChange } from '@atlas/core';
 import { pageKey } from '@atlas/importer-api';
 import type { OwnPages } from '@atlas/schema';
 import { useEffect, useId, useMemo, useState } from 'react';
@@ -11,7 +11,7 @@ import { SelectShown } from '../components/SelectShown';
 import { WikiReading } from '../components/SiteReading';
 import { licenceToCheck } from '../state/licenceCheck';
 import type { ListedPack, PackDetails } from '../desktop';
-import { notify, switchGame } from '../state/actions';
+import { notify } from '../state/actions';
 import { followFor, useUsedAdding, wayFor } from '../state/addingDefaults';
 import { showWiki } from '../state/shownGameRefresh';
 import type { FollowLinks } from '../state/followLinks';
@@ -28,7 +28,8 @@ import {
 } from '../state/importing';
 import { foundText, waitingForPerson } from '../state/importRun';
 import { hasLibraryHost, openPageForEditing } from '../state/libraryView';
-import { canChangeOwnPages, changeOwnPages, useOwnPages } from '../state/ownPages';
+import { hideInGuides } from '../state/hiddenPages';
+import { useOwnPages } from '../state/ownPages';
 import { selectShown } from '../state/selectShown';
 import { useAtlas, type LoadedGame } from '../state/store';
 import { OfflineOnlyMark } from '../touch/OfflineOnly';
@@ -498,50 +499,6 @@ function estimate(ticked: number, follow: FollowLinks, inWindow: boolean): strin
     case 'all':
       return 'Plus every page their links lead to, until no new page is found or you stop the session: how many is known only as they are read, so this session may take long, and the bar shows the count as it grows. At the pace the site’s rules file sets.';
   }
-}
-
-/**
- * Hides pages read from Guides, or shows them again, among the person's
- * own pages: those are changed for the game shown, so the wiki is shown
- * first (its files are read; nothing is fetched).
- */
-async function hideInGuides(gameId: string, urls: readonly string[], hidden: boolean) {
-  if (useAtlas.getState().game?.entry.id !== gameId) await switchGame(gameId);
-  const game = useAtlas.getState().game;
-  if (game?.entry.id !== gameId) return;
-  await ownPagesSettled(gameId);
-  if (!canChangeOwnPages()) {
-    notify('Your pages of this wiki cannot be changed here, so the page stays in Guides.', 'error');
-    return;
-  }
-  const keys = new Set(urls.map(pageKey));
-  const ids = game.pack.data.guides
-    .filter((guide) => guide.source && keys.has(pageKey(guide.source.url)))
-    .map((guide) => guide.id);
-  if (ids.length === 0) return;
-  changeOwnPages(
-    (pages) =>
-      ids.reduce((next, guideId) => setPageHidden(next, guideId, hidden, new Date()), pages),
-    hidden ? 'Left out a page' : 'Took a page back in',
-  );
-}
-
-/** Waits until the person's pages of a game are read (or could not be), for a few seconds at most. */
-function ownPagesSettled(gameId: string): Promise<void> {
-  const settled = (s: ReturnType<typeof useOwnPages.getState>) =>
-    s.gameId === gameId && (s.status === 'ready' || s.status === 'error');
-  if (settled(useOwnPages.getState())) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = window.setTimeout(done, 5000);
-    const stop = useOwnPages.subscribe((s) => {
-      if (settled(s)) done();
-    });
-    function done() {
-      window.clearTimeout(timer);
-      stop();
-      resolve();
-    }
-  });
 }
 
 /** The guides of the game shown that were read from pages, with whether the person changed each. */

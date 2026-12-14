@@ -23,6 +23,7 @@ import {
 } from '../state/downloadsView';
 import { FOLLOW_CHOICES, isFollowLinks } from '../state/followLinks';
 import {
+  checkForChanges,
   jobText,
   loadJobs,
   moveJob,
@@ -276,6 +277,16 @@ export function DownloadsScreen() {
               { id: 'list', label: 'One list', testId: 'downloads-view-list' },
             ]}
           />
+          <button
+            type="button"
+            className="button"
+            data-testid="check-all-games"
+            title="Asks the site of each wiki and guide which pages changed, and reads only those and the new ones: one job for each site"
+            onClick={() => void checkForChanges()}
+          >
+            <UiIcon name="search" size={16} />
+            Check all my games
+          </button>
           <button
             type="button"
             className="button"

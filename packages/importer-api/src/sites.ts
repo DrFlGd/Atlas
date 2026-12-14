@@ -155,6 +155,14 @@ export interface SiteInfo {
   /** Optional: pages in a row without their data before a session stops (`reading.stopAfterNoData`). */
   stopAfterNoData?: number;
   /**
+   * Optional: `false` when "Check for changes" must not ask the site's
+   * pages again with what it said of them last time (`If-None-Match`,
+   * `If-Modified-Since`): a site that answers them wrongly
+   * (`reading.conditionalRequests`). Each page is then read again and
+   * compared. Left out, the app asks that way.
+   */
+  conditionalRequests?: false;
+  /**
    * Optional: the pause before the window kept for a session moves to the
    * next page of the site, where no `pauseMs` is set (`reading.windowPauseMs`).
    */
@@ -524,6 +532,7 @@ export function siteInfoOf(
     waitSeconds,
     stopAfterNoData,
     windowPauseMs,
+    conditionalRequests,
     linksAway,
     pagesPerSession,
     linksPerPage,
@@ -582,6 +591,7 @@ export function siteInfoOf(
       : {}),
     ...(whole(stopAfterNoData, 1, MAX_STOP_AFTER_NO_DATA) ? { stopAfterNoData } : {}),
     ...(whole(windowPauseMs, 0) ? { windowPauseMs } : {}),
+    ...(conditionalRequests === false ? { conditionalRequests: false as const } : {}),
     ...(whole(linksAway, 0, MAX_LINKS_AWAY) ? { linksAway } : {}),
     ...(whole(pagesPerSession, 1, MAX_PAGES_PER_SESSION) ? { pagesPerSession } : {}),
     ...(whole(linksPerPage, 1, MAX_LINKS_PER_PAGE) ? { linksPerPage } : {}),

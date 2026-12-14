@@ -198,6 +198,16 @@ export interface MockShell {
   styleTexts: Record<string, { address?: string; text: string }[]>;
   /** How many jobs of Downloads the app last said are in its queue (`import_jobs_going`). */
   jobsGoing: number;
+  /**
+   * Changes to the made-up wiki since it was read, by slug: a page's new
+   * text (a page it did not have is added, listed under the contents
+   * heading `listUnder`), or `gone` (the wiki answers 404). Its pages are
+   * answered with an `ETag` made from their text, and a request that sends
+   * that `ETag` back (`If-None-Match`) is answered 304.
+   */
+  wikiEdits: Record<string, { title?: string; body: string; listUnder?: string } | 'gone'>;
+  /** The addresses `import_fetch` was asked for with what the app had of them (`conditions`), in order. */
+  conditional: { url: string; ifNoneMatch?: string; ifModifiedSince?: string }[];
   reports: {
     outcome: string;
     message?: string;
@@ -478,6 +488,8 @@ function installFakeShell({
     slowSources: 0,
     styleTexts: {},
     jobsGoing: 0,
+    wikiEdits: {},
+    conditional: [],
     reports: [],
     sites: {
       files: { ...siteFiles },
@@ -770,13 +782,29 @@ function installFakeShell({
     if (!site || at.protocol !== 'https:') return null;
     if (at.pathname === '/robots.txt') return answer(200, 'User-agent: *\nDisallow: /private/');
     const slug = at.pathname.replace(/^\/wiki\//, '');
+    // The wiki as it is now: its pages changed since it was read (`wikiEdits`, the Example Wiki only).
+    const edits = site === wiki ? shell.wikiEdits : {};
+    const pageOf = (name: string) => {
+      const edit = edits[name];
+      if (edit === 'gone') return undefined;
+      if (edit) {
+        const before = site.pages[name];
+        return { title: edit.title ?? before?.title ?? name, ...before, body: edit.body };
+      }
+      return site.pages[name];
+    };
     if (slug === 'Contents') {
       return answer(200, {
         headings: site.headings.map((heading) => ({
           title: heading.title,
-          pages: heading.pages.map((page) => ({
+          pages: [
+            ...heading.pages,
+            ...Object.entries(edits).flatMap(([name, edit]) =>
+              edit !== 'gone' && edit.listUnder === heading.title ? [name] : [],
+            ),
+          ].map((page) => ({
             slug: page,
-            title: site.pages[page]?.title ?? page.replaceAll('_', ' '),
+            title: pageOf(page)?.title ?? page.replaceAll('_', ' '),
           })),
         })),
       });
@@ -785,7 +813,7 @@ function installFakeShell({
       const check = '<html><head><title>Just a moment...</title></head><body></body></html>';
       return { ...answer(403, check), contentType: 'text/html' };
     }
-    const page = site.pages[slug];
+    const page = pageOf(slug);
     // Forwarded: the page it leads to, answered from its own address.
     const forward = page?.forward;
     if (forward) {
@@ -1238,7 +1266,19 @@ function installFakeShell({
           // eslint-disable-next-line @typescript-eslint/only-throw-error
           throw 'The site could not be reached.';
         }
-        return answer;
+        const conditions = args.conditions as
+          { ifNoneMatch?: string; ifModifiedSince?: string } | undefined;
+        if (conditions) shell.conditional.push({ url: address, ...conditions });
+        // The Example Wiki's pages carry an ETag made from their text; sent back unchanged, a 304.
+        if (answer.status !== 200 || !address.startsWith('https://wiki.example.org/wiki/')) {
+          return answer;
+        }
+        let made = 0;
+        for (const char of answer.text) made = (made * 31 + char.charCodeAt(0)) >>> 0;
+        const etag = `"${made.toString(16)}"`;
+        return conditions?.ifNoneMatch === etag
+          ? { ...answer, status: 304, text: '', contentType: '', etag }
+          : { ...answer, etag };
       }
       case 'import_show':
         // "Show its window": the page window open now is brought to the front.
@@ -2148,6 +2188,7 @@ export const setMock = (
       | 'styleTexts'
       | 'gameFolder'
       | 'tiles'
+      | 'wikiEdits'
     >
   >,
 ) =>

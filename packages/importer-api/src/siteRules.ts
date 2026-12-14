@@ -111,7 +111,8 @@ export const SITE_RULES_VERSION = 1;
  * `offline.dataPictures`, `article.missingWords`, `pages.onlyFrom` and the
  * mark `{number}` of an address pattern (see {@link minorTwoProblems}); 1.3
  * adds the file of the person's that builds on a shipped file and holds only
- * its changes (`buildsOn`, see `siteRulesChanges.ts`). A file that uses a field or a form added
+ * its changes (`buildsOn`, see `siteRulesChanges.ts`) and
+ * `reading.conditionalRequests` (see {@link minorThreeProblems}). A file that uses a field or a form added
  * later says so with `"minor"` (its minor version), so an app that does
  * not know that field refuses the file with one sentence that a newer app
  * reads it, rather than a problem for each field it does not know. A file
@@ -303,6 +304,29 @@ function minorTwoProblems(
     }
   }
   return problems;
+}
+
+/**
+ * The fields of version 1.3 of the format a file uses without saying so
+ * (`"minor": 3`): `reading.conditionalRequests`.
+ */
+function minorThreeProblems(
+  minor: number | undefined,
+  parts: readonly [Path, Record<string, unknown>][],
+): SiteRulesProblem[] {
+  if ((minor ?? 0) >= 3) return [];
+  return parts.flatMap(([here, part]) => {
+    const reading = part.reading as { conditionalRequests?: unknown } | undefined;
+    return reading?.conditionalRequests === undefined
+      ? []
+      : [
+          {
+            field: fieldPath([...here, 'reading', 'conditionalRequests']),
+            message:
+              'is a field of version 1.3 of the format: the file says so with "minor": 3 (asking pages again only if they changed)',
+          },
+        ];
+  });
 }
 
 /**
@@ -498,6 +522,13 @@ export type SitePermission = z.infer<typeof permissionSchema>;
  * code or not at all, by code (see `answers.ts`): it wins over Settings
  * for this site. A part's rule for a code takes the place of its reader's
  * defaults' rule for that code. 429 and 503 can only pause or stop.
+ *
+ * `conditionalRequests` (1.3): `false` keeps "Check for changes" from
+ * asking a page again with what the site said of it last time
+ * (`If-None-Match` with its `ETag`, `If-Modified-Since` with its
+ * `Last-Modified`), for a site that answers those wrongly: each page is
+ * read again in full and compared instead. Left out, or `true`, the app
+ * asks that way, and a site that answers 304 has the page left as it is.
  */
 const readingDefaultsSchema = z.strictObject({
   ways: once(z.enum(READING_WAYS as readonly [ReadingWay, ...ReadingWay[]]), 'way')
@@ -516,6 +547,7 @@ const readingDefaultsSchema = z.strictObject({
     .optional(),
   stopAfterNoData: z.number().int().min(1).max(MAX_STOP_AFTER_NO_DATA).optional(),
   windowPauseMs: z.number().int().min(0).optional(),
+  conditionalRequests: z.boolean().optional(),
 });
 
 /** The `reading` section of a part of a site file. */
@@ -3975,6 +4007,7 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
         [[['readerDefaults'], full.value.readerDefaults]],
         full.value.find,
       ),
+      ...minorThreeProblems(full.value.minor, [[['readerDefaults'], full.value.readerDefaults]]),
       ...sameAsProblems(
         full.value.readerDefaults.pictures?.sameAs,
         ['readerDefaults', 'pictures', 'sameAs'],
@@ -4041,6 +4074,13 @@ export function checkSiteRules(value: unknown): SiteRulesCheck {
         part as Record<string, unknown>,
       ]),
       full.value.find,
+    ),
+    ...minorThreeProblems(
+      full.value.minor,
+      full.value.parts.map((part, n): [Path, Record<string, unknown>] => [
+        ['parts', n],
+        part as Record<string, unknown>,
+      ]),
     ),
     ...siteFileProblems(full.value),
     ...findProblems(full.value.find, full.value),
