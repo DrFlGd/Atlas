@@ -326,6 +326,15 @@ try {
       what: '"Open a pack folder" in Settings',
     });
     await s.screenshot('desktop-smoke-folders');
+    // Notices fade after a few seconds: keep every one shown from here on,
+    // so a failure below can say what the app answered.
+    await s.run(`window.__atlasNotices = [];
+      new MutationObserver(() => {
+        for (const t of document.querySelectorAll('[data-testid="toast"], [role="alert"], [role="status"]')) {
+          const text = t.textContent.trim();
+          if (text && !window.__atlasNotices.includes(text)) window.__atlasNotices.push(text);
+        }
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });`);
     const picked = answerFolderDialog('Open a map pack', folder, environment.env);
     await press(s, '[data-testid="open-pack"]');
     await picked;
@@ -337,6 +346,8 @@ try {
       )
       .catch(async (error) => {
         // A notice may be gone by now: the activity log says what happened.
+        const notices = await s.run('return window.__atlasNotices;').catch(() => null);
+        console.log(`Notices since the dialog: ${JSON.stringify(notices)}`);
         const log = await readFile(environment.log, 'utf8').catch(() => '(no activity log)');
         console.log(`The activity log's last lines:\n${log.split('\n').slice(-25).join('\n')}`);
         throw error;
