@@ -8,10 +8,12 @@
  *   ATLAS_ENABLE_DOWNLOADS=1 ATLAS_BUNDLE_PACKS=e2e-remote,demo pnpm desktop:build --no-bundle
  *   xvfb-run -a pnpm --filter @atlas/desktop test:e2e:download [path/to/binary]
  *
- * Linux only: the app's data, its web storage and the "system browser" are
+ * On Linux the app's data, its web storage and the "system browser" are
  * redirected into a temporary folder (XDG_DATA_HOME, XDG_CONFIG_HOME), so the
- * test starts from a first launch and never touches the user's own data. Links
- * open in a stand-in browser that only writes the URL down. No request leaves
+ * test starts from a first launch and never touches the user's own data, and
+ * links open in a stand-in browser that only writes the URL down. On Windows
+ * the app's own folders are emptied first and the link is not followed (see
+ * `isolatedEnvironment` in `webdriver.js`). No request leaves
  * this computer: the pack's tiles point at 127.0.0.1.
  *
  * It checks, in three launches of the app:
@@ -32,7 +34,6 @@
  *  3. the demo game is shown again on launch.
  */
 import { readFile, rm } from 'node:fs/promises';
-import { join } from 'node:path';
 import {
   DEFAULT_PORT,
   MAPS,
@@ -42,7 +43,8 @@ import {
   STORE_MISSING_TILE,
 } from './remotePack.js';
 import { DOT, startTileServer } from './tileServer.js';
-import { check, here, isolatedEnvironment, sleep, startDriver } from './webdriver.js';
+import { check, here, isolatedEnvironment, skip, sleep, startDriver } from './webdriver.js';
+import { press, selectByName, showGame, showSection, shownGame } from './ui.js';
 
 const port = Number(process.env.ATLAS_E2E_TILE_PORT ?? DEFAULT_PORT);
 const version = /** @type {{ version: string }} */ (
@@ -83,11 +85,7 @@ const waitForPanel = (s, state, timeout = 60_000) =>
   );
 
 /** @param {import('./webdriver.js').Session} s */
-const gameId = (s) =>
-  s.run(`
-    const select = [...document.querySelectorAll('.topbar select')]
-      .find((el) => [...el.options].some((o) => o.value === 'demo'));
-    return select?.value ?? null;`);
+const gameId = (/** @type {import('./webdriver.js').Session} */ s) => shownGame(s);
 
 /**
  * The colour of a tile pixel as the pack protocol serves it: the map image at
@@ -169,10 +167,12 @@ try {
   // ---- First launch -------------------------------------------------------
   session = await driver.session();
   let s = session;
+  await s.resize(1400, 900).catch(() => undefined);
   await s.waitFor(`document.querySelector('[data-testid="marker-count"]')?.textContent === '5'`, {
     what: 'the test pack to load',
   });
   check((await gameId(s)) === PACK_ID, 'the first pack in ATLAS_BUNDLE_PACKS is the default game');
+  await showSection(s, 'map');
   await s.waitFor(`document.querySelector('[data-testid="download-map-images"]')`, {
     what: 'the download button',
   });
@@ -271,7 +271,7 @@ try {
   await s.click('[data-testid="log-copy"]');
   await s.waitFor(`window.atlasCopied.length === 1`, { what: 'the log to be copied' });
   const copied = /** @type {string} */ (await s.run('return window.atlasCopied[0];'));
-  const logFile = join(environment.root, 'data', 'atlas', 'logs', 'atlas.log');
+  const logFile = environment.log;
   const errorLines = (await readFile(logFile, 'utf8'))
     .split('\n')
     .filter((line) => / download error: /.test(line));
@@ -401,7 +401,9 @@ try {
   // ---- Second launch ------------------------------------------------------
   session = await driver.session();
   s = session;
+  await s.resize(1400, 900).catch(() => undefined);
   await s.waitFor(`document.querySelector('[data-testid="marker-count"]')?.textContent === '5'`);
+  await showSection(s, 'map');
   check((await gameId(s)) === PACK_ID, 'the game is still the test pack');
   await s.waitFor(`document.querySelectorAll('.atlas-tiles img.leaflet-tile-loaded').length > 0`, {
     what: 'tiles shown at once after a restart',
@@ -472,28 +474,32 @@ try {
 
   // Close up on the centre beacon, then follow its guide link.
   await s.click('[data-testid="download-panel"] .icon-button');
-  await s.type('input[role="combobox"]', 'Centre beacon');
-  await s.waitFor(
-    `document.querySelector('[data-testid="selected-name"]')?.textContent === 'Centre beacon'`,
-  );
+  await selectByName(s, 'Centre beacon');
   await sleep(1500);
   const close = await renderedCentrePixel(s);
   console.log('Close up under the centre beacon:', JSON.stringify(close));
   check(near(close.rgb, DOT), 'close up, the centre marker sits on its dot');
   await s.screenshot('download-9-markers-on-dots');
-  const pageUrl = await s.run('return location.href;');
-  await s.click('.guide-body a');
-  let opened = '';
-  for (let start = Date.now(); Date.now() - start < 10_000 && !opened; await sleep(250)) {
-    opened = await readFile(environment.opened, 'utf8').catch(() => '');
+  if (environment.opened) {
+    const pageUrl = await s.run('return location.href;');
+    await s.waitFor(`document.querySelector('.guide-body a')`, { what: 'the guide of the beacon' });
+    await press(s, '.guide-body a');
+    let opened = '';
+    for (let start = Date.now(); Date.now() - start < 10_000 && !opened; await sleep(250)) {
+      opened = await readFile(environment.opened, 'utf8').catch(() => '');
+    }
+    check(
+      opened.trim() === 'https://example.com/atlas-e2e-guide',
+      'the guide link opened in the system browser',
+    );
+    check((await s.run('return location.href;')) === pageUrl, 'the window stayed on the app');
+  } else {
+    skip(
+      'the guide link in the system browser: Windows has no stand-in browser, and the real one would open a web page',
+    );
   }
-  check(
-    opened.trim() === 'https://example.com/atlas-e2e-guide',
-    'the guide link opened in the system browser',
-  );
-  check((await s.run('return location.href;')) === pageUrl, 'the window stayed on the app');
 
-  await s.click('.topbar option[value="demo"]');
+  await showGame(s, 'demo');
   await s.waitFor(
     `document.querySelector('[data-testid="marker-count"]')?.textContent === '5,000'`,
     {

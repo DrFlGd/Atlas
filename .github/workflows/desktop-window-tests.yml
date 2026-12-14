@@ -1,0 +1,183 @@
+# Drives the built desktop app through its own window with WebDriver
+# (tauri-driver), on Windows (Microsoft Edge WebDriver on the real WebView2
+# window) and on Linux (WebKitWebDriver under Xvfb): the smoke test on the
+# plain viewer, every shell command called once from the window on both
+# builds, and on a build with downloads, the demo importers and the test
+# packs the download, maps library and import, delete, map page and
+# Importer tests (apps/desktop/README.md, "Desktop tests"). Every site is
+# made up and served on 127.0.0.1; nothing is asked of any real site.
+#
+# Runs on pull requests that change the desktop app, the Importer's screens
+# or the styles, and from the Actions tab ("Desktop window tests", "Run
+# workflow"): run it there on the branch to release before a release. A
+# version tag (as the Release workflow is started by) runs it too.
+#
+# Screenshots of each step, in the dark and the light theme, are kept as
+# the artifact desktop-window-tests-<os>.
+
+name: Desktop window tests
+
+on:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/web/src/importer/**'
+      - 'apps/web/src/styles/**'
+      - 'apps/web/src/**/*.css'
+      - 'apps/web/src/desktop.ts'
+      - 'apps/web/src/pageViewBridge.ts'
+      - 'packages/importer-api/demo/**'
+      - '.github/workflows/desktop-window-tests.yml'
+  push:
+    tags: ['v*', '!android-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-window-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  window-tests:
+    name: Desktop window tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The tests empty the app's own data folders of the runner's account
+      # on Windows (see isolatedEnvironment in apps/desktop/e2e/webdriver.js).
+      ATLAS_E2E_RESET_APP_DATA: '1'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          # The package that ships WebKitWebDriver was renamed between Ubuntu releases.
+          if apt-get install --simulate webkitgtk-webdriver >/dev/null 2>&1; then
+            webdriver=webkitgtk-webdriver
+          else
+            webdriver=webkit2gtk-driver
+          fi
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev "$webdriver" xvfb xdotool
+          command -v WebKitWebDriver
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: window-tests
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: cargo install tauri-driver --locked
+
+      # Microsoft Edge WebDriver has to match the WebView2 runtime the app's
+      # window uses, to the last digit: its version is read from the
+      # runtime's registry key, and the driver of that version is downloaded
+      # from Microsoft's own host.
+      - name: Microsoft Edge WebDriver for the runner's WebView2 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $runtime = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = @(
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$runtime",
+            "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$runtime",
+            "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$runtime"
+          )
+          $version = $null
+          foreach ($key in $keys) {
+            $found = (Get-ItemProperty -Path $key -Name pv -ErrorAction SilentlyContinue).pv
+            if ($found -and $found -ne '0.0.0.0') { $version = $found; break }
+          }
+          if (-not $version) { throw 'No WebView2 runtime is installed on this runner.' }
+          Write-Output "WebView2 runtime: $version"
+          $dir = Join-Path $env:RUNNER_TEMP 'msedgedriver'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $dir 'edgedriver_win64.zip'
+          $got = $false
+          foreach ($origin in @('https://msedgedriver.microsoft.com', 'https://msedgedriver.azureedge.net')) {
+            try {
+              Invoke-WebRequest -Uri "$origin/$version/edgedriver_win64.zip" -OutFile $zip -UseBasicParsing
+              $got = $true
+              break
+            } catch {
+              Write-Warning "${origin}: $($_.Exception.Message)"
+            }
+          }
+          if (-not $got) { throw "No Microsoft Edge WebDriver $version could be downloaded." }
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $driver = Join-Path $dir 'msedgedriver.exe'
+          & $driver --version
+          "TAURI_NATIVE_DRIVER=$driver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # The plain viewer: no download code, the demo pack.
+      - run: pnpm desktop:build --no-bundle
+
+      - name: Smoke test and every command of the viewer
+        run: |
+          # Linux: a display of a good size and colour depth for the screenshots.
+          run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s '-screen 0 1600x1000x24' "$@"; else "$@"; fi; }
+          run pnpm --filter @atlas/desktop test:e2e
+          run pnpm --filter @atlas/desktop test:e2e:commands
+
+      # A build with downloads, the test pack first, and the made-up
+      # importers: the demo map site's, the Other wikis reader with its
+      # rules files, and the glade guide page's (videos).
+      - name: Build with downloads, the test packs and the made-up importers
+        env:
+          ATLAS_ENABLE_DOWNLOADS: '1'
+          ATLAS_BUNDLE_PACKS: e2e-remote,demo,test-isles
+          ATLAS_BUNDLE_IMPORTERS: packages/importer-api/demo/demo-importer.js,packages/importer-api/demo/other-wikis-importer.js,apps/desktop/e2e/glade-importer.js
+        run: |
+          pnpm --filter @atlas/desktop e2e:pack
+          pnpm desktop:build --no-bundle
+          node apps/desktop/scripts/check-binary.js
+
+      - name: Commands, download, import, delete, map page and Importer tests
+        env:
+          ATLAS_ENABLE_DOWNLOADS: '1'
+        run: |
+          # Linux: a display of a good size and colour depth for the screenshots.
+          run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s '-screen 0 1600x1000x24' "$@"; else "$@"; fi; }
+          failed=''
+          for test in commands download import delete view importer; do
+            echo "::group::test:e2e:$test"
+            if ! run pnpm --filter @atlas/desktop "test:e2e:$test"; then
+              failed="$failed $test"
+              echo "::error::test:e2e:$test failed on $RUNNER_OS"
+            fi
+            echo '::endgroup::'
+          done
+          if [ -n "$failed" ]; then
+            echo "Failed:$failed"
+            exit 1
+          fi
+
+      - name: Upload the screenshots of each step
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-window-tests-${{ runner.os }}
+          path: apps/desktop/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

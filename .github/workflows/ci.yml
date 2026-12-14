@@ -61,11 +61,10 @@ jobs:
           retention-days: 7
 
   # Builds the Tauri desktop app without code signing and uploads the bundles.
-  # Runs in parallel with the web checks, which do not wait for it.
-  #
-  # Windows only for now: the Linux build and its tests are switched off. To
-  # switch them on again, add `ubuntu-latest` to the matrix; the Linux steps
-  # below are kept as they were and run only there.
+  # Runs in parallel with the web checks, which do not wait for it. On Linux
+  # it also drives the viewer's window (smoke test, every shell command); the
+  # window tests of a build with downloads, and on Windows, are in
+  # desktop-window-tests.yml.
   desktop:
     name: Desktop (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -73,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
+        os: [windows-latest, ubuntu-latest]
     defaults:
       run:
         shell: bash
@@ -147,10 +146,13 @@ jobs:
 
       # Window, map, markers, pack protocol byte ranges, the save and open
       # dialogs (driven with xdotool) and links opening in the system browser;
-      # and that the viewer offers no download or saving anywhere.
-      - name: Smoke test the app window (Linux)
+      # and that the viewer offers no download or saving anywhere. Then every
+      # shell command of the viewer, called once from its window.
+      - name: Smoke test the app window and its commands (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a pnpm --filter @atlas/desktop test:e2e
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1000x24' pnpm --filter @atlas/desktop test:e2e
+          xvfb-run -a -s '-screen 0 1600x1000x24' pnpm --filter @atlas/desktop test:e2e:commands
 
       # Starts the built app and checks from outside that its window opens,
       # the embedded browser starts its page and it keeps running, and that
@@ -171,25 +173,6 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
           retention-days: 14
-
-      # Downloads map images from a mock tile server on 127.0.0.1 through the
-      # app's interface. Rebuilds the binary with downloads, the test pack as
-      # the default game and the demo importer, after the viewer's bundles
-      # above have been uploaded.
-      - name: Download, maps library, import, delete and map page tests (Linux)
-        if: runner.os == 'Linux'
-        env:
-          ATLAS_ENABLE_DOWNLOADS: '1'
-        run: |
-          pnpm --filter @atlas/desktop e2e:pack
-          ATLAS_BUNDLE_PACKS=e2e-remote,demo,test-isles \
-            ATLAS_BUNDLE_IMPORTERS=packages/importer-api/demo/demo-importer.js \
-            pnpm desktop:build --no-bundle
-          node apps/desktop/scripts/check-binary.js
-          xvfb-run -a pnpm --filter @atlas/desktop test:e2e:download
-          xvfb-run -a pnpm --filter @atlas/desktop test:e2e:import
-          xvfb-run -a pnpm --filter @atlas/desktop test:e2e:delete
-          xvfb-run -a pnpm --filter @atlas/desktop test:e2e:view
 
       - name: Upload Windows installer
         if: runner.os == 'Windows'
